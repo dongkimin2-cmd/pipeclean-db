@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { systemResults } from '../lib/domain';
 import { exportCSV, exportZIP } from '../lib/export';
-import { avg, f0, f1 } from '../lib/format';
 import { go } from '../lib/router';
 import type { Record } from '../lib/types';
 import { useUi } from '../lib/ui';
@@ -16,8 +16,9 @@ export default function Records() {
 
   const all = records ?? [];
   const L = all.filter(r => !q || (r.addr + ' ' + r.worker_name + ' ' + r.client_name).toLowerCase().includes(q.toLowerCase()));
-  const ap = avg(all.map(r => r.pct).filter((x): x is number => x !== null).map(Number));
-  const af = avg(all.map(r => r.flow_rec).filter((x): x is number => x !== null).map(Number));
+  // 계통별 기준 충족 현황
+  const sAll = all.filter(r => r.s_clean !== null), sPass = sAll.filter(r => Number(r.s_clean) <= 0.5);
+  const hAll = all.filter(r => r.h_clean !== null), hPass = hAll.filter(r => Number(r.h_clean) <= 10);
 
   async function zip() {
     if (!all.length) return toast('내보낼 기록이 없습니다');
@@ -31,24 +32,28 @@ export default function Records() {
     <section>
       <div className="summary">
         <div className="m"><div className="k">총 시공</div><div className="v">{all.length}<small>건</small></div></div>
-        <div className="m"><div className="k">탁도 평균 감소율</div><div className="v b">{ap === null ? '—' : ap.toFixed(1)}<small>%</small></div></div>
-        <div className="m"><div className="k">통수능 평균 회복률</div><div className="v a">{af === null ? '—' : af.toFixed(0)}<small>%</small></div></div>
+        <div className="m"><div className="k">수도 목표 달성</div><div className="v">{sAll.length ? <>{sPass.length}<small>/{sAll.length}건</small></> : '—'}</div></div>
+        <div className="m"><div className="k">난방 기준 충족</div><div className="v">{hAll.length ? <>{hPass.length}<small>/{hAll.length}건</small></> : '—'}</div></div>
       </div>
       <div className="row" style={{ marginBottom: 10 }}>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="주소·기사·신청자 검색" style={{ flex: 1, fontSize: 16, padding: '9px 12px' }} />
         <button className="btn sm ghost" onClick={() => all.length ? exportCSV(all) : toast('내보낼 기록이 없습니다')}>CSV</button>
         <button className="btn sm ghost" onClick={zip} disabled={!!zipping}>{zipping ?? <>ZIP<span className="ziphint">·사진</span></>}</button>
       </div>
-      <div className="thead"><span>주소</span><span>감소율</span><span>회복률</span><span>시공일</span><span>전</span><span></span><span>후</span><span></span><span>시공기사</span></div>
       {records === null && <div className="loading">불러오는 중…</div>}
       {records !== null && !L.length && <div className="empty"><b>{all.length ? '검색 결과가 없습니다' : '아직 기록이 없습니다'}</b>{all.length ? '' : '입력 탭에서 첫 시공을 기록하세요.'}</div>}
       {L.map(r => (
         <button key={r.id} className="rec" onClick={() => go('/records/' + r.id)}>
-          <span className="c-addr">{r.addr}</span>
-          <span className="c-pct">{r.pct === null ? '—' : '−' + Number(r.pct).toFixed(1) + '%'}</span>
-          <span className="c-date">{r.work_date}</span><span className="c-b">{f1(r.before_ntu)}</span><span className="c-arrow">→</span><span className="c-a">{f1(r.after_ntu)}</span><span className="c-unit">NTU</span>
-          <span className="c-worker">{r.worker_name || '—'}</span>
-          <span className="c-flow">{r.flow_rec === null ? '—' : f0(r.flow_rec) + '%'}</span>
+          <div>
+            <div className="r-addr">{r.addr}</div>
+            <div className="r-meta">{r.work_date}{r.worker_name && <> · <span className="w">{r.worker_name}</span></>}{r.client_name && <> · <span className="w">{r.client_name}</span></>}</div>
+          </div>
+          <div className="r-sys">
+            {systemResults(r).map(res => (
+              <span key={res.key} className="spill">{res.key === 's' ? '수도' : '난방'} <b>{res.dirty.toLocaleString()} → {res.clean}</b>
+                <span className={res.pass ? 'ok' : 'bad'}>{res.pass ? '달성' : '재세척'}</span></span>
+            ))}
+          </div>
         </button>
       ))}
     </section>

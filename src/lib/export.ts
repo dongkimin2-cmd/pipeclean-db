@@ -3,12 +3,16 @@ import type { Api, Record } from './types';
 import { today } from './format';
 
 export function csvText(records: Record[]): string {
-  const H = ['시공날짜', '주소', '시공기사', '신청자', '연락처', '시공전NTU', '시공후NTU', '감소율%', '유량전L/min', '유량후L/min', '통수능회복%', '사진전', '사진후', '비고', '저장시각'];
+  const H = ['시공날짜', '주소', '준공연도', '배관재질', '시공기사', '신청자', '연락처',
+    '수도_녹물NTU', '수도_세척후NTU', '수도_기준달성(0.5)', '난방_녹물NTU', '난방_세척후NTU', '난방_기준충족(10)',
+    '사진수', '비고', '저장시각'];
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const photoCount = (r: Record) => [r.photo_s_dirty, r.photo_s_clean, r.photo_h_dirty, r.photo_h_clean].filter(Boolean).length;
   const L = records.map(r => [
-    r.work_date, r.addr, r.worker_name, r.client_name, r.client_phone, r.before_ntu, r.after_ntu,
-    r.pct === null ? '' : Number(r.pct).toFixed(1), r.q_before, r.q_after, r.flow_rec === null ? '' : Number(r.flow_rec).toFixed(0),
-    r.photo_before ? 'Y' : 'N', r.photo_after ? 'Y' : 'N', r.memo, r.created_at,
+    r.work_date, r.addr, r.completion_year ?? '', r.pipe_material, r.worker_name, r.client_name, r.client_phone,
+    r.s_dirty ?? '', r.s_clean ?? '', r.s_clean === null ? '' : (Number(r.s_clean) <= 0.5 ? 'Y' : 'N'),
+    r.h_dirty ?? '', r.h_clean ?? '', r.h_clean === null ? '' : (Number(r.h_clean) <= 10 ? 'Y' : 'N'),
+    photoCount(r), r.memo, r.created_at,
   ].map(q).join(','));
   return '\uFEFF' + [H.join(','), ...L].join('\n');
 }
@@ -31,11 +35,14 @@ export async function exportZIP(records: Record[], api: Api, onProgress?: (done:
   zip.file('기록.csv', csvText(records));
   const seen: { [k: string]: number } = {};
   const jobs: { path: string; name: string }[] = [];
+  const SLOT_NAME = { photo_s_dirty: '수도_녹물', photo_s_clean: '수도_세척후', photo_h_dirty: '난방_녹물', photo_h_clean: '난방_세척후' } as const;
   for (const r of records) {
     let base = `사진/${r.work_date}_${safe(r.addr)}`;
     seen[base] = (seen[base] ?? 0) + 1; if (seen[base] > 1) base += `(${seen[base]})`;
-    if (r.photo_before) jobs.push({ path: r.photo_before, name: `${base}_전.jpg` });
-    if (r.photo_after) jobs.push({ path: r.photo_after, name: `${base}_후.jpg` });
+    for (const col of Object.keys(SLOT_NAME) as (keyof typeof SLOT_NAME)[]) {
+      const path = r[col];
+      if (path) jobs.push({ path, name: `${base}_${SLOT_NAME[col]}.jpg` });
+    }
   }
   let done = 0;
   // 4개씩 병렬 다운로드

@@ -69,29 +69,34 @@ create index if not exists requests_status_idx on public.requests (status, submi
 -- 3. 시공 기록
 -- ---------------------------------------------------------------------
 create table if not exists public.records (
-  id            uuid primary key default gen_random_uuid(),
-  request_id    uuid references public.requests(id) on delete set null,
-  work_date     date not null,
-  addr          text not null,
-  worker_id     uuid references public.profiles(id) on delete set null,
-  worker_name   text not null default '',
-  client_name   text not null default '',
-  client_phone  text not null default '',
-  before_ntu    numeric(8,2) not null,
-  after_ntu     numeric(8,2) not null,
-  q_before      numeric(8,2) not null,
-  q_after       numeric(8,2) not null,
-  -- 자동 계산 열 (앱과 동일한 식)
-  pct           numeric(6,2) generated always as
-                  (case when before_ntu > 0 then greatest(0, (before_ntu - after_ntu) / before_ntu * 100) else null end) stored,
-  flow_rec      numeric(7,2) generated always as
-                  (case when q_before > 0 then q_after / q_before * 100 else null end) stored,
-  photo_before  text,                              -- storage 경로: photos/<record_id>/before.jpg
-  photo_after   text,
-  memo          text not null default '',
-  created_by    uuid references public.profiles(id) on delete set null,
-  created_at    timestamptz not null default now(),
-  updated_at    timestamptz not null default now()
+  id             uuid primary key default gen_random_uuid(),
+  request_id     uuid references public.requests(id) on delete set null,
+  work_date      date not null,
+  addr           text not null,
+  completion_year int,                               -- 준공연도 (선택)
+  pipe_material  text not null default '',           -- 배관 재질 (선택)
+  worker_id      uuid references public.profiles(id) on delete set null,
+  worker_name    text not null default '',
+  client_name    text not null default '',
+  client_phone   text not null default '',
+  -- 수도배관(급수) / 난방배관: 청소 중 녹물 탁도, 세척 후 탁도 (NTU)
+  s_dirty        numeric(10,3),
+  s_clean        numeric(10,3),
+  h_dirty        numeric(10,3),
+  h_clean        numeric(10,3),
+  -- 사진 storage 경로: <record_id>/s_dirty.jpg 등 (계통별 녹물/깨끗한 물 2장)
+  photo_s_dirty  text,
+  photo_s_clean  text,
+  photo_h_dirty  text,
+  photo_h_clean  text,
+  memo           text not null default '',
+  created_by     uuid references public.profiles(id) on delete set null,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  constraint records_one_system check (
+    (s_dirty is not null and s_clean is not null) or
+    (h_dirty is not null and h_clean is not null)
+  )
 );
 create index if not exists records_date_idx on public.records (work_date desc, created_at desc);
 

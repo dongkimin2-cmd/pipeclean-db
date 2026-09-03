@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Api, Profile, Record, Request } from '../lib/types';
+import { PHOTO_SLOTS, type Api, type Profile, type Record, type Request } from '../lib/types';
 
 const BUCKET = 'photos';
 
@@ -89,12 +89,13 @@ export function createSupabaseApi(): Api {
       }
       // 사진 업로드 (경로는 기록 id 기준 — 수정 시 덮어씀)
       const patch: Partial<Record> = {};
-      for (const [k, blob, col] of [['before', photos.before, 'photo_before'], ['after', photos.after, 'photo_after']] as const) {
+      for (const slot of PHOTO_SLOTS) {
+        const blob = photos[slot];
         if (!blob) continue;
-        const path = `${rec.id}/${k}.jpg`;
+        const path = `${rec.id}/${slot}.jpg`;
         const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: true });
         if (error) throw new Error('사진 업로드 실패: ' + error.message);
-        patch[col] = path;
+        patch[('photo_' + slot) as 'photo_s_dirty'] = path;
       }
       if (Object.keys(patch).length) {
         const { data, error } = await sb.from('records').update(patch).eq('id', rec.id).select().single(); fail(error); rec = data as Record;
@@ -102,7 +103,7 @@ export function createSupabaseApi(): Api {
       return rec;
     },
     async deleteRecord(id) {
-      await sb.storage.from(BUCKET).remove([`${id}/before.jpg`, `${id}/after.jpg`]);
+      await sb.storage.from(BUCKET).remove(PHOTO_SLOTS.map(slot => `${id}/${slot}.jpg`));
       const { error } = await sb.from('records').delete().eq('id', id); fail(error);
     },
     async photoUrl(path) {

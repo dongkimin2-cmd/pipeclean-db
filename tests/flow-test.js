@@ -26,14 +26,16 @@ const base = process.argv[2];
   out.addr = await page.inputValue('.form-card input[placeholder^="예:"]');
   // 4. 값 입력 + 사진 2장 (1x1 png 생성)
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-  const inputs = page.locator('.form-card input[type=number]');
-  await inputs.nth(0).fill('45'); await inputs.nth(1).fill('4'); await inputs.nth(2).fill('4'); await inputs.nth(3).fill('9');
-  out.result = (await page.textContent('.result')).replace(/\s+/g, ' ');
-  const files = page.locator('input[type=file]');
+  // 수도만 시공: 난방 체크 해제
+  await page.locator('.sys').nth(1).locator('input[type=checkbox]').uncheck();
+  const inputs = page.locator('.sys').nth(0).locator('input[type=number]');
+  await inputs.nth(0).fill('45'); await inputs.nth(1).fill('0.31');
+  out.sysline = (await page.textContent('.sysline')).replace(/\s+/g, ' ');
+  const files = page.locator('.sys').nth(0).locator('input[type=file]');
   await files.nth(0).setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png });
   await files.nth(1).setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
   await page.waitForTimeout(500);
-  out.photos = await page.locator('.ph img').count();
+  out.photos = await page.locator('.sys .ph img').count();
   await page.click('text=기록 저장'); await page.waitForTimeout(600);
   out.toast = await page.textContent('.toast');
   out.hash = page.url().split('#')[1];
@@ -47,7 +49,8 @@ const base = process.argv[2];
   await page.click('button[type=submit]'); await page.waitForTimeout(400);
   await page.goto(base + '/#/records'); await page.waitForTimeout(500);
   out.recordCount = await page.textContent('#root .summary .m:first-child .v');
-  out.firstRecord = await page.textContent('.rec >> nth=0 >> .c-addr');
+  out.firstRecord = await page.textContent('.rec >> nth=0 >> .r-addr');
+  out.firstSpills = (await page.locator('.rec >> nth=0 >> .spill').allTextContents()).join(' | ');
   await page.click('.rec >> nth=0'); await page.waitForTimeout(400);
   out.detailClient = await page.locator('dt:has-text("신청자") + dd').textContent();
   // 7. 기사 관리에서 승인

@@ -12,7 +12,7 @@ const SCENES = [
   ['admin-reqedit','admin',   '/requests',    async p => { await p.click('.req >> nth=1 >> text=수정'); await p.waitForTimeout(300); }],
   ['admin-records','admin',   '/records',     null],
   ['admin-detail', 'admin',   '/records/h3',  null],
-  ['admin-edit',   'admin',   '/records/h1',  async p => { await p.click('text=수정'); await p.waitForTimeout(300); await p.fill('.ntu .a input', '60'); }],
+  ['admin-edit',   'admin',   '/records/h1',  async p => { await p.click('button:has-text("수정")'); await p.waitForTimeout(300); await p.fill('.sys >> nth=0 >> .ntu .c input', '60'); }],
   ['admin-techs',  'admin',   '/techs',       null],
   ['admin-confirm','admin',   '/requests',    async p => { await p.click('.req >> nth=0 >> text=삭제'); await p.waitForTimeout(300); }],
 ];

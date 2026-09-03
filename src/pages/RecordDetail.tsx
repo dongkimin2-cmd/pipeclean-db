@@ -1,19 +1,28 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { f0, f1, telHref } from '../lib/format';
+import Grade from '../components/Grade';
+import { systemResults, type SystemResult } from '../lib/domain';
+import { telHref } from '../lib/format';
 import { go } from '../lib/router';
-import type { Record } from '../lib/types';
+import type { PhotoSlot, Record } from '../lib/types';
 import { useUi } from '../lib/ui';
+
+type Urls = Partial<{ [k in PhotoSlot]: string | null }>;
 
 export default function RecordDetail({ id, onEdit }: { id: string; onEdit: (r: Record) => void }) {
   const { toast, confirm } = useUi();
   const [r, setR] = useState<Record | null | undefined>(undefined);
-  const [urls, setUrls] = useState<{ b: string | null; a: string | null }>({ b: null, a: null });
+  const [urls, setUrls] = useState<Urls>({});
 
   useEffect(() => {
     api.getRecord(id).then(async rec => {
       setR(rec);
-      if (rec) setUrls({ b: await api.photoUrl(rec.photo_before), a: await api.photoUrl(rec.photo_after) });
+      if (rec) {
+        const out: Urls = {};
+        for (const slot of ['s_dirty', 's_clean', 'h_dirty', 'h_clean'] as PhotoSlot[])
+          out[slot] = await api.photoUrl(rec[('photo_' + slot) as 'photo_s_dirty']);
+        setUrls(out);
+      }
     }).catch(e => { toast('불러오기 실패: ' + e.message); setR(null); });
   }, [id, toast]);
 
@@ -25,28 +34,29 @@ export default function RecordDetail({ id, onEdit }: { id: string; onEdit: (r: R
     try { await api.deleteRecord(r.id); toast('삭제되었습니다'); go('/records'); }
     catch (e) { toast('삭제 실패: ' + (e as Error).message); }
   }
-  const mono = { fontFamily: 'var(--mono)', fontWeight: 600 } as const;
+
+  const results = systemResults(r);
+  const metaBits = [
+    r.work_date,
+    r.completion_year ? `준공 ${r.completion_year}년` : '',
+    r.pipe_material,
+    '측정: 웨이브톡(수치 기입)',
+  ].filter(Boolean).join(' · ');
 
   return (
     <section className="detail">
-      <div className="card">
-        <dl className="kv">
-          <dt>시공 날짜</dt><dd>{r.work_date}</dd>
-          <dt>주소</dt><dd>{r.addr}</dd>
+      <div className="result-card">
+        <h4>우리 집 배관 세척 결과</h4>
+        <div className="sub2">{r.addr} · {metaBits}</div>
+        {results.map(res => <SysBlock key={res.key} res={res} urls={urls} />)}
+        <dl className="kv" style={{ marginTop: 14 }}>
           <dt>시공기사</dt><dd>{r.worker_name || '—'}</dd>
-          {(r.client_name || r.client_phone) && <><dt>신청자</dt><dd>{r.client_name || '—'}{r.client_phone && <> · <a href={telHref(r.client_phone)} style={{ color: 'var(--navy)', ...mono, textDecoration: 'none' }}>{r.client_phone}</a></>}</dd></>}
-          <dt>시공 전</dt><dd style={{ color: 'var(--before)', ...mono }}>{f1(r.before_ntu)} NTU</dd>
-          <dt>시공 후</dt><dd style={{ color: 'var(--after)', ...mono }}>{f1(r.after_ntu)} NTU</dd>
-          <dt>감소율</dt><dd style={mono}>{r.pct === null ? '—' : f1(r.pct) + '%'}</dd>
-          <dt>유량 전/후</dt><dd style={{ fontFamily: 'var(--mono)' }}>{f1(r.q_before)} / {f1(r.q_after)} L/min</dd>
-          <dt>통수능 회복</dt><dd style={mono}>{r.flow_rec === null ? '—' : f0(r.flow_rec) + '%'}</dd>
+          {(r.client_name || r.client_phone) && <><dt>신청자</dt><dd>{r.client_name || '—'}{r.client_phone && <> · <a href={telHref(r.client_phone)} style={{ color: 'var(--accent)', fontFamily: 'var(--mono)', fontWeight: 700, textDecoration: 'none' }}>{r.client_phone}</a></>}</dd></>}
           {r.memo && <><dt>비고</dt><dd>{r.memo}</dd></>}
-          <dt>저장 시각</dt><dd style={{ fontSize: 13, color: 'var(--mute)' }}>{new Date(r.created_at).toLocaleString('ko-KR')}</dd>
+          <dt>저장 시각</dt><dd style={{ fontSize: 13, color: 'var(--muted)' }}>{new Date(r.created_at).toLocaleString('ko-KR')}</dd>
         </dl>
-        <div className="photos" style={{ marginTop: 14 }}>
-          <div className="ph">{urls.b ? <><img src={urls.b} alt="시공 전 사진" onClick={() => window.open(urls.b!, '_blank')} /><span className="tag-b">시공 전</span></> : <button className="add" disabled>사진 없음</button>}</div>
-          <div className="ph">{urls.a ? <><img src={urls.a} alt="시공 후 사진" onClick={() => window.open(urls.a!, '_blank')} /><span className="tag-a">시공 후</span></> : <button className="add" disabled>사진 없음</button>}</div>
-        </div>
+        <div className="dline" style={{ marginTop: 10 }}>📅 배관 속 침적물은 시간이 지나면 다시 쌓여요. 다음 점검은 {Number(r.work_date.slice(0, 4)) + 2}년을 권장해요.</div>
+        <div className="foot-note">탁도 기준 — 수돗물 먹는물 수질기준 0.5 NTU · 난방수 권장 자율기준 10 NTU. 웨이브톡·WaTalk은 ㈜더웨이브톡의 제품·앱 명칭.</div>
       </div>
       <div className="row">
         <button className="btn ghost" onClick={() => go('/records')}>목록</button>
@@ -54,5 +64,31 @@ export default function RecordDetail({ id, onEdit }: { id: string; onEdit: (r: R
         <button className="btn danger" onClick={del}>삭제</button>
       </div>
     </section>
+  );
+}
+
+function SysBlock({ res, urls }: { res: SystemResult; urls: Urls }) {
+  const dirtyUrl = urls[(res.key + '_dirty') as PhotoSlot];
+  const cleanUrl = urls[(res.key + '_clean') as PhotoSlot];
+  return (
+    <div className="sysblock">
+      <div className="syshead2">{res.name} <span className={'tag' + (res.pass ? '' : ' bad')}>{res.tag}</span></div>
+      <div><Grade n={res.gradeBefore} /><span className="arrow">→</span><Grade n={res.gradeAfter} /></div>
+      <div className="photos">
+        <Ph url={dirtyUrl} cap="세척 전 · 녹물" />
+        <Ph url={cleanUrl} cap="세척 후 · 깨끗해진 물" />
+      </div>
+      <div className="dline">청소 중 녹물 탁도 <b>{res.dirty.toLocaleString()}</b> → 세척 후 <b>{res.clean}</b>{res.factorLine && <> · {res.factorLine}</>}</div>
+      <div className="dline">{res.verdict}</div>
+    </div>
+  );
+}
+
+function Ph({ url, cap }: { url: string | null | undefined; cap: string }) {
+  return (
+    <div className="ph">
+      {url ? <><img src={url} alt={cap} onClick={() => window.open(url, '_blank')} /><div className="cap">{cap}</div></>
+        : <button className="add" disabled>사진 없음</button>}
+    </div>
   );
 }
