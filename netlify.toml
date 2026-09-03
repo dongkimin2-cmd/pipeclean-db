@@ -1,0 +1,8 @@
+# Netlify 자동 배포 설정 — GitHub 저장소를 연결하면 push 할 때마다 자동으로 빌드·배포됩니다.
+# 환경변수 VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY 는 Netlify 사이트 설정에서 등록하세요.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
