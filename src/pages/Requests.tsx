@@ -14,19 +14,14 @@ export default function Requests() {
   const { requests, loading, error, reload } = useRequests();
   const { toast, confirm } = useUi();
   const [editing, setEditing] = useState<Request | 'new' | null>(null);
-  const [showDone, setShowDone] = useState(false);       // 완료 건은 기본 숨김 (관리자만 펼쳐볼 수 있음)
 
-  const doneCount = requests.filter(r => r.status === '완료').length;
-  let L = [...requests].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.submitted_at.localeCompare(a.submitted_at));
+  // 완료 건은 목록에서 완전히 숨김 (완료된 시공은 기록 목록에서 관리)
+  let L = [...requests].filter(r => r.status !== '완료')
+    .sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.submitted_at.localeCompare(a.submitted_at));
   if (!admin) L = L.filter(r => r.status !== '출동중');   // 기사: 출동중 건은 '진행 중' 탭에서
-  if (!admin || !showDone) L = L.filter(r => r.status !== '완료');
 
   async function dispatch(r: Request) {
     try { await api.setRequestStatus(r.id, '출동중', { id: me.id, name: me.name }); await reload(); toast("'진행 중' 탭에 추가되었습니다"); }
-    catch (e) { toast('실패: ' + (e as Error).message); }
-  }
-  async function setStatus(r: Request, st: ReqStatus) {
-    try { await api.setRequestStatus(r.id, st); await reload(); }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
   async function del(r: Request) {
@@ -39,7 +34,6 @@ export default function Requests() {
     <section>
       <div className="reqsum">
         <span style={{ flex: 1 }} />
-        {admin && doneCount > 0 && <button className="btn sm ghost" style={{ color: 'var(--muted)' }} onClick={() => setShowDone(!showDone)}>{showDone ? '완료 숨기기' : `완료 ${doneCount}건 보기`}</button>}
         <button className="btn sm ghost" onClick={async () => { await reload(); toast(`신청 ${requests.length}건`); }}>새로고침</button>
         {admin && <button className="btn sm" onClick={() => setEditing(editing === 'new' ? null : 'new')}>＋ 신청 추가</button>}
       </div>
@@ -57,8 +51,7 @@ export default function Requests() {
             <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
           </> : <>
             {r.status === '신규' && <button className="btn sm" onClick={() => dispatch(r)}>출동 시작</button>}
-            {r.status !== '완료' && <MapLink addr={r.addr} />}
-            {r.status === '완료' && <button className="btn sm ghost" onClick={() => setStatus(r, '신규')}>완료 취소</button>}
+            <MapLink addr={r.addr} />
           </>} />
         ))}
       </div>
