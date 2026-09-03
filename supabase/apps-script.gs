@@ -18,10 +18,14 @@ var SUPABASE_URL      = 'https://XXXXXXXXXXXX.supabase.co';
 var SUPABASE_ANON_KEY = 'eyJ...';
 var WEBHOOK_SECRET    = '';
 
+// 폼이 "주소" 대신 "동 및 호수"만 받는 단지 전용 폼이면, 여기에 단지 이름을 적으세요.
+// 예: '인덕원자이아파트 ' → 주소가 "인덕원자이아파트 101동 1004호" 로 저장됩니다. (전체 주소를 받는 폼이면 '' 로 두세요)
+var ADDR_PREFIX = '';
+
 // 폼 질문 제목 → 필드 매핑 규칙 (정확히 일치 → 포함 순으로 검사)
 var RULES = {
   phone: ['연락처', '전화번호', '전화', '휴대폰', '핸드폰'],
-  addr:  ['주소', '소재지'],
+  addr:  ['주소', '소재지', '동 및 호수', '동/호수', '동호수', '동 호수'],
   wish:  ['희망 방문일', '희망일', '희망', '예정일', '방문일'],
   name:  ['이름', '성함', '신청자', '성명'],
 };
@@ -55,7 +59,7 @@ function sendRow(headers, values, row, sheet) {
     external_id: sheet.getParent().getId() + '#' + sheet.getName() + '#' + row,   // 같은 행이 다시 와도 중복 저장되지 않음
     name:  iName  >= 0 ? String(values[iName])  : '',
     phone: iPhone >= 0 ? String(values[iPhone]) : '',
-    addr:  iAddr  >= 0 ? String(values[iAddr])  : '',
+    addr:  iAddr  >= 0 ? (ADDR_PREFIX + String(values[iAddr])).trim() : '',
     wish:  iWish  >= 0 ? fmt(values[iWish])     : '',
     extras: extras.join(' · '),
     submitted_at: ts.toISOString(),
