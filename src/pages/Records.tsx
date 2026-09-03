@@ -46,7 +46,7 @@ export default function Records() {
         <button key={r.id} className="rec" onClick={() => go('/records/' + r.id)}>
           <div>
             <div className="r-addr">{r.addr}</div>
-            <div className="r-meta">{r.work_date}{r.worker_name && <> · <span className="w">{r.worker_name}</span></>}{r.client_name && <> · <span className="w">{r.client_name}</span></>}</div>
+            <div className="r-meta">{r.work_date}{r.pipe_material && <> · <span className="w">{r.pipe_material}</span></>}{r.worker_name && <> · <span className="w">{r.worker_name}</span></>}{r.client_name && <> · <span className="w">{r.client_name}</span></>}</div>
           </div>
           <div className="r-sys">
             {systemResults(r).map(res => (
