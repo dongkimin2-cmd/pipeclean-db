@@ -40,11 +40,11 @@ export default function Techs() {
     <section className="techlist">
       {list === null && <div className="loading">불러오는 중…</div>}
       {list && waiting.length > 0 && <>
-        <h3 style={{ margin: '4px 0 8px', fontSize: 15, color: 'var(--before)' }}>승인 대기 {waiting.length}명</h3>
+        <h3 style={{ margin: '4px 0 8px', fontSize: 15, color: 'var(--rust)' }}>승인 대기 {waiting.length}명</h3>
         {waiting.map(p => <Row key={p.id} p={p} />)}
       </>}
       {list && <>
-        <h3 style={{ margin: '16px 0 8px', fontSize: 15, color: 'var(--navy)' }}>사용 중 {active.length}명</h3>
+        <h3 style={{ margin: '16px 0 8px', fontSize: 15, color: 'var(--deep)' }}>사용 중 {active.length}명</h3>
         {active.map(p => <Row key={p.id} p={p} />)}
       </>}
       <p className="note">기사는 앱에서 직접 가입하며, 여기서 승인해야 신청 목록과 기록 입력을 사용할 수 있습니다. 차단해도 그 기사가 남긴 기록은 유지됩니다.</p>

@@ -14,9 +14,12 @@ export default function Requests() {
   const { requests, loading, error, reload } = useRequests();
   const { toast, confirm } = useUi();
   const [editing, setEditing] = useState<Request | 'new' | null>(null);
+  const [showDone, setShowDone] = useState(false);       // 완료 건은 기본 숨김 (관리자만 펼쳐볼 수 있음)
 
+  const doneCount = requests.filter(r => r.status === '완료').length;
   let L = [...requests].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.submitted_at.localeCompare(a.submitted_at));
   if (!admin) L = L.filter(r => r.status !== '출동중');   // 기사: 출동중 건은 '진행 중' 탭에서
+  if (!admin || !showDone) L = L.filter(r => r.status !== '완료');
 
   async function dispatch(r: Request) {
     try { await api.setRequestStatus(r.id, '출동중', { id: me.id, name: me.name }); await reload(); toast("'진행 중' 탭에 추가되었습니다"); }
@@ -36,6 +39,7 @@ export default function Requests() {
     <section>
       <div className="reqsum">
         <span style={{ flex: 1 }} />
+        {admin && doneCount > 0 && <button className="btn sm ghost" style={{ color: 'var(--muted)' }} onClick={() => setShowDone(!showDone)}>{showDone ? '완료 숨기기' : `완료 ${doneCount}건 보기`}</button>}
         <button className="btn sm ghost" onClick={async () => { await reload(); toast(`신청 ${requests.length}건`); }}>새로고침</button>
         {admin && <button className="btn sm" onClick={() => setEditing(editing === 'new' ? null : 'new')}>＋ 신청 추가</button>}
       </div>
@@ -91,7 +95,7 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
 
   return (
     <form className="card narrow" onSubmit={submit} noValidate>
-      <h3 style={{ margin: '0 0 10px', fontSize: 15, color: 'var(--navy)' }}>{isNew ? '신청 수동 추가' : '신청 수정'}</h3>
+      <h3 style={{ margin: '0 0 10px', fontSize: 15, color: 'var(--deep)' }}>{isNew ? '신청 수동 추가' : '신청 수정'}</h3>
       <div className="field"><label>이름</label><input value={f.name} onChange={set('name')} autoFocus /></div>
       <div className="field"><label>연락처</label><input value={f.phone} onChange={set('phone')} inputMode="tel" placeholder="010-0000-0000" /></div>
       <div className="field"><label>주소</label><input value={f.addr} onChange={set('addr')} /></div>
