@@ -46,7 +46,7 @@ export default function RecordDetail({ id, onEdit }: { id: string; onEdit: (r: R
   return (
     <section className="detail">
       <div className="result-card">
-        <h4>우리 집 배관 세척 결과</h4>
+        <h4>배관 세척 결과</h4>
         <div className="sub2">{r.addr} · {metaBits}</div>
         {results.map(res => <SysBlock key={res.key} res={res} urls={urls} />)}
         <dl className="kv" style={{ marginTop: 14 }}>
@@ -55,8 +55,8 @@ export default function RecordDetail({ id, onEdit }: { id: string; onEdit: (r: R
           {r.memo && <><dt>비고</dt><dd>{r.memo}</dd></>}
           <dt>저장 시각</dt><dd style={{ fontSize: 13, color: 'var(--muted)' }}>{new Date(r.created_at).toLocaleString('ko-KR')}</dd>
         </dl>
-        <div className="dline" style={{ marginTop: 10 }}>📅 배관 속 침적물은 시간이 지나면 다시 쌓여요. 다음 점검은 {Number(r.work_date.slice(0, 4)) + 2}년을 권장해요.</div>
-        <div className="foot-note">탁도 기준 — 수돗물 먹는물 수질기준 0.5 NTU · 난방수 권장 자율기준 10 NTU. 웨이브톡·WaTalk은 ㈜더웨이브톡의 제품·앱 명칭.</div>
+        <div className="dline" style={{ marginTop: 10 }}>📅 배관 속 침적물은 시간이 지나면 다시 쌓여요. 다음 점검은 시공 2년 후인 {Number(r.work_date.slice(0, 4)) + 2}년을 권장해요.</div>
+        <div className="foot-note">탁도 기준 — 수돗물 먹는물 수질기준 0.5 NTU · 난방수 권장 자율기준 10 NTU. 측정 앱 WaTalk(WaterTalk)·웨이브톡은 ㈜더웨이브톡(THE.WAVE.TALK)의 앱·회사 명칭.</div>
       </div>
       <div className="row">
         <button className="btn ghost" onClick={() => go('/records')}>목록</button>
