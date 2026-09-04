@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useMe } from '../lib/auth';
-import { fmtTs } from '../lib/format';
+import { fmtTs, telHref } from '../lib/format';
 import type { Profile } from '../lib/types';
 import { useUi } from '../lib/ui';
 
@@ -25,7 +25,7 @@ export default function Techs() {
     <div className={'tech' + (p.approved ? '' : ' wait')}>
       <div className="tinfo">
         <div className="tname">{p.name} {p.id === me.id && <span className="note" style={{ display: 'inline', marginLeft: 4 }}>(나)</span>}</div>
-        <div className="temail">{p.email}<span className="tdate">가입 {fmtTs(p.created_at)}</span></div>
+        <div className="temail">{p.email}{p.phone ? <> · <a href={telHref(p.phone)}>{p.phone}</a></> : <> · <span style={{ color: 'var(--rust)' }}>연락처 없음</span></>}<span className="tdate">가입 {fmtTs(p.created_at)}</span></div>
       </div>
       <span className={'trole' + (p.role === 'admin' ? ' admin' : '')}>{p.role === 'admin' ? '관리자' : '기사'}</span>
       {!p.approved && <button className="btn sm" onClick={() => patch(p, { approved: true }, p.name + ' 승인됨')}>승인</button>}

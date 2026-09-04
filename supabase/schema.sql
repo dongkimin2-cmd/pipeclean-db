@@ -13,17 +13,20 @@ create table if not exists public.profiles (
   id          uuid primary key references auth.users(id) on delete cascade,
   email       text,
   name        text not null default '',
+  phone       text not null default '',              -- 기사 연락처 (가입 시 필수 입력)
   role        text not null default 'tech' check (role in ('tech','admin')),
   approved    boolean not null default false,
   created_at  timestamptz not null default now()
 );
 
--- 가입 시 프로필 자동 생성 (가입 폼의 name 메타데이터 사용)
+-- 가입 시 프로필 자동 생성 (가입 폼의 name·phone 메타데이터 사용)
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  insert into public.profiles (id, email, name)
-  values (new.id, new.email, coalesce(new.raw_user_meta_data->>'name', split_part(new.email,'@',1)))
+  insert into public.profiles (id, email, name, phone)
+  values (new.id, new.email,
+          coalesce(new.raw_user_meta_data->>'name', split_part(new.email,'@',1)),
+          coalesce(new.raw_user_meta_data->>'phone', ''))
   on conflict (id) do nothing;
   return new;
 end $$;

@@ -26,7 +26,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const { reload } = useRequests();
   const [date, setDate] = useState(today());
   const [addr, setAddr] = useState('');
-  const [worker, setWorker] = useState(me.name);
+  const [worker, setWorker] = useState(me.name);   // 시공기사 — 로그인 계정 이름 고정, 수정 모드에서는 기존 기록의 기사
   const [year, setYear] = useState('');
   const [mat, setMat] = useState('');
   const [useS, setUseS] = useState(true);    // 수도배관 시공 여부
@@ -93,7 +93,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     const input: RecordInput = {
       request_id: linkReq?.id ?? null, work_date: date, addr: addr.trim(),
       completion_year: num(year) === null ? null : Math.round(num(year)!), pipe_material: mat,
-      worker_name: worker.trim() || me.name, client_name: client.name, client_phone: client.phone,
+      worker_name: editingId ? (worker || me.name) : me.name, client_name: client.name, client_phone: client.phone,
       s_dirty: useS ? num(sd) : null, s_clean: useS ? num(sc) : null,
       h_dirty: useH ? num(hd) : null, h_clean: useH ? num(hc) : null,
       memo: memo.trim(),
@@ -105,7 +105,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
         h_dirty: useH ? photos.h_dirty.blob : null, h_clean: useH ? photos.h_clean.blob : null,
       }, editingId ?? undefined);
       if (linkReq) { await api.setRequestStatus(linkReq.id, '완료'); await reload(); }
-      if (!editingId) notifyComplete(input);   // 완료 이메일 알림 (설정된 경우, 실패해도 무시)
+      if (!editingId) notifyComplete(input, me.phone);   // 완료 이메일 알림 (설정된 경우, 실패해도 무시)
       toast(editingId ? '수정되었습니다' : '저장되었습니다');
       const wasEdit = !!editingId; reset(); onDone('saved', wasEdit);
     } catch (e) { toast('저장 실패: ' + (e as Error).message); }
@@ -130,7 +130,8 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
       <div className="card form-card">
         <div className="field"><label>시공 날짜</label><input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
         <div className="field wide"><label>주소</label><input value={addr} onChange={e => setAddr(e.target.value)} placeholder="예: 서울 OO구 OO아파트 101동 1203호" autoComplete="street-address" /></div>
-        <div className="field"><label>시공기사</label><input value={worker} onChange={e => setWorker(e.target.value)} placeholder="이름" /></div>
+        <div className="field"><label>시공기사</label>
+          <input value={editingId ? worker : [me.name, me.phone].filter(Boolean).join(' · ')} readOnly tabIndex={-1} className="ro" title="로그인한 기사 계정으로 고정됩니다" /></div>
         <div className="field wide">
           <div className="two">
             <div><label>준공연도 <span style={{ fontWeight: 400 }}>(선택)</span></label><input type="number" inputMode="numeric" placeholder="예: 1995" value={year} onChange={e => setYear(e.target.value)} /></div>

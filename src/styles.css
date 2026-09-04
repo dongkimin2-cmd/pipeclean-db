@@ -39,6 +39,8 @@ input,select,textarea{width:100%;padding:11px 12px;border:1.5px solid var(--line
   font-size:16px;background:var(--surface);color:var(--ink)}
 textarea{padding:10px}
 input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+input.ro{background:var(--bg);color:var(--ink2);border-style:dashed;cursor:default}
+input.ro:focus{outline:none;border-color:var(--line)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .btn{width:100%;padding:14px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;
   font:inherit;font-size:16px;font-weight:700;cursor:pointer}

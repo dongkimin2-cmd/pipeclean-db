@@ -19,6 +19,12 @@ export const pct = (b: number | null, a: number | null) => (b !== null && a !== 
 export const flowRec = (qb: number | null, qa: number | null) => (qb && qa) ? qa / qb * 100 : null;
 
 export const telHref = (p: string | null | undefined) => 'tel:' + String(p ?? '').replace(/[^0-9+]/g, '');
+/** 숫자만 남긴 번호를 010-1234-5678 꼴로 (10자리는 02-123-4567/010-123-4567, 그 외는 입력 그대로) */
+export const fmtPhone = (digits: string) => {
+  if (digits.length === 11) return digits.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3');
+  if (digits.length === 10) return digits.startsWith('02') ? digits.replace(/(\d{2})(\d{4})(\d{4})/, '$1-$2-$3') : digits.replace(/(\d{3})(\d{3})(\d{4})/, '$1-$2-$3');
+  return digits;
+};
 /** 지도 검색용 주소: 동·호수를 떼어 단지/건물 이름까지만 검색 (카카오맵이 동·호수를 못 찾는 문제 대응) */
 export const mapQuery = (addr: string) => {
   const t = addr.replace(/\s*\d+\s*동(\s*\d+\s*호)?\s*$/, '').replace(/\s*\d+\s*호\s*$/, '').replace(/\s*\d+\s*-\s*\d+\s*$/, '').trim();

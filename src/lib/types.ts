@@ -5,6 +5,7 @@ export interface Profile {
   id: string;
   email: string | null;
   name: string;
+  phone: string;              // 기사 연락처 (v3 이전 가입자는 '')
   role: Role;
   approved: boolean;
   created_at: string;
@@ -88,9 +89,10 @@ export interface Api {
   getSession(): Promise<Profile | null>;
   onAuthChange(cb: (p: Profile | null) => void): () => void;
   signIn(email: string, password: string): Promise<void>;
-  signUp(email: string, password: string, name: string): Promise<void>;
+  signUp(email: string, password: string, name: string, phone: string): Promise<void>;
   signOut(): Promise<void>;
   refreshProfile(): Promise<Profile | null>;
+  updateMyProfile(patch: { phone?: string; name?: string }): Promise<void>;
 
   // requests
   listRequests(): Promise<Request[]>;

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { api, isMock } from './api';
 import { useAuth } from './lib/auth';
 import { DataProvider, useRequests } from './lib/data';
+import { fmtPhone } from './lib/format';
 import { go, useHash } from './lib/router';
 import type { Record, Request } from './lib/types';
+import { useUi } from './lib/ui';
 import Login from './pages/Login';
 import Pending from './pages/Pending';
 import RecordDetail from './pages/RecordDetail';
@@ -39,6 +41,34 @@ function Header({ children }: { children?: React.ReactNode }) {
   );
 }
 
+/** 연락처 없이 가입한 기존 계정용 — 한 번 등록하면 사라짐 (완료 알림 메일에 기사 연락처로 표시) */
+function PhonePrompt() {
+  const { refresh } = useAuth();
+  const { toast } = useUi();
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 9) return toast('연락처(휴대폰 번호)를 입력하세요');
+    setBusy(true);
+    try { await api.updateMyProfile({ phone: fmtPhone(digits) }); await refresh(); toast('연락처를 등록했습니다'); }
+    catch (e) { toast('등록 실패: ' + (e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="banner edit">
+      <div className="bt">
+        <div className="bk">연락처 등록 필요</div>
+        <div className="bs">완료 알림 메일에 기사 연락처로 표시됩니다.</div>
+        <div className="row" style={{ marginTop: 6 }}>
+          <input type="tel" inputMode="tel" placeholder="010-0000-0000" value={phone} onChange={e => setPhone(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') save(); }} />
+          <button className="btn sm" onClick={save} disabled={busy}>{busy ? '…' : '등록'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Shell() {
   const { me } = useAuth();
   const admin = me!.role === 'admin';
@@ -58,17 +88,18 @@ function Shell() {
 
   // 라우팅 기본값·권한
   let view = parts[0] ?? '';
-  if (!view) { view = admin ? 'new' : 'work'; }
+  if (!view) { view = admin ? 'requests' : 'work'; }
   if (!admin && (view === 'records' || view === 'techs')) view = 'requests';
+  // 시공 결과 입력 화면은 신청 건에서 "시공 결과 입력"(기사) 또는 기록 "수정"(관리자)으로만 들어감 — 빈 폼 수동 입력 없음
+  if (view === 'new' && !task) view = admin ? 'requests' : 'work';
   const newCount = requests.filter(r => r.status === '신규').length;
 
   const startWork = (r: Request) => { setTask({ kind: 'req', req: r }); setTaskSeq(s => s + 1); go('/new'); };
   const editRecord = (r: Record) => { setTask({ kind: 'edit', record: r }); setTaskSeq(s => s + 1); go('/new'); };
   const onFormDone = (result: 'saved' | 'cancel', wasEdit: boolean) => {
     setTask(null);
-    go(admin ? (result === 'saved' || wasEdit ? '/records' : '/new') : '/work');
+    go(admin ? (result === 'saved' || wasEdit ? '/records' : '/requests') : '/work');
   };
-  const homeTab = admin ? 'new' : 'work';
   const tab = (v: string, long: string, short: string, on: boolean, badge?: number, badgeCls = '') => (
     <button className={on ? 'on' : ''} onClick={() => go('/' + v)}>
       <span className="long">{long}</span><span className="short">{short}</span>
@@ -80,13 +111,14 @@ function Shell() {
     <>
       <Header>
         <nav>
-          {tab(homeTab, admin ? '입력' : '진행 중', admin ? '입력' : '진행 중', view === 'new' || view === 'work', admin ? 0 : mine.length, 'work')}
+          {!admin && tab('work', '진행 중', '진행 중', view === 'new' || view === 'work', mine.length, 'work')}
           {tab('requests', '신청 목록', '신청', view === 'requests', newCount)}
-          {admin && tab('records', '기록 목록', '기록', view === 'records')}
+          {admin && tab('records', '기록 목록', '기록', view === 'records' || view === 'new')}
           {admin && tab('techs', '기사 관리', '기사', view === 'techs', waiting)}
         </nav>
       </Header>
       <main>
+        {!me!.phone && <PhonePrompt />}
         {/* 입력 폼은 항상 마운트 — 탭을 옮겨도 입력 중인 내용이 유지됨 */}
         <div hidden={view !== 'new'}><RecordForm task={task} taskSeq={taskSeq} onDone={onFormDone} /></div>
         {view === 'work' && <Work onStart={startWork} />}

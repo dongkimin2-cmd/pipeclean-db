@@ -14,25 +14,40 @@
  *       VITE_CAL_WEBHOOK_TOKEN = 3번의 비밀 문자열
  *  6. 편집기에서 함수 testCalendar 를 ▶ 실행 → 내 캘린더에 테스트 일정이 생기면 성공 (캘린더에서 삭제).
  *
- *  ⚠️ 코드를 고친 뒤에는 "배포 → 배포 관리 → 연필 → 새 버전 → 배포" 를 해야 반영됩니다.
+ *  7. 이메일 알림: NOTIFY_EMAIL 에 받을 주소를 넣고 저장 → 편집기에서 testEmail 을 ▶ 실행(메일 권한 승인) → 메일함 확인.
+ *
+ *  ⚠️ 코드나 NOTIFY_EMAIL 을 고친 뒤에는 "배포 → 배포 관리 → 연필 → 새 버전 → 배포" 를 해야 반영됩니다.
+ *     (편집기의 testEmail 은 저장된 코드로 돌지만, 앱이 호출하는 웹 앱 URL 은 마지막으로 "배포"한 버전으로 돕니다)
+ *  🔍 배포본 상태 확인: 앱 페이지 콘솔에서 type:'ping' 으로 POST 하면
+ *     { version, notifyEmailSet, mailQuota } 가 옵니다. notifyEmailSet:false 면 새 버전 배포 누락.
  *  일정은 이 스크립트 소유자(구글 계정)의 기본 캘린더에 생성됩니다. 기사들도 보려면
  *  구글 캘린더 → 설정 → 특정 사용자와 공유 로 기사들 계정에 공유하세요.
  */
 
 var CAL_TOKEN = '';        // 앱의 VITE_CAL_WEBHOOK_TOKEN 과 같은 비밀 문자열 (비워두면 동작 안 함)
 var CALENDAR_ID = '';      // 비우면 기본 캘린더. 별도 캘린더를 쓰려면 캘린더 설정의 "캘린더 ID"
-var NOTIFY_EMAIL = '';     // 작업 완료 알림을 받을 이메일 (쉼표로 여러 개 가능). 비우면 스크립트 소유자에게 발송
+var NOTIFY_EMAIL = '';     // 작업 완료 알림을 받을 이메일 (쉼표로 여러 개 가능). 비우면 이메일 알림은 꺼짐
+var SCRIPT_VERSION = 'v5'; // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 function doPost(e) {
   try {
     var d = JSON.parse(e.postData.contents);
     if (!CAL_TOKEN || d.token !== CAL_TOKEN) return jsonOut({ ok: false, error: 'bad token' });
-    if (d.type === 'complete') sendCompleteMail(d);
-    else createDispatchEvent(d);
+    if (d.type === 'ping') return jsonOut(pingInfo());          // 진단용: 배포본 설정 상태 확인
+    if (d.type === 'complete') return jsonOut({ ok: true, mail: sendCompleteMail(d) });
+    createDispatchEvent(d);
     return jsonOut({ ok: true });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
   }
+}
+
+/** 배포된 버전의 설정 상태 (type:'ping' 으로 호출) — 이메일 주소 자체는 노출하지 않음 */
+function pingInfo() {
+  var info = { ok: true, version: SCRIPT_VERSION, notifyEmailSet: !!NOTIFY_EMAIL, calendarIdSet: !!CALENDAR_ID };
+  try { info.mailQuota = MailApp.getRemainingDailyQuota(); }   // 메일 권한 미승인이면 여기서 오류
+  catch (err) { info.mailError = String(err); }
+  return info;
 }
 
 function createDispatchEvent(d) {
@@ -52,16 +67,29 @@ function createDispatchEvent(d) {
   cal.createAllDayEvent(title, date, { description: desc, location: d.addr || '' });
 }
 
+/** 완료 알림 발송. 반환값: 'sent' | 'skipped: NOTIFY_EMAIL empty' (doPost 응답에 그대로 실림) */
 function sendCompleteMail(d) {
-  var to = NOTIFY_EMAIL || Session.getEffectiveUser().getEmail();
-  var subject = '[배관세척 완료] ' + (d.addr || '');
+  var to = NOTIFY_EMAIL;
+  if (!to) return 'skipped: NOTIFY_EMAIL empty';   // 받는 주소가 없으면 발송하지 않음
+  var subject = '[시공 완료] ' + (d.addr || '');
   var lines = [
-    '시공일: ' + (d.date || '-'),
+    '시공 완료',
+    '',
     '주소: ' + (d.addr || '-'),
-    '시공기사: ' + (d.tech || '-'),
-    d.client ? '신청자: ' + d.client : '',
-  ].concat(d.summary || []).concat(['', '(배관세정 데이터베이스 앱에서 자동 발송)']);
-  MailApp.sendEmail(to, subject, lines.filter(String).join('\n'));
+    '신청자: ' + nameWithPhone(d.clientName, d.clientPhone),
+    '시공기사: ' + nameWithPhone(d.tech, d.techPhone),
+    '시공일: ' + (d.date || '-'),
+    '',
+    '(배관세정 데이터베이스 앱에서 자동 발송)',
+  ];
+  MailApp.sendEmail(to, subject, lines.join('\n'));
+  return 'sent';
+}
+
+/** "이름 (연락처)" — 이름이 없으면 '-', 연락처가 없으면 이름만 */
+function nameWithPhone(name, phone) {
+  if (!name && !phone) return '-';
+  return (name || '-') + (phone ? ' (' + phone + ')' : '');
 }
 
 function jsonOut(o) {
@@ -70,8 +98,8 @@ function jsonOut(o) {
 
 /** 이메일 테스트 (편집기에서 직접 실행 → 메일함 확인) */
 function testEmail() {
-  sendCompleteMail({ date: '2026-09-04', addr: '인덕원자이아파트 101동 1001호', tech: '테스트 기사',
-    client: '테스트 (010-0000-0000)', summary: ['수도배관: 3 → 0.042 NTU · 목표 달성', '난방배관: 3 → 1.5 NTU · 권장기준 충족'] });
+  sendCompleteMail({ date: '2026-09-04', addr: '인덕원자이아파트 101동 1001호',
+    tech: '테스트 기사', techPhone: '010-1111-2222', clientName: '테스트 신청자', clientPhone: '010-0000-0000' });
   Logger.log('알림 이메일이 도착했는지 확인하세요');
 }
 

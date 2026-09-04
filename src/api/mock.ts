@@ -11,10 +11,10 @@ const now = () => new Date().toISOString();
 
 export function createMockApi(): Api {
   const profiles: Profile[] = [
-    { id: 'u-admin', email: 'admin@example.com', name: '관리자', role: 'admin', approved: true, created_at: '2026-08-01T00:00:00Z' },
-    { id: 'u-kim', email: 'kim@example.com', name: '김성동', role: 'tech', approved: true, created_at: '2026-08-02T00:00:00Z' },
-    { id: 'u-min', email: 'min@example.com', name: '민동기', role: 'tech', approved: true, created_at: '2026-08-02T00:00:00Z' },
-    { id: 'u-new', email: 'new@example.com', name: '이준호', role: 'tech', approved: false, created_at: '2026-08-31T09:00:00Z' },
+    { id: 'u-admin', email: 'admin@example.com', name: '관리자', phone: '010-1000-0000', role: 'admin', approved: true, created_at: '2026-08-01T00:00:00Z' },
+    { id: 'u-kim', email: 'kim@example.com', name: '김성동', phone: '010-2000-0000', role: 'tech', approved: true, created_at: '2026-08-02T00:00:00Z' },
+    { id: 'u-min', email: 'min@example.com', name: '민동기', phone: '010-3000-0000', role: 'tech', approved: true, created_at: '2026-08-02T00:00:00Z' },
+    { id: 'u-new', email: 'new@example.com', name: '이준호', phone: '', role: 'tech', approved: false, created_at: '2026-08-31T09:00:00Z' },
   ];
   let requests: Request[] = [
     { id: 'q1', source: 'form', external_id: 'x#1', name: '박지은', phone: '010-1234-5678', addr: '서울 노원구 상계주공 7단지 712동 1203호', wish: '9월 2일 오전', extras: '문의사항: 온수 온도가 잘 안 올라요', status: '신규', assignee_id: null, assignee_name: null, submitted_at: '2026-08-30T05:22:00Z', created_by: null, deleted_at: null, updated_at: now() },
@@ -52,12 +52,17 @@ export function createMockApi(): Api {
       me = email.includes('admin') ? profiles[0] : email.includes('pending') ? profiles[3] : profiles[1];
       emit();
     },
-    async signUp(email, _pw, name) {
-      const p: Profile = { id: 'u-' + uid(), email, name, role: 'tech', approved: false, created_at: now() };
+    async signUp(email, _pw, name, phone) {
+      const p: Profile = { id: 'u-' + uid(), email, name, phone, role: 'tech', approved: false, created_at: now() };
       profiles.push(p); me = p; emit();
     },
     async signOut() { me = null; emit(); },
     async refreshProfile() { return me; },
+    async updateMyProfile(patch) {
+      if (!me) return;
+      const p = profiles.find(x => x.id === me!.id); if (p) Object.assign(p, patch);
+      me = { ...me, ...patch }; emit();   // 새 객체여야 화면이 갱신됨
+    },
 
     async listRequests() { return delay(requests.filter(r => !r.deleted_at)); },
     subscribeRequests(cb) { reqListeners.add(cb); return () => { reqListeners.delete(cb); }; },

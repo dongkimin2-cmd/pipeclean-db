@@ -37,11 +37,16 @@ export function createSupabaseApi(): Api {
     async signIn(email, password) {
       const { error } = await sb.auth.signInWithPassword({ email, password }); fail(error);
     },
-    async signUp(email, password, name) {
-      const { error } = await sb.auth.signUp({ email, password, options: { data: { name } } }); fail(error);
+    async signUp(email, password, name, phone) {
+      const { error } = await sb.auth.signUp({ email, password, options: { data: { name, phone } } }); fail(error);
     },
     async signOut() { await sb.auth.signOut(); },
     refreshProfile: loadProfile,
+    async updateMyProfile(patch) {
+      const { data: { user } } = await sb.auth.getUser();
+      if (!user) throw new Error('로그인이 필요합니다');
+      const { error } = await sb.from('profiles').update(patch).eq('id', user.id); fail(error);
+    },
 
     /* ---------- requests ---------- */
     async listRequests() {
