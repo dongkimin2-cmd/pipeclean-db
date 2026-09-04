@@ -12,6 +12,9 @@
  *       실행할 함수: onFormSubmit / 이벤트 소스: 스프레드시트에서 / 이벤트 유형: 양식 제출 시
  *     저장하면 권한 승인 창이 뜬다 → 허용.
  *  5. (선택) 기존 응답을 한꺼번에 보내려면 편집기 상단에서 함수 backfillAll 을 선택해 실행.
+ *
+ *  테스트 응답 정리: 폼 "응답" 탭 ⋮ → 모든 응답 삭제, 응답 시트는 2행부터 행 삭제(1행 제목·시트 자체는 유지).
+ *  앱(Supabase)에 들어간 테스트 신청은 SQL Editor 에서  delete from public.requests where source = 'form';
  */
 
 var SUPABASE_URL      = 'https://XXXXXXXXXXXX.supabase.co';
@@ -56,7 +59,8 @@ function sendRow(headers, values, row, sheet) {
   }
   var ts = iTs >= 0 && values[iTs] instanceof Date ? values[iTs] : new Date();
   var payload = {
-    external_id: sheet.getParent().getId() + '#' + sheet.getName() + '#' + row,   // 같은 행이 다시 와도 중복 저장되지 않음
+    // 같은 행이 다시 와도 중복 저장되지 않음. 제출 시각(ms)을 넣어 시트 행을 지운 뒤 행 번호가 재사용돼도 옛 신청과 겹치지 않게 함
+    external_id: sheet.getParent().getId() + '#' + sheet.getName() + '#' + row + '#' + ts.getTime(),
     name:  iName  >= 0 ? String(values[iName])  : '',
     phone: iPhone >= 0 ? String(values[iPhone]) : '',
     addr:  iAddr  >= 0 ? (ADDR_PREFIX + String(values[iAddr])).trim() : '',
