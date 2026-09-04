@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import Grade from '../components/Grade';
 import { useMe } from '../lib/auth';
+import { notifyComplete } from '../lib/calendar';
 import { useRequests } from '../lib/data';
 import { systemResults } from '../lib/domain';
 import { num, today } from '../lib/format';
@@ -74,12 +75,10 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     } catch (e) { toast((e as Error).message); }
   }
 
-  /** 켜져 있는 계통 하나를 검증 — 문제 있으면 안내 문구 반환 */
-  function checkSystem(name: string, d: string, c: string, pd: Photo, pc: Photo): string | null {
+  /** 켜져 있는 계통 하나를 검증 — 문제 있으면 안내 문구 반환 (사진은 선택) */
+  function checkSystem(name: string, d: string, c: string): string | null {
     if (num(d) === null) return `${name}의 청소 중 녹물 탁도를 입력하세요`;
     if (num(c) === null) return `${name}의 세척 후 탁도를 입력하세요`;
-    if (!pd.url) return `${name}의 녹물 사진을 등록하세요`;
-    if (!pc.url) return `${name}의 깨끗해진 물 사진을 등록하세요`;
     return null;
   }
 
@@ -87,9 +86,9 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     if (!date) return toast('시공 날짜를 입력하세요');
     if (!addr.trim()) return toast('주소를 입력하세요');
     if (!useS && !useH) return toast('수도·난방 중 시공한 계통을 하나 이상 켜 주세요');
-    const eS = useS ? checkSystem('수도배관', sd, sc, photos.s_dirty, photos.s_clean) : null;
+    const eS = useS ? checkSystem('수도배관', sd, sc) : null;
     if (eS) return toast(eS);
-    const eH = useH ? checkSystem('난방배관', hd, hc, photos.h_dirty, photos.h_clean) : null;
+    const eH = useH ? checkSystem('난방배관', hd, hc) : null;
     if (eH) return toast(eH);
     const input: RecordInput = {
       request_id: linkReq?.id ?? null, work_date: date, addr: addr.trim(),
@@ -106,6 +105,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
         h_dirty: useH ? photos.h_dirty.blob : null, h_clean: useH ? photos.h_clean.blob : null,
       }, editingId ?? undefined);
       if (linkReq) { await api.setRequestStatus(linkReq.id, '완료'); await reload(); }
+      if (!editingId) notifyComplete(input);   // 완료 이메일 알림 (설정된 경우, 실패해도 무시)
       toast(editingId ? '수정되었습니다' : '저장되었습니다');
       const wasEdit = !!editingId; reset(); onDone('saved', wasEdit);
     } catch (e) { toast('저장 실패: ' + (e as Error).message); }
@@ -182,8 +182,8 @@ function SystemInput({ name, on, setOn, d, setD, c, setC, pd, pc, pickD, pickC, 
           </div>
         )}
         <div className="photos">
-          <PhotoBox label="녹물 사진" tag="tag-d" tagText="세척 전 · 녹물" ph={pd} onPick={pickD} onRemove={rmD} />
-          <PhotoBox label="깨끗해진 물 사진" tag="tag-c" tagText="세척 후" ph={pc} onPick={pickC} onRemove={rmC} />
+          <PhotoBox label="녹물 사진 (선택)" tag="tag-d" tagText="세척 전 · 녹물" ph={pd} onPick={pickD} onRemove={rmD} />
+          <PhotoBox label="깨끗해진 물 사진 (선택)" tag="tag-c" tagText="세척 후" ph={pc} onPick={pickC} onRemove={rmC} />
         </div>
       </>}
     </div>

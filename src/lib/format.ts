@@ -19,5 +19,10 @@ export const pct = (b: number | null, a: number | null) => (b !== null && a !== 
 export const flowRec = (qb: number | null, qa: number | null) => (qb && qa) ? qa / qb * 100 : null;
 
 export const telHref = (p: string | null | undefined) => 'tel:' + String(p ?? '').replace(/[^0-9+]/g, '');
-export const mapHref = (addr: string) => 'https://map.kakao.com/link/search/' + encodeURIComponent(addr);
+/** 지도 검색용 주소: 동·호수를 떼어 단지/건물 이름까지만 검색 (카카오맵이 동·호수를 못 찾는 문제 대응) */
+export const mapQuery = (addr: string) => {
+  const t = addr.replace(/\s*\d+\s*동(\s*\d+\s*호)?\s*$/, '').replace(/\s*\d+\s*호\s*$/, '').replace(/\s*\d+\s*-\s*\d+\s*$/, '').trim();
+  return t || addr;
+};
+export const mapHref = (addr: string) => 'https://map.kakao.com/link/search/' + encodeURIComponent(mapQuery(addr));
 export const avg = (a: number[]) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;

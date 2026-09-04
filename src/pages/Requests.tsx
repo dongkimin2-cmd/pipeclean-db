@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import { useMe } from '../lib/auth';
+import { addDispatchEvent, calendarEnabled } from '../lib/calendar';
 import { useRequests } from '../lib/data';
 import type { ReqStatus, Request } from '../lib/types';
 import { useUi } from '../lib/ui';
@@ -21,7 +22,11 @@ export default function Requests() {
   if (!admin) L = L.filter(r => r.status !== '출동중');   // 기사: 출동중 건은 '진행 중' 탭에서
 
   async function dispatch(r: Request) {
-    try { await api.setRequestStatus(r.id, '출동중', { id: me.id, name: me.name }); await reload(); toast("'진행 중' 탭에 추가되었습니다"); }
+    try {
+      await api.setRequestStatus(r.id, '출동중', { id: me.id, name: me.name }); await reload();
+      addDispatchEvent(r, me.name);   // 구글 캘린더 자동 등록 (설정된 경우, 실패해도 무시)
+      toast(calendarEnabled ? "'진행 중' 탭에 추가 · 캘린더 등록됨" : "'진행 중' 탭에 추가되었습니다");
+    }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
   async function del(r: Request) {
