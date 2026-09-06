@@ -1,13 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { PHOTO_SLOTS, type Api, type Profile, type Record, type Request } from '../lib/types';
-
-const BUCKET = 'photos';
+import type { Api, Profile, Request } from '../lib/types';
 
 export function createSupabaseApi(): Api {
   const sb: SupabaseClient = createClient(
     import.meta.env.VITE_SUPABASE_URL as string,
     import.meta.env.VITE_SUPABASE_ANON_KEY as string,
-    { auth: { persistSession: true, autoRefreshToken: true } },
+    { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } },
   );
 
   async function loadProfile(): Promise<Profile | null> {
@@ -33,6 +31,14 @@ export function createSupabaseApi(): Api {
         setTimeout(() => { session ? loadProfile().then(cb).catch(() => cb(null)) : cb(null); }, 0);
       });
       return () => data.subscription.unsubscribe();
+    },
+    async signInWithGoogle() {
+      // 구글 로그인 → Supabase 콜백 → 이 앱 주소로 복귀. 같은 이메일의 기존 계정이 있으면 자동으로 합쳐짐
+      const { error } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: 'select_account' } },
+      });
+      fail(error);
     },
     async signIn(email, password) {
       const { error } = await sb.auth.signInWithPassword({ email, password }); fail(error);
@@ -63,6 +69,9 @@ export function createSupabaseApi(): Api {
       if (status === '신규') { patch.assignee_id = null; patch.assignee_name = null; }
       const { error } = await sb.from('requests').update(patch).eq('id', id); fail(error);
     },
+    async completeRequest(id, reportUrl) {
+      const { error } = await sb.from('requests').update({ status: '완료', report_url: reportUrl }).eq('id', id); fail(error);
+    },
     async createRequest(input) {
       const { data: { user } } = await sb.auth.getUser();
       const { data, error } = await sb.from('requests').insert({ ...input, source: 'manual', created_by: user?.id }).select().single();
@@ -73,52 +82,6 @@ export function createSupabaseApi(): Api {
     },
     async deleteRequest(id) {
       const { error } = await sb.from('requests').update({ deleted_at: new Date().toISOString() }).eq('id', id); fail(error);
-    },
-
-    /* ---------- records ---------- */
-    async listRecords() {
-      const { data, error } = await sb.from('records').select('*').order('work_date', { ascending: false }).order('created_at', { ascending: false });
-      fail(error); return (data ?? []) as Record[];
-    },
-    async getRecord(id) {
-      const { data, error } = await sb.from('records').select('*').eq('id', id).maybeSingle(); fail(error); return data as Record | null;
-    },
-    async saveRecord(input, photos, editingId) {
-      const { data: { user } } = await sb.auth.getUser();
-      if (!user) throw new Error('로그인이 필요합니다');
-      let rec: Record;
-      if (editingId) {
-        const { data, error } = await sb.from('records').update(input).eq('id', editingId).select().single(); fail(error); rec = data as Record;
-      } else {
-        const { data, error } = await sb.from('records').insert({ ...input, worker_id: user.id, created_by: user.id }).select().single(); fail(error); rec = data as Record;
-      }
-      // 사진 업로드 (경로는 기록 id 기준 — 수정 시 덮어씀)
-      const patch: Partial<Record> = {};
-      for (const slot of PHOTO_SLOTS) {
-        const blob = photos[slot];
-        if (!blob) continue;
-        const path = `${rec.id}/${slot}.jpg`;
-        const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: true });
-        if (error) throw new Error('사진 업로드 실패: ' + error.message);
-        patch[('photo_' + slot) as 'photo_s_dirty'] = path;
-      }
-      if (Object.keys(patch).length) {
-        const { data, error } = await sb.from('records').update(patch).eq('id', rec.id).select().single(); fail(error); rec = data as Record;
-      }
-      return rec;
-    },
-    async deleteRecord(id) {
-      await sb.storage.from(BUCKET).remove(PHOTO_SLOTS.map(slot => `${id}/${slot}.jpg`));
-      const { error } = await sb.from('records').delete().eq('id', id); fail(error);
-    },
-    async photoUrl(path) {
-      if (!path) return null;
-      const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 3600);
-      if (error) return null; return data.signedUrl;
-    },
-    async photoBlob(path) {
-      const { data, error } = await sb.storage.from(BUCKET).download(path);
-      if (error || !data) throw new Error('사진을 내려받지 못했습니다: ' + path); return data;
     },
 
     /* ---------- admin ---------- */

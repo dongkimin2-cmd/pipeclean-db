@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import { useMe } from '../lib/auth';
-import { addDispatchEvent, calendarEnabled } from '../lib/calendar';
+import { addDispatchEvent, googleEnabled } from '../lib/google';
 import { useRequests } from '../lib/data';
 import type { ReqStatus, Request } from '../lib/types';
 import { useUi } from '../lib/ui';
@@ -15,17 +15,18 @@ export default function Requests() {
   const { requests, loading, error, reload } = useRequests();
   const { toast, confirm } = useUi();
   const [editing, setEditing] = useState<Request | 'new' | null>(null);
+  const [filter, setFilter] = useState<'진행' | ReqStatus>('진행');   // 관리자용 상태 필터. 기본 = 신규+출동중
 
-  // 완료 건은 목록에서 완전히 숨김 (완료된 시공은 기록 목록에서 관리)
-  let L = [...requests].filter(r => r.status !== '완료')
-    .sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.submitted_at.localeCompare(a.submitted_at));
-  if (!admin) L = L.filter(r => r.status !== '출동중');   // 기사: 출동중 건은 '진행 중' 탭에서
+  let L = [...requests].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.submitted_at.localeCompare(a.submitted_at));
+  if (admin) L = L.filter(r => filter === '진행' ? r.status !== '완료' : r.status === filter);
+  else L = L.filter(r => r.status === '신규');   // 기사: 출동중 건은 '진행 중' 탭에서, 완료 건은 관리자만
+  const count = (st: ReqStatus) => requests.filter(r => r.status === st).length;
 
   async function dispatch(r: Request) {
     try {
       await api.setRequestStatus(r.id, '출동중', { id: me.id, name: me.name }); await reload();
-      addDispatchEvent(r, me.name);   // 구글 캘린더 자동 등록 (설정된 경우, 실패해도 무시)
-      toast(calendarEnabled ? "'진행 중' 탭에 추가 · 캘린더 등록됨" : "'진행 중' 탭에 추가되었습니다");
+      addDispatchEvent(r, me);   // 관리자 캘린더 일정 + 내 구글 캘린더 초대 (설정된 경우, 실패해도 무시)
+      toast(googleEnabled ? "'진행 중' 탭에 추가 · 캘린더에 일정이 초대됩니다" : "'진행 중' 탭에 추가되었습니다");
     }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
@@ -37,6 +38,15 @@ export default function Requests() {
 
   return (
     <section>
+      {admin && (
+        <div className="filters">
+          {([['진행', '진행 중'], ['신규', '신규'], ['출동중', '출동중'], ['완료', '완료']] as const).map(([k, label]) => (
+            <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>
+              {label}{k === '진행' ? '' : <span className="n">{count(k)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="reqsum">
         <span style={{ flex: 1 }} />
         <button className="btn sm ghost" onClick={async () => { await reload(); toast(`신청 ${requests.length}건`); }}>새로고침</button>
@@ -47,10 +57,11 @@ export default function Requests() {
       <div className="cardgrid">
         {loading && !requests.length && <div className="loading">불러오는 중…</div>}
         {!loading && !L.length && (admin
-          ? <div className="empty"><b>표시할 신청이 없습니다</b>구글 폼 웹훅이 연결되어 있으면 제출 즉시 여기에 표시됩니다.</div>
+          ? <div className="empty"><b>{filter === '완료' ? '완료된 신청이 없습니다' : '표시할 신청이 없습니다'}</b>{filter === '완료' ? '기사가 시공 결과를 저장하면 여기에 리포트 링크와 함께 표시됩니다.' : '구글 폼 웹훅이 연결되어 있으면 제출 즉시 여기에 표시됩니다.'}</div>
           : <div className="empty"><b>새 신청이 없습니다</b>새로고침을 눌러 다시 확인하세요.</div>)}
         {L.map(r => (
           <RequestCard key={r.id} r={r} showAssignee={admin} actions={admin ? <>
+            {r.report_url && <a className="btn sm" style={{ textAlign: 'center', textDecoration: 'none' }} href={r.report_url} target="_blank" rel="noreferrer">리포트 📁</a>}
             <MapLink addr={r.addr} />
             <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>
             <button className="btn sm danger" onClick={() => del(r)}>삭제</button>

@@ -1,24 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import Grade from '../components/Grade';
 import { useMe } from '../lib/auth';
-import { notifyComplete } from '../lib/calendar';
 import { useRequests } from '../lib/data';
 import { systemResults } from '../lib/domain';
 import { num, today } from '../lib/format';
+import { googleEnabled, submitReport } from '../lib/google';
 import { compressPhoto } from '../lib/photo';
-import type { PhotoSlot, Record, RecordInput, Request } from '../lib/types';
+import type { PhotoSlot, RecordInput, Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
-/** 폼에 실어 줄 작업: 신청 건 시공 결과 입력 / 기존 기록 수정 */
-export type FormTask = { kind: 'req'; req: Request } | { kind: 'edit', record: Record };
-
-interface Photo { blob: Blob | null; url: string | null }   // blob 없이 url 만 있으면 서버에 이미 있는 사진
+interface Photo { blob: Blob | null; url: string | null }
 const EMPTY: Photo = { blob: null, url: null };
 const EMPTY_SET: { [k in PhotoSlot]: Photo } = { s_dirty: EMPTY, s_clean: EMPTY, h_dirty: EMPTY, h_clean: EMPTY };
 const MATERIALS = ['', '아연도강관', '동관', 'PB관', '모름'];
 
-interface Props { task: FormTask | null; taskSeq: number; onDone: (result: 'saved' | 'cancel', wasEdit: boolean) => void }
+/** 시공 결과 입력 — 신청 건(task)에 대해서만. 저장하면 구글 드라이브·시트로 전송되고 신청은 완료 처리됨 */
+interface Props { task: Request | null; taskSeq: number; onDone: (result: 'saved' | 'cancel') => void }
 
 export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const me = useMe();
@@ -26,7 +23,6 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const { reload } = useRequests();
   const [date, setDate] = useState(today());
   const [addr, setAddr] = useState('');
-  const [worker, setWorker] = useState(me.name);   // 시공기사 — 로그인 계정 이름 고정, 수정 모드에서는 기존 기록의 기사
   const [year, setYear] = useState('');
   const [mat, setMat] = useState('');
   const [useS, setUseS] = useState(true);    // 수도배관 시공 여부
@@ -36,34 +32,20 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const [memo, setMemo] = useState('');
   const [photos, setPhotos] = useState(EMPTY_SET);
   const [client, setClient] = useState({ name: '', phone: '' });
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [linkReq, setLinkReq] = useState<Request | null>(null);
   const [busy, setBusy] = useState(false);
 
   function reset() {
-    setDate(today()); setAddr(''); setWorker(me.name); setYear(''); setMat('');
+    setDate(today()); setAddr(''); setYear(''); setMat('');
     setUseS(true); setUseH(true); setSd(''); setSc(''); setHd(''); setHc(''); setMemo('');
-    setPhotos(EMPTY_SET); setClient({ name: '', phone: '' }); setEditingId(null); setLinkReq(null);
+    setPhotos(EMPTY_SET); setClient({ name: '', phone: '' }); setLinkReq(null);
   }
 
   // 새 작업이 들어오면 폼을 비우고 채움 (이전 입력값 잔존 방지)
   useEffect(() => {
     if (!task) return;
     reset();
-    if (task.kind === 'req') {
-      setAddr(task.req.addr); setClient({ name: task.req.name, phone: task.req.phone }); setLinkReq(task.req);
-    } else {
-      const r = task.record;
-      setEditingId(r.id); setDate(r.work_date); setAddr(r.addr); setWorker(r.worker_name);
-      setYear(r.completion_year === null ? '' : String(r.completion_year)); setMat(r.pipe_material);
-      setUseS(r.s_dirty !== null); setUseH(r.h_dirty !== null);
-      setSd(r.s_dirty === null ? '' : String(r.s_dirty)); setSc(r.s_clean === null ? '' : String(r.s_clean));
-      setHd(r.h_dirty === null ? '' : String(r.h_dirty)); setHc(r.h_clean === null ? '' : String(r.h_clean));
-      setMemo(r.memo); setClient({ name: r.client_name, phone: r.client_phone });
-      (['s_dirty', 's_clean', 'h_dirty', 'h_clean'] as PhotoSlot[]).forEach(slot => {
-        api.photoUrl(r[('photo_' + slot) as 'photo_s_dirty']).then(u => setPhotos(p => ({ ...p, [slot]: { blob: null, url: u } })));
-      });
-    }
+    setAddr(task.addr); setClient({ name: task.name, phone: task.phone }); setLinkReq(task);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskSeq]);
 
@@ -78,11 +60,13 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   /** 켜져 있는 계통 하나를 검증 — 문제 있으면 안내 문구 반환 (사진은 선택) */
   function checkSystem(name: string, d: string, c: string): string | null {
     if (num(d) === null) return `${name}의 청소 중 녹물 탁도를 입력하세요`;
-    if (num(c) === null) return `${name}의 세척 후 탁도를 입력하세요`;
+    if (num(c) === null) return `${name}의 세정 후 탁도를 입력하세요`;
     return null;
   }
 
   async function save() {
+    if (!linkReq) return toast('신청 건이 없습니다 — 진행 중 탭에서 다시 시작하세요');
+    if (!googleEnabled) return toast('구글 연동(VITE_CAL_WEBHOOK_URL)이 설정되지 않아 리포트를 저장할 수 없습니다');
     if (!date) return toast('시공 날짜를 입력하세요');
     if (!addr.trim()) return toast('주소를 입력하세요');
     if (!useS && !useH) return toast('수도·난방 중 시공한 계통을 하나 이상 켜 주세요');
@@ -93,31 +77,30 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     const input: RecordInput = {
       request_id: linkReq?.id ?? null, work_date: date, addr: addr.trim(),
       completion_year: num(year) === null ? null : Math.round(num(year)!), pipe_material: mat,
-      worker_name: editingId ? (worker || me.name) : me.name, client_name: client.name, client_phone: client.phone,
+      worker_name: me.name, client_name: client.name, client_phone: client.phone,
       s_dirty: useS ? num(sd) : null, s_clean: useS ? num(sc) : null,
       h_dirty: useH ? num(hd) : null, h_clean: useH ? num(hc) : null,
       memo: memo.trim(),
     };
     setBusy(true);
     try {
-      await api.saveRecord(input, {
+      // 1) 구글 드라이브·시트에 리포트 저장 (사진·PDF·시트 한 줄 + 완료 메일 + 출동 일정 삭제). 실패하면 여기서 멈추고 입력은 유지됨
+      const res = await submitReport(input, me, {
         s_dirty: useS ? photos.s_dirty.blob : null, s_clean: useS ? photos.s_clean.blob : null,
         h_dirty: useH ? photos.h_dirty.blob : null, h_clean: useH ? photos.h_clean.blob : null,
-      }, editingId ?? undefined);
-      if (linkReq) { await api.setRequestStatus(linkReq.id, '완료'); await reload(); }
-      if (!editingId) notifyComplete(input, me.phone);   // 완료 이메일 알림 (설정된 경우, 실패해도 무시)
-      toast(editingId ? '수정되었습니다' : '저장되었습니다');
-      const wasEdit = !!editingId; reset(); onDone('saved', wasEdit);
-    } catch (e) { toast('저장 실패: ' + (e as Error).message); }
+      });
+      // 2) 신청을 완료 처리하고 리포트 폴더 링크를 남김
+      await api.completeRequest(linkReq.id, res.folderUrl); await reload();
+      toast('리포트가 저장되었습니다 — 신청이 완료 처리됩니다');
+      reset(); onDone('saved');
+    } catch (e) { toast('리포트 저장 실패: ' + (e as Error).message + ' — 입력은 유지되니 다시 저장을 눌러 주세요'); }
     finally { setBusy(false); }
   }
-  function cancel() { const wasEdit = !!editingId; reset(); toast(wasEdit ? '수정을 취소했습니다' : '입력을 취소했습니다'); onDone('cancel', wasEdit); }
+  function cancel() { reset(); toast('입력을 취소했습니다'); onDone('cancel'); }
 
-  const banner = editingId
-    ? { cls: 'banner edit', kind: '기록 수정 중', main: addr, sub: '저장하면 기존 기록을 덮어씁니다' }
-    : linkReq
-      ? { cls: 'banner', kind: '신청 건 시공 결과 입력', main: addr, sub: [client.name, client.phone].filter(Boolean).join(' · ') + (client.name || client.phone ? ' — ' : '') + '저장하면 이 신청이 완료 처리됩니다' }
-      : null;
+  const banner = linkReq
+    ? { cls: 'banner', kind: '신청 건 시공 결과 입력', main: addr, sub: [client.name, client.phone].filter(Boolean).join(' · ') + (client.name || client.phone ? ' — ' : '') + '저장하면 리포트가 관리자 드라이브에 저장되고 이 신청이 완료 처리됩니다' }
+    : null;
 
   return (
     <section>
@@ -131,7 +114,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
         <div className="field"><label>시공 날짜</label><input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
         <div className="field wide"><label>주소</label><input value={addr} onChange={e => setAddr(e.target.value)} placeholder="예: 서울 OO구 OO아파트 101동 1203호" autoComplete="street-address" /></div>
         <div className="field"><label>시공기사</label>
-          <input value={editingId ? worker : [me.name, me.phone].filter(Boolean).join(' · ')} readOnly tabIndex={-1} className="ro" title="로그인한 기사 계정으로 고정됩니다" /></div>
+          <input value={[me.name, me.phone].filter(Boolean).join(' · ')} readOnly tabIndex={-1} className="ro" title="로그인한 기사 계정으로 고정됩니다" /></div>
         <div className="field wide">
           <div className="two">
             <div><label>준공연도 <span style={{ fontWeight: 400 }}>(선택)</span></label><input type="number" inputMode="numeric" placeholder="예: 1995" value={year} onChange={e => setYear(e.target.value)} /></div>
@@ -146,7 +129,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
           pd={photos.h_dirty} pc={photos.h_clean} pickD={f => pick('h_dirty', f)} pickC={f => pick('h_clean', f)}
           rmD={() => setPhotos(p => ({ ...p, h_dirty: EMPTY }))} rmC={() => setPhotos(p => ({ ...p, h_clean: EMPTY }))} sys="h" />
         <div className="field wide" style={{ marginTop: 8 }}><label>비고 <span style={{ fontWeight: 400 }}>(선택)</span></label><input value={memo} onChange={e => setMemo(e.target.value)} placeholder="특이사항" /></div>
-        <button className="btn" onClick={save} disabled={busy}>{busy ? '저장 중…' : '기록 저장'}</button>
+        <button className="btn" onClick={save} disabled={busy}>{busy ? '리포트 저장 중… (사진 전송)' : '시공 완료 · 리포트 저장'}</button>
       </div>
     </section>
   );
@@ -172,19 +155,17 @@ function SystemInput({ name, on, setOn, d, setD, c, setC, pd, pc, pickD, pickC, 
       {on && <>
         <div className="ntu">
           <div className="d"><label>청소 중 녹물 탁도 (NTU)</label><input type="number" step="0.01" inputMode="decimal" placeholder="0.00" value={d} onChange={e => setD(e.target.value)} /></div>
-          <div className="c"><label>세척 후 탁도 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={c} onChange={e => setC(e.target.value)} /></div>
+          <div className="c"><label>세정 후 탁도 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={c} onChange={e => setC(e.target.value)} /></div>
         </div>
         {res && (
           <div className="sysline">
-            <Grade n={res.gradeBefore} /><span className="arrow">→</span><Grade n={res.gradeAfter} />
-            {res.factorLine && <> · {res.factorLine.replace('물이 ', '').replace('졌습니다', '짐')}</>}
-            <div style={{ marginTop: 3 }}>{res.pass ? '✓ ' : ''}{res.verdict}</div>
-            {nd !== null && nc !== null && nc > nd && <span className="alert">세척 후 탁도가 녹물 탁도보다 높습니다 — 입력이 바뀌지 않았는지 확인하세요</span>}
+            {res.standard} · <b style={{ color: res.pass ? 'var(--ok)' : 'var(--danger)' }}>{res.compare}</b>
+            {nd !== null && nc !== null && nc > nd && <span className="alert">세정 후 탁도가 녹물 탁도보다 높습니다 — 입력이 바뀌지 않았는지 확인하세요</span>}
           </div>
         )}
         <div className="photos">
-          <PhotoBox label="녹물 사진 (선택)" tag="tag-d" tagText="세척 전 · 녹물" ph={pd} onPick={pickD} onRemove={rmD} />
-          <PhotoBox label="깨끗해진 물 사진 (선택)" tag="tag-c" tagText="세척 후" ph={pc} onPick={pickC} onRemove={rmC} />
+          <PhotoBox label="녹물 사진 (선택)" tag="tag-d" tagText="세정 전 · 녹물" ph={pd} onPick={pickD} onRemove={rmD} />
+          <PhotoBox label="깨끗해진 물 사진 (선택)" tag="tag-c" tagText="세정 후" ph={pc} onPick={pickC} onRemove={rmC} />
         </div>
       </>}
     </div>
