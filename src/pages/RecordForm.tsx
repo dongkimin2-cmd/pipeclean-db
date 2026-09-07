@@ -114,7 +114,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
       )}
       <div className="card form-card">
         <div className="field"><label>시공 날짜</label><input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
-        <div className="field wide"><label>주소</label><input value={addr} onChange={e => setAddr(e.target.value)} placeholder="예: 서울 OO구 OO아파트 101동 1203호" autoComplete="street-address" /></div>
+        <div className="field wide"><label>주소</label><input value={addr} onChange={e => setAddr(e.target.value)} placeholder="예: 인덕원센트럴자이아파트 101동 1203호" autoComplete="street-address" /></div>
         <div className="field"><label>시공기사</label>
           <input value={[me.name, me.phone].filter(Boolean).join(' · ')} readOnly tabIndex={-1} className="ro" title="로그인한 기사 계정으로 고정됩니다" /></div>
         <div className="field wide">

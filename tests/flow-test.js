@@ -1,62 +1,82 @@
-// 목업 모드 E2E: 기사 출동→시공 입력→저장→완료 처리, 관리자 목록 반영
-const { chromium } = require('playwright');
+// v4 목업 E2E: 비밀번호 토글, 사진 필수, 관리자 수정 버튼 신규 건만, 출동→리포트 저장→완료
+import { chromium } from 'playwright';  // 사용: npm i -D playwright → VITE_MOCK=1 npx vite build && npx vite preview --port 4173 → node tests/flow-test.js http://localhost:4173
 const base = process.argv[2];
 (async () => {
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, timezoneId: 'Asia/Seoul' });
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto(base + '/#/'); await page.waitForTimeout(300);
-  // 1. 기사 로그인 (실제 폼 사용)
-  await page.fill('input[type=email]', 'kim@example.com'); await page.fill('input[type=password]', 'secret1');
-  await page.click('button[type=submit]'); await page.waitForTimeout(400);
+  page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  await page.goto(base + '/#/'); await page.waitForTimeout(400);
   const out = {};
+  // 1. 비밀번호 보기 토글
+  await page.fill('input[type=email]', 'kim@example.com'); await page.fill('input[type=password]', 'secret1');
+  out.pwTypeBefore = await page.getAttribute('.pwwrap input', 'type');
+  await page.click('.pweye');
+  out.pwTypeAfter = await page.getAttribute('.pwwrap input', 'type');
+  out.pweyeLabel = await page.textContent('.pweye');
+  await page.click('.pweye');
+  await page.click('button[type=submit]'); await page.waitForTimeout(500);
   out.afterLogin = await page.textContent('.userchip span');
-  // 2. 신청 목록에서 출동 시작
+  
+  // 2. 신청 목록 → 출동 시작
   await page.click('nav button >> nth=1'); await page.waitForTimeout(300);
   out.newCardsBefore = await page.locator('.req.st-신규').count();
-  await page.click('.req.st-신규 >> text=출동 시작'); await page.waitForTimeout(300);
+  await page.click('.req.st-신규 >> text=출동 시작'); await page.waitForTimeout(400);
   out.newCardsAfter = await page.locator('.req.st-신규').count();
-  out.workBadge = await page.textContent('nav button >> nth=0 >> .badge');
   // 3. 진행 중 → 시공 결과 입력
   await page.click('nav button >> nth=0'); await page.waitForTimeout(300);
   out.workCards = await page.locator('.req').count();
-  await page.click('.req >> nth=0 >> text=시공 결과 입력'); await page.waitForTimeout(300);
-  out.banner = await page.textContent('.banner .bk');
+  await page.click('.req >> nth=0 >> text=시공 결과 입력'); await page.waitForTimeout(400);
   out.addr = await page.inputValue('.form-card input[placeholder^="예:"]');
-  // 4. 값 입력 + 사진 2장 (1x1 png 생성)
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-  // 수도만 시공: 난방 체크 해제
+  out.addrPlaceholder = await page.getAttribute('.form-card input[placeholder^="예:"]', 'placeholder');
   await page.locator('.sys').nth(1).locator('input[type=checkbox]').uncheck();
   const inputs = page.locator('.sys').nth(0).locator('input[type=number]');
   await inputs.nth(0).fill('45'); await inputs.nth(1).fill('0.31');
   out.sysline = (await page.textContent('.sysline')).replace(/\s+/g, ' ');
+  out.photoLabels = await page.locator('.sys').nth(0).locator('.ph label, .ph .lbl, .ph').allTextContents().then(a => a.map(s => s.replace(/\s+/g, ' ').slice(0, 40)));
+  // 4. 사진 없이 저장 → 차단
+  await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(400);
+  out.toastNoPhoto = await page.textContent('.toast').catch(() => null);
+  await page.waitForTimeout(2500);
+  // 5. 사진 1장만 → 차단
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
   const files = page.locator('.sys').nth(0).locator('input[type=file]');
-  await files.nth(0).setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png });
-  await files.nth(1).setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
-  await page.waitForTimeout(500);
+  await files.nth(0).setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png }); await page.waitForTimeout(400);
+  await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(400);
+  out.toastOnePhoto = await page.textContent('.toast').catch(() => null);
+  await page.waitForTimeout(2500);
+  // 6. 사진 2장 → 저장 성공
+  await files.nth(1).setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png }); await page.waitForTimeout(400);
   out.photos = await page.locator('.sys .ph img').count();
-  await page.click('text=기록 저장'); await page.waitForTimeout(600);
-  out.toast = await page.textContent('.toast');
+  
+  await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(800);
+  out.toastSaved = await page.textContent('.toast').catch(() => null);
   out.hash = page.url().split('#')[1];
   out.workCardsAfter = await page.locator('.req').count();
-  // 5. 신청 목록에서 완료 확인
-  await page.click('nav button >> nth=1'); await page.waitForTimeout(300);
-  out.doneCards = await page.locator('.req.st-완료').count();
-  // 6. 관리자 로그인 → 기록 목록에 새 기록
+  // 7. 관리자 로그인 → 필터·수정 버튼
   await page.click('.userchip button'); await page.waitForTimeout(300);
   await page.fill('input[type=email]', 'admin@example.com'); await page.fill('input[type=password]', 'secret1');
-  await page.click('button[type=submit]'); await page.waitForTimeout(400);
-  await page.goto(base + '/#/records'); await page.waitForTimeout(500);
-  out.recordCount = await page.textContent('#root .summary .m:first-child .v');
-  out.firstRecord = await page.textContent('.rec >> nth=0 >> .r-addr');
-  out.firstSpills = (await page.locator('.rec >> nth=0 >> .spill').allTextContents()).join(' | ');
-  await page.click('.rec >> nth=0'); await page.waitForTimeout(400);
-  out.detailClient = await page.locator('dt:has-text("신청자") + dd').textContent();
-  // 7. 기사 관리에서 승인
-  await page.goto(base + '/#/techs'); await page.waitForTimeout(400);
-  await page.click('button:has-text("승인")'); await page.waitForTimeout(300);
-  out.waitingAfterApprove = await page.locator('.tech.wait').count();
+  await page.click('button[type=submit]'); await page.waitForTimeout(500);
+  out.adminFilters = await page.locator('.filters button').allTextContents();
+  const cardInfo = async () => page.locator('.req').evaluateAll(cs => cs.map(c => ({ st: [...c.classList].find(k => k.startsWith('st-')), edit: !!c.querySelector('button:not(.filters button)') && [...c.querySelectorAll('button,a')].map(b => b.textContent.trim()) })));
+  out.adminProgressCards = await cardInfo();
+  await page.click('.filters button:has-text("완료")'); await page.waitForTimeout(300);
+  out.adminDoneCards = await cardInfo();
+  
+  await page.click('.filters button:has-text("신규")'); await page.waitForTimeout(300);
+  out.newCardsAdmin = await cardInfo();
+  // 신규 건이 없으면 수동 추가 후 수정 버튼 확인
+  if (out.newCardsAdmin.length === 0) {
+    await page.click('button:has-text("추가")'); await page.waitForTimeout(300);
+    out.addFormTitle = await page.textContent('h3').catch(() => null);
+    await page.click('button:has-text("취소")').catch(() => null); await page.waitForTimeout(200);
+  } else {
+    await page.click('.req >> nth=0 >> text=수정'); await page.waitForTimeout(300);
+    out.editTitle = await page.textContent('h3').catch(() => null);
+  }
+  out.header = await page.textContent('header').then(s => s.replace(/\s+/g, ' ').slice(0, 60));
+  out.title = await page.title();
   out.errors = errors;
   console.log(JSON.stringify(out, null, 1));
   await browser.close();
