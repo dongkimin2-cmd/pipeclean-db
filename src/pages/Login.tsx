@@ -10,6 +10,7 @@ export default function Login() {
   const [mode, setMode] = useState<'google' | 'in' | 'up'>(GOOGLE_LOGIN ? 'google' : 'in');
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -63,7 +64,12 @@ export default function Login() {
             <div className="field"><label>연락처 (완료 리포트에 기사 연락처로 표시됩니다)</label><input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="010-0000-0000" autoComplete="tel" inputMode="tel" /></div>
           </>}
           <div className="field"><label>{mode === 'up' ? '이메일 (Gmail 권장 — 출동 일정이 이 주소의 구글 캘린더로 초대됩니다)' : '이메일'}</label><input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" inputMode="email" placeholder={mode === 'up' ? 'name@gmail.com' : ''} /></div>
-          <div className="field"><label>비밀번호</label><input type="password" value={pw} onChange={e => setPw(e.target.value)} autoComplete={mode === 'up' ? 'new-password' : 'current-password'} /></div>
+          <div className="field"><label>비밀번호{mode === 'up' && <span style={{ fontWeight: 400 }}> (6자 이상)</span>}</label>
+            <div className="pwwrap">
+              <input type={showPw ? 'text' : 'password'} value={pw} onChange={e => setPw(e.target.value)} autoComplete={mode === 'up' ? 'new-password' : 'current-password'} />
+              <button type="button" className="pweye" onClick={() => setShowPw(v => !v)} aria-label={showPw ? '비밀번호 숨기기' : '비밀번호 보기'} title={showPw ? '숨기기' : '보기'}>{showPw ? '숨김' : '보기'}</button>
+            </div>
+          </div>
           <button className="btn" type="submit" disabled={busy}>{busy ? '처리 중…' : mode === 'up' ? '가입 신청' : '로그인'}</button>
         </form>
         <div className="switch">

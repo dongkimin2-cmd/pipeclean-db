@@ -57,10 +57,12 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     } catch (e) { toast((e as Error).message); }
   }
 
-  /** 켜져 있는 계통 하나를 검증 — 문제 있으면 안내 문구 반환 (사진은 선택) */
-  function checkSystem(name: string, d: string, c: string): string | null {
+  /** 켜져 있는 계통 하나를 검증 — 문제 있으면 안내 문구 반환 (탁도·사진 모두 필수) */
+  function checkSystem(name: string, d: string, c: string, pd: Photo, pc: Photo): string | null {
     if (num(d) === null) return `${name}의 청소 중 녹물 탁도를 입력하세요`;
     if (num(c) === null) return `${name}의 세정 후 탁도를 입력하세요`;
+    if (!pd.blob) return `${name}의 녹물 사진을 등록하세요`;
+    if (!pc.blob) return `${name}의 세정 후 깨끗해진 물 사진을 등록하세요`;
     return null;
   }
 
@@ -70,9 +72,9 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     if (!date) return toast('시공 날짜를 입력하세요');
     if (!addr.trim()) return toast('주소를 입력하세요');
     if (!useS && !useH) return toast('수도·난방 중 시공한 계통을 하나 이상 켜 주세요');
-    const eS = useS ? checkSystem('수도배관', sd, sc) : null;
+    const eS = useS ? checkSystem('수도배관', sd, sc, photos.s_dirty, photos.s_clean) : null;
     if (eS) return toast(eS);
-    const eH = useH ? checkSystem('난방배관', hd, hc) : null;
+    const eH = useH ? checkSystem('난방배관', hd, hc, photos.h_dirty, photos.h_clean) : null;
     if (eH) return toast(eH);
     const input: RecordInput = {
       request_id: linkReq?.id ?? null, work_date: date, addr: addr.trim(),
@@ -164,8 +166,8 @@ function SystemInput({ name, on, setOn, d, setD, c, setC, pd, pc, pickD, pickC, 
           </div>
         )}
         <div className="photos">
-          <PhotoBox label="녹물 사진 (선택)" tag="tag-d" tagText="세정 전 · 녹물" ph={pd} onPick={pickD} onRemove={rmD} />
-          <PhotoBox label="깨끗해진 물 사진 (선택)" tag="tag-c" tagText="세정 후" ph={pc} onPick={pickC} onRemove={rmC} />
+          <PhotoBox label="녹물 사진 (필수)" tag="tag-d" tagText="세정 전 · 녹물" ph={pd} onPick={pickD} onRemove={rmD} />
+          <PhotoBox label="깨끗해진 물 사진 (필수)" tag="tag-c" tagText="세정 후" ph={pc} onPick={pickC} onRemove={rmC} />
         </div>
       </>}
     </div>

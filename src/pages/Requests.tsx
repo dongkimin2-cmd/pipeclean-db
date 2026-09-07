@@ -63,7 +63,7 @@ export default function Requests() {
           <RequestCard key={r.id} r={r} showAssignee={admin} actions={admin ? <>
             {r.report_url && <a className="btn sm" style={{ textAlign: 'center', textDecoration: 'none' }} href={r.report_url} target="_blank" rel="noreferrer">리포트 📁</a>}
             <MapLink addr={r.addr} />
-            <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>
+            {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
             <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
           </> : <>
             {r.status === '신규' && <button className="btn sm" onClick={() => dispatch(r)}>출동 시작</button>}
