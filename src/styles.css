@@ -1,11 +1,11 @@
 /* 배관세정 데이터베이스 — 목업(배관세정 결과) 디자인 계열
-   팔레트는 결과 목업(파랑 톤)을 따르고, 글꼴은 가독성 위주로 Pretendard(한글 최적화)를 쓴다 */
+   팔레트는 밝은 파랑 톤(2026-09-07 밝게 조정)이고, 글꼴은 가독성 위주로 Pretendard(한글 최적화)를 쓴다 */
 :root{
-  --bg:#F4F7F9; --surface:#FFFFFF; --ink:#1A2530; --ink2:#55677A; --muted:#8195A6;
-  --accent:#3C90C0; --deep:#17456B; --line:#D9E4EC; --grid:#E7EEF3;
-  --soft:#EFF6FB; --danger:#B04438;
-  --rust:#8A5A12; --rust-bg:#F7EBD4;      /* 녹물(세정 전) */
-  --ok:#22633A;  --ok-bg:#E3F0E8;         /* 기준 충족 */
+  --bg:#F7FAFD; --surface:#FFFFFF; --ink:#22303D; --ink2:#5A6E84; --muted:#8CA0B3;
+  --accent:#2B8DE0; --deep:#1F63B0; --line:#E1EAF3; --grid:#EDF3F8;
+  --soft:#EAF4FD; --danger:#D9483B;
+  --rust:#D97A1A; --rust-bg:#FFF2E0;      /* 녹물(세정 전) */
+  --ok:#1F9A55;  --ok-bg:#E6F7ED;         /* 기준 충족 */
   --mono:var(--sans);  /* 숫자도 본문과 같은 Pretendard — 아래 tabular-nums 로 자릿수 정렬 */
   --sans:'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
 }
@@ -101,7 +101,7 @@ input.ro:focus{outline:none;border-color:var(--line)}
 .ph img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block;cursor:pointer}
 .ph .rm{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(15,25,35,.72);color:#fff;font-size:15px;cursor:pointer;line-height:1}
 .ph .tag-d,.ph .tag-c{position:absolute;left:6px;top:6px;font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px}
-.ph .tag-d{background:var(--rust-bg);color:var(--rust)} .ph .tag-c{background:#E1F0F9;color:var(--deep)}
+.ph .tag-d{background:var(--rust-bg);color:var(--rust)} .ph .tag-c{background:var(--soft);color:var(--deep)}
 .ph .cap{position:absolute;left:0;right:0;bottom:0;background:rgba(15,25,35,.62);color:#fff;font-size:11px;
   font-weight:700;padding:4px 9px;border-radius:0 0 10px 10px}
 
@@ -135,8 +135,8 @@ input.ro:focus{outline:none;border-color:var(--line)}
 .reqsum{display:flex;gap:6px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
 .req{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 15px;margin-bottom:9px}
 .req.st-출동중{border-left:4px solid var(--accent)}
-.req.st-신규{border-left:4px solid #E0A33E}
-.req.st-완료{opacity:.6}
+.req.st-신규{border-left:4px solid var(--rust)}
+.req.st-완료{opacity:.75;border-left:4px solid var(--ok)}
 .req .rtop{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .req .rname{font-weight:700;color:var(--deep)}
 .req .rst{font-size:12px;font-weight:700}
@@ -196,7 +196,7 @@ input.ro:focus{outline:none;border-color:var(--line)}
 .tech .tdate{display:block;font-size:12px;color:var(--muted)}
 .tech .trole{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--bg);color:var(--ink2);border:1px solid var(--line)}
 .tech .trole.admin{color:var(--deep);border-color:var(--deep)}
-.tech.wait{border-left:4px solid #E0A33E}
+.tech.wait{border-left:4px solid var(--rust)}
 .tech .btn.sm{white-space:nowrap}
 @media (max-width:420px){ .userchip span{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
 
