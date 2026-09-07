@@ -188,7 +188,7 @@ function PhotoBox({ label, tag, tagText, ph, onPick, onRemove }: {
           <img src={ph.url} alt={label} onClick={() => ref.current?.click()} />
           <span className={tag}>{tagText}</span>
           <button className="rm" title="삭제" onClick={onRemove}>×</button>
-        </> : <button className="add" onClick={() => ref.current?.click()}><span className="ico">📷</span>사진 촬영 · 선택</button>}
+        </> : <button className="add" onClick={() => ref.current?.click()}><svg className="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.2-2h6.2l1.2 2h2.2A1.5 1.5 0 0 1 20 8.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"/><circle cx="12" cy="13" r="3.5"/></svg>사진 촬영 · 선택</button>}
       </div>
     </div>
   );

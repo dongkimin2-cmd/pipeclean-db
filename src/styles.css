@@ -1,16 +1,16 @@
 /* 배관세정 데이터베이스 — 목업(배관세정 결과) 디자인 계열
-   팔레트·타이포는 결과 목업(IBM Plex Sans KR, 파랑 톤)을 따른다 */
+   팔레트는 결과 목업(파랑 톤)을 따르고, 글꼴은 가독성 위주로 Pretendard(한글 최적화)를 쓴다 */
 :root{
   --bg:#F4F7F9; --surface:#FFFFFF; --ink:#1A2530; --ink2:#55677A; --muted:#8195A6;
   --accent:#3C90C0; --deep:#17456B; --line:#D9E4EC; --grid:#E7EEF3;
   --soft:#EFF6FB; --danger:#B04438;
   --rust:#8A5A12; --rust-bg:#F7EBD4;      /* 녹물(세정 전) */
   --ok:#22633A;  --ok-bg:#E3F0E8;         /* 기준 충족 */
-  --mono:'JetBrains Mono',ui-monospace,monospace;
-  --sans:'IBM Plex Sans KR','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+  --mono:var(--sans);  /* 숫자도 본문과 같은 Pretendard — 아래 tabular-nums 로 자릿수 정렬 */
+  --sans:'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
 }
 *{box-sizing:border-box}
-body{margin:0;font-family:var(--sans);background:var(--bg);color:var(--ink);font-size:15.5px;line-height:1.6;
+body{margin:0;font-family:var(--sans);font-variant-numeric:tabular-nums;background:var(--bg);color:var(--ink);font-size:15.5px;line-height:1.6;
   word-break:keep-all;overflow-wrap:break-word;-webkit-text-size-adjust:100%}
 
 /* ── 헤더 ── */
@@ -97,7 +97,7 @@ input.ro:focus{outline:none;border-color:var(--line)}
 .ph{position:relative}
 .ph .add{width:100%;aspect-ratio:4/3;border:1.5px dashed var(--line);border-radius:10px;background:var(--bg);
   color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
-.ph .add .ico{font-size:21px}
+.ph .add .ico{color:var(--accent);display:block}
 .ph img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block;cursor:pointer}
 .ph .rm{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(15,25,35,.72);color:#fff;font-size:15px;cursor:pointer;line-height:1}
 .ph .tag-d,.ph .tag-c{position:absolute;left:6px;top:6px;font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px}
