@@ -109,6 +109,15 @@ const base = process.argv[2];
   out.adminFilters = await page.locator('.filters button').allTextContents();
   const cardInfo = async () => page.locator('.req').evaluateAll(cs => cs.map(c => ({ st: [...c.classList].find(k => k.startsWith('st-')), edit: !!c.querySelector('button:not(.filters button)') && [...c.querySelectorAll('button,a')].map(b => b.textContent.trim()) })));
   out.adminProgressCards = await cardInfo();
+  // 검색 · 단지 · 정렬
+  await page.fill('.toolbar input.search', '103동'); await page.waitForTimeout(200);
+  out.searchCount = await page.locator('.req').count(); out.searchFirst = await page.locator('.req .rname').first().textContent();
+  await page.fill('.toolbar input.search', '1234'); await page.waitForTimeout(200); out.searchPhone = await page.locator('.req').count();
+  await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200);
+  out.aptOptions = await page.locator('.toolbar select[aria-label="단지"] option').allTextContents();
+  await page.selectOption('.toolbar select[aria-label="정렬"]', 'wish_asc'); await page.waitForTimeout(200);
+  out.sortWishAsc = await page.locator('.req .rmeta').evaluateAll(ms => ms.filter(m => /희망/.test(m.textContent)).map(m => m.textContent.match(/희망 (\S+)/)[1]));
+  await page.selectOption('.toolbar select[aria-label="정렬"]', 'sub_desc'); await page.waitForTimeout(200);
   await page.click('.filters button:has-text("완료")'); await page.waitForTimeout(300);
   out.adminDoneCards = await cardInfo();
   

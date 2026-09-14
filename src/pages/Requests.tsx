@@ -11,6 +11,28 @@ import { useUi } from '../lib/ui';
 
 const ORDER: { [k in ReqStatus]: number } = { 신규: 0, 출동중: 1, 완료: 2 };
 
+/** 정렬 기준 — 신청일·희망일·완료일 (완료일이 없는 건은 뒤로) */
+type SortKey = 'sub_desc' | 'sub_asc' | 'wish_asc' | 'wish_desc' | 'done_desc' | 'done_asc';
+const SORTS: { k: SortKey; label: string }[] = [
+  { k: 'sub_desc', label: '신청일 최신순' }, { k: 'sub_asc', label: '신청일 오래된순' },
+  { k: 'wish_asc', label: '희망일 빠른순' }, { k: 'wish_desc', label: '희망일 늦은순' },
+  { k: 'done_desc', label: '완료일 최신순' }, { k: 'done_asc', label: '완료일 오래된순' },
+];
+const aptOf = (addr: string) => { const m = /^(.*?)\s*\d+\s*동/.exec(addr); return m ? m[1].trim() : ''; };
+const cmpStr = (a: string, b: string) => a.localeCompare(b);
+function sortBy(list: Request[], k: SortKey): Request[] {
+  const L = [...list];
+  const nz = (v: string | null | undefined) => v ?? '';
+  switch (k) {
+    case 'sub_asc': return L.sort((a, b) => cmpStr(a.submitted_at, b.submitted_at));
+    case 'wish_asc': return L.sort((a, b) => (!a.wish === !b.wish ? cmpStr(a.wish, b.wish) : a.wish ? -1 : 1));
+    case 'wish_desc': return L.sort((a, b) => (!a.wish === !b.wish ? cmpStr(b.wish, a.wish) : a.wish ? -1 : 1));
+    case 'done_desc': return L.sort((a, b) => (!a.completed_at === !b.completed_at ? cmpStr(nz(b.completed_at), nz(a.completed_at)) : a.completed_at ? -1 : 1));
+    case 'done_asc': return L.sort((a, b) => (!a.completed_at === !b.completed_at ? cmpStr(nz(a.completed_at), nz(b.completed_at)) : a.completed_at ? -1 : 1));
+    default: return L.sort((a, b) => cmpStr(b.submitted_at, a.submitted_at));
+  }
+}
+
 export default function Requests() {
   const me = useMe();
   const admin = me.role === 'admin';
@@ -19,10 +41,19 @@ export default function Requests() {
   const [editing, setEditing] = useState<Request | 'new' | null>(null);
   const [editingRec, setEditingRec] = useState<Request | null>(null);   // 완료 기록 수정
   const [filter, setFilter] = useState<'진행' | ReqStatus>('진행');   // 관리자용 상태 필터. 기본 = 신규+출동중
+  const [q, setQ] = useState('');            // 검색어 (주소·연락처·항목·담당 기사)
+  const [apt, setApt] = useState('');        // 단지 필터
+  const [sort, setSort] = useState<SortKey>('sub_desc');
 
-  let L = [...requests].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.submitted_at.localeCompare(a.submitted_at));
+  const apts = Array.from(new Set(requests.map(r => aptOf(r.addr)).filter(Boolean))).sort();
+  let L = [...requests];
   if (admin) L = L.filter(r => filter === '진행' ? r.status !== '완료' : r.status === filter);
   else L = L.filter(r => r.status === '신규');   // 기사: 출동중 건은 '진행 중' 탭에서, 완료 건은 관리자만
+  if (apt) L = L.filter(r => aptOf(r.addr) === apt);
+  const qq = q.trim().toLowerCase(), qd = qq.replace(/\D/g, '');
+  if (qq) L = L.filter(r => [r.addr, r.phone, r.extras, r.assignee_name ?? '', r.wish].join(' ').toLowerCase().includes(qq) || (qd.length >= 3 && r.phone.replace(/\D/g, '').includes(qd)));
+  L = sortBy(L, sort);
+  if (sort === 'sub_desc' && filter === '진행') L.sort((a, b) => ORDER[a.status] - ORDER[b.status]);   // 기본 보기는 신규를 위로 (안정 정렬)
   const count = (st: ReqStatus) => requests.filter(r => r.status === st).length;
 
   async function dispatch(r: Request) {
@@ -54,7 +85,13 @@ export default function Requests() {
           ))}
         </div>
       )}
+      <div className="toolbar">
+        <input className="search" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="검색: 동·호수, 연락처, 평형, 기사" aria-label="검색" />
+        <select value={apt} onChange={e => setApt(e.target.value)} aria-label="단지"><option value="">전체 단지</option>{apts.map(a => <option key={a} value={a}>{a}</option>)}</select>
+        <select value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="정렬">{SORTS.map(o => <option key={o.k} value={o.k}>{o.label}</option>)}</select>
+      </div>
       <div className="reqsum">
+        <span className="note" style={{ margin: 0 }}>{(q || apt) ? `${L.length}건 표시` : ''}</span>
         <span style={{ flex: 1 }} />
         <button className="btn sm ghost" onClick={async () => { await reload(); toast(`신청 ${requests.length}건`); }}>새로고침</button>
         {admin && <button className="btn sm" onClick={() => setEditing(editing === 'new' ? null : 'new')}>＋ 신청 추가</button>}
@@ -64,7 +101,8 @@ export default function Requests() {
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       <div className="cardgrid">
         {loading && !requests.length && <div className="loading">불러오는 중…</div>}
-        {!loading && !L.length && (admin
+        {!loading && !L.length && (q || apt) && <div className="empty"><b>조건에 맞는 신청이 없습니다</b>검색어나 단지를 바꿔 보세요.</div>}
+        {!loading && !L.length && !(q || apt) && (admin
           ? <div className="empty"><b>{filter === '완료' ? '완료된 신청이 없습니다' : '표시할 신청이 없습니다'}</b>{filter === '완료' ? '기사가 시공 결과를 저장하면 여기에 리포트 링크와 함께 표시됩니다.' : '구글 폼 웹훅이 연결되어 있으면 제출 즉시 여기에 표시됩니다.'}</div>
           : <div className="empty"><b>새 신청이 없습니다</b>새로고침을 눌러 다시 확인하세요.</div>)}
         {L.map(r => (
