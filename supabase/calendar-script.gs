@@ -27,7 +27,7 @@ var REPORT_FOLDER_NAME = '배관세정 리포트';   // 내 드라이브의 리�
 var REPORT_FOLDER_ID = '';                // 특정 폴더(공유 드라이브 등)에 저장하려면 폴더 URL 의 ID
 var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 이름 (없으면 리포트 폴더 안에 자동 생성)
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
-var SCRIPT_VERSION = 'v9';                // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var SCRIPT_VERSION = 'v10';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 var SHEET_HEADERS = ['시공일', '주소', '신청자', '신청자 연락처', '시공기사', '기사 연락처',
   '수도 녹물 NTU', '수도 세정 후 NTU', '수도 기준 비교', '난방 녹물 NTU', '난방 세정 후 NTU', '난방 기준 비교',
@@ -66,7 +66,8 @@ function reqTag(id) { return '[req:' + id + ']'; }
 
 /** 출동 시작 → 종일 일정. techEmail 이 있으면 참석자로 초대해 기사 본인 캘린더에도 표시 */
 function createDispatchEvent(d) {
-  var title = '[배관세정] ' + (d.name || '신청자') + ' · ' + (d.addr || '');
+  // 폼에 이름 질문이 없으면 이름 대신 주소만 제목에 (신청자 이름은 있을 때만)
+  var title = '[배관세정] ' + [d.name, d.addr].filter(String).join(' · ');
   var desc = [
     '연락처: ' + (d.phone || '-'),
     '희망 방문: ' + (d.wish || '-'),
@@ -75,12 +76,26 @@ function createDispatchEvent(d) {
     '(출동 시작 시 자동 등록)',
     d.reqId ? reqTag(d.reqId) : '',   // 완료 시 이 태그로 일정을 찾아 삭제
   ].filter(String).join('\n');
-  // 희망 방문일이 2026-09-05 형식이면 그 날짜에, 아니면 오늘 날짜에 종일 일정
-  var date = /^\d{4}-\d{2}-\d{2}$/.test(d.wish || '') ? new Date(d.wish + 'T00:00:00+09:00') : new Date();
+  // 희망 방문 "2026-09-15" → 그 날짜 종일 일정, "2026-09-15 11:00~13:00" → 그 시간대 일정, 그 외 → 오늘 종일 일정
+  var w = parseWish(d.wish);
   var opt = { description: desc, location: d.addr || '' };
   if (d.techEmail && /@/.test(d.techEmail)) { opt.guests = d.techEmail; opt.sendInvites = true; }
-  calendar().createAllDayEvent(title, date, opt);
+  if (w.start && w.end) calendar().createEvent(title, w.start, w.end, opt);
+  else calendar().createAllDayEvent(title, w.date || new Date(), opt);
 }
+
+/** "2026-09-15", "2026-09-15 11:00~13:00", "2026-09-15 11:00" 을 날짜/시각으로. 형식이 다르면 모두 null */
+function parseWish(wish) {
+  var m = /^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2})(?:\s*[~\-–]\s*(\d{1,2}):(\d{2}))?)?/.exec(String(wish || '').trim());
+  if (!m) return {};
+  var date = new Date(m[1] + 'T00:00:00+09:00');
+  if (!m[2]) return { date: date };
+  var start = new Date(m[1] + 'T' + pad2(m[2]) + ':' + m[3] + ':00+09:00');
+  var end = m[4] ? new Date(m[1] + 'T' + pad2(m[4]) + ':' + m[5] + ':00+09:00') : new Date(start.getTime() + 2 * 3600000);
+  if (end <= start) end = new Date(start.getTime() + 2 * 3600000);
+  return { date: date, start: start, end: end };
+}
+function pad2(n) { return ('0' + n).slice(-2); }
 
 /** 시공 완료 → 출동 일정 삭제(태그 우선, 없으면 제목의 주소로). 삭제 개수 반환 */
 function removeDispatchEvents(d) {
@@ -265,7 +280,7 @@ function sendCompleteMail(d, links) {
 }
 function nameWithPhone(name, phone) {
   if (!name && !phone) return '-';
-  return (name || '-') + (phone ? ' (' + phone + ')' : '');
+  return (name || '신청자') + (phone ? ' (' + phone + ')' : '');   // 이름 없으면 "신청자 (번호)"
 }
 
 function jsonOut(o) {
