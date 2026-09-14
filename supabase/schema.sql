@@ -194,22 +194,38 @@ create table if not exists public.apartments (
   name       text not null unique,
   active     boolean not null default true,
   sort       int not null default 0,
+  sizes      jsonb not null default '[]'::jsonb,   -- 단지별 평형·가격 [{ "size": "17평형", "price": 268000 }, …] (v7)
   created_at timestamptz not null default now()
 );
+alter table public.apartments add column if not exists sizes jsonb not null default '[]'::jsonb;
 alter table public.apartments enable row level security;
 drop policy if exists "apartments_admin" on public.apartments;
 create policy "apartments_admin" on public.apartments for all using (public.is_admin()) with check (public.is_admin());
 drop policy if exists "apartments_read" on public.apartments;
 create policy "apartments_read" on public.apartments for select using (public.is_approved());
 insert into public.apartments (name, sort) values ('인덕원센트럴자이아파트', 0) on conflict (name) do nothing;
+-- 기존 단지에 지금까지 쓰던 기본 목록을 채움 (비어 있는 단지만)
+update public.apartments set sizes = '[
+  {"size":"17평형","price":268000}, {"size":"21평형","price":284000}, {"size":"25평형","price":300000},
+  {"size":"30평형","price":320000}, {"size":"35평형","price":340000}, {"size":"40평형","price":360000}, {"size":"45평형","price":380000}
+]'::jsonb where sizes = '[]'::jsonb;
 
--- 로그인 없는 신청 페이지용: 사용 중인 단지 이름만
+-- 표시용 라벨 "25평형(300,000원)" (앱 sizeLabel 과 동일 형식)
+create or replace function public.size_label(o jsonb)
+returns text language sql immutable as $$
+  select (o->>'size') || '(' || to_char(coalesce((o->>'price')::numeric, 0), 'FM999,999,999') || '원)'
+$$;
+
+-- 로그인 없는 신청 페이지용: 사용 중인 단지 + 평형·가격 목록
+drop function if exists public.public_apartments();
 create or replace function public.public_apartments()
-returns text[] language sql stable security definer set search_path = public as $$
-  select coalesce(array_agg(name order by sort, name), '{}') from public.apartments where active
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('name', name, 'sizes', sizes) order by sort, name), '[]'::jsonb)
+    from public.apartments where active
 $$;
 revoke all on function public.public_apartments() from public;
 grant execute on function public.public_apartments() to anon, authenticated;
+
 
 -- 2. 시공 완료 기록 — 리포트 저장 때 결과값을 함께 보관해 관리자가 나중에 수정(시트·PDF 재생성)할 수 있게
 alter table public.requests add column if not exists record jsonb;
@@ -227,6 +243,8 @@ declare
   v_day    date;
   v_time   text;
   v_reason text;
+  v_size   text;
+  v_sizes  jsonb;
   rid uuid;
 begin
   if length(v_digits) < 9 or length(v_digits) > 11 then
@@ -235,8 +253,13 @@ begin
   if v_addr = '' or v_addr !~ '\d+\s*동' then
     raise exception '동·호수를 입력하세요' using errcode = '22023';
   end if;
-  if not exists (select 1 from public.apartments a where a.active and v_addr like a.name || ' %') then
+  select a.sizes into v_sizes from public.apartments a where a.active and v_addr like a.name || ' %' order by length(a.name) desc limit 1;
+  if v_sizes is null then
     raise exception '신청할 수 있는 단지가 아닙니다' using errcode = '22023';
+  end if;
+  v_size := btrim(substring(v_extras from '평형·가격:\s*([^·]+)'));
+  if jsonb_array_length(v_sizes) > 0 and not exists (select 1 from jsonb_array_elements(v_sizes) o where public.size_label(o) = v_size) then
+    raise exception '평형을 다시 선택하세요' using errcode = '22023';
   end if;
   if v_wish !~ '^\d{4}-\d{2}-\d{2} (9:00~11:00|11:00~13:00|13:00~15:00|15:00~17:00)$' then
     raise exception '받으실 날짜·시간을 확인하세요' using errcode = '22023';

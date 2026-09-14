@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { today } from '../lib/format';
-import type { Request, RequestInput, SlotStatus } from '../lib/types';
+import { sizeLabel, type ApartmentPublic, type Request, type RequestInput, type SlotStatus } from '../lib/types';
 
 /**
  * 신청 입력 항목 — 공개 신청 페이지(#/apply)와 관리자 신청 추가/수정이 같은 칸을 씀.
@@ -10,7 +10,9 @@ import type { Request, RequestInput, SlotStatus } from '../lib/types';
  */
 /** 단지 목록을 못 받았을 때의 기본 단지 */
 export const ADDR_PREFIX = (import.meta.env.VITE_ADDR_PREFIX as string | undefined)?.trim() || '인덕원센트럴자이아파트';
+/** 단지에 평형·가격 목록이 없을 때의 기본 목록 (설정 탭에서 단지별로 따로 작성 가능) */
 export const SIZES = ['17평형(268,000원)', '21평형(284,000원)', '25평형(300,000원)', '30평형(320,000원)', '35평형(340,000원)', '40평형(360,000원)', '45평형(380,000원)'];
+export const sizesOf = (a?: ApartmentPublic | null) => a && a.sizes.length ? a.sizes.map(sizeLabel) : SIZES;
 export const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
 
 export interface ReqFields { apt: string; dong: string; ho: string; phone: string; size: string; date: string; time: string }
@@ -34,7 +36,7 @@ export function parseRequest(r: Request): ReqFields {
   const size = s ? s[1].trim() : '';
   return {
     apt: m ? m[1].trim() : '', dong: m ? m[2] : '', ho: m ? m[3] : '', phone: maskPhone(r.phone),
-    size: SIZES.includes(size) ? size : '', date: w ? w[1] : '', time: w && TIMES.includes(w[2] ?? '') ? w[2] : '',
+    size, date: w ? w[1] : '', time: w && TIMES.includes(w[2] ?? '') ? w[2] : '',   // 평형 라벨은 그대로(단지별 목록과 다르면 화면에서 다시 고름)
   };
 }
 
@@ -61,8 +63,8 @@ export function toInput(f: ReqFields, extra?: { memo?: string; keepExtras?: stri
 
 /** 사용 중인 단지 목록 (못 받으면 기본 단지 하나) */
 export function useApartments() {
-  const [list, setList] = useState<string[] | null>(null);
-  useEffect(() => { api.listApartments().then(l => setList(l.length ? l : [ADDR_PREFIX])).catch(() => setList([ADDR_PREFIX])); }, []);
+  const [list, setList] = useState<ApartmentPublic[] | null>(null);
+  useEffect(() => { api.listApartments().then(l => setList(l.length ? l : [{ name: ADDR_PREFIX, sizes: [] }])).catch(() => setList([{ name: ADDR_PREFIX, sizes: [] }])); }, []);
   return list;
 }
 
@@ -95,7 +97,11 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
   const set = (k: keyof ReqFields, v: string) => setF({ ...f, [k]: v });
   const apts = useApartments();
   // 단지가 하나뿐이면 자동 선택. 수정 중인 옛 건의 단지가 목록에 없으면 그대로 둠
-  useEffect(() => { if (apts && !f.apt && apts.length === 1) set('apt', apts[0]); }, [apts, f.apt]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (apts && !f.apt && apts.length === 1) set('apt', apts[0].name); }, [apts, f.apt]);
+  const names = (apts ?? []).map(a => a.name);
+  const sizes = sizesOf(apts?.find(a => a.name === f.apt));
+  // 고른 단지의 목록에 없는 평형이 선택돼 있으면(단지 변경·옛 건) 해제. 목록이 아직 없으면 그대로 둠
+  useEffect(() => { if (apts && f.size && !sizes.includes(f.size)) set('size', ''); }, [apts, f.apt]);   // eslint-disable-line react-hooks/exhaustive-deps   // eslint-disable-line react-hooks/exhaustive-deps
   const full = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
   const left = (t: string) => status && !status.closed ? Math.max(0, status.capacity - (status.slots[t] ?? 0)) : null;
   const blocked = (t: string) => enforce && (!!status?.closed || full(t));
@@ -112,12 +118,12 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
       <div className="field">
         <label>아파트 · 동*호수 <span className="req-mark">*</span></label>
         {!apts ? <div className="prefix-line">단지 목록 불러오는 중…</div>
-          : apts.length > 1 || (f.apt && !apts.includes(f.apt))
+          : apts.length > 1 || (f.apt && !names.includes(f.apt))
             ? <select className="aptsel" value={f.apt} onChange={e => set('apt', e.target.value)} aria-label="아파트">
                 <option value="">아파트를 선택하세요</option>
-                {(f.apt && !apts.includes(f.apt) ? [f.apt, ...apts] : apts).map(a => <option key={a} value={a}>{a}</option>)}
+                {(f.apt && !names.includes(f.apt) ? [f.apt, ...names] : names).map(a => <option key={a} value={a}>{a}</option>)}
               </select>
-            : <div className="prefix-line">{apts[0]}</div>}
+            : <div className="prefix-line">{apts[0].name}</div>}
         <div className="unitwrap">
           <input className="dong" inputMode="numeric" pattern="[0-9]*" value={f.dong} onChange={e => set('dong', onlyDigits(e.target.value, 4))} autoComplete="off" autoFocus={autoFocus} aria-label="동" />
           <span className="unit">동</span>
@@ -131,7 +137,8 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
       </div>
       <fieldset className="field opts">
         <legend>수도난방배관청소 평형대별 가격 <span className="req-mark">*</span></legend>
-        {SIZES.map(s => (
+        {!f.apt && apts && apts.length > 1 && <p className="note" style={{ marginTop: 0 }}>아파트를 먼저 선택하면 그 단지의 평형·가격이 표시됩니다</p>}
+        {(f.apt || (apts && apts.length <= 1) ? sizes : []).map(s => (
           <label key={s} className={'opt' + (f.size === s ? ' on' : '')}>
             <input type="radio" name="size" value={s} checked={f.size === s} onChange={() => set('size', s)} /><span>{s}</span>
           </label>

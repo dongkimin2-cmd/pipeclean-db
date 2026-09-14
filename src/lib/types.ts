@@ -45,8 +45,13 @@ export interface RecordData {
   pdf_url: string | null;
 }
 
-/** 단지(아파트) — 신청 페이지 목록 */
-export interface Apartment { id: string; name: string; active: boolean; sort: number; created_at: string }
+/** 평형·가격 한 줄 — 신청 페이지에는 sizeLabel() 형식 "25평형(300,000원)" 으로 표시·저장 */
+export interface SizeOption { size: string; price: number }
+export const sizeLabel = (o: SizeOption) => `${o.size}(${Number(o.price || 0).toLocaleString('ko-KR')}원)`;
+
+/** 단지(아파트) — 신청 페이지 목록 + 단지별 평형·가격 */
+export interface Apartment { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string }
+export interface ApartmentPublic { name: string; sizes: SizeOption[] }
 
 /** 사진 슬롯: 계통(s=수도, h=난방) × 녹물(dirty)/깨끗한 물(clean) */
 export type PhotoSlot = 's_dirty' | 's_clean' | 'h_dirty' | 'h_clean';
@@ -112,10 +117,10 @@ export interface Api {
   deleteRequest(id: string): Promise<void>;
 
   // 단지 목록
-  listApartments(): Promise<string[]>;                 // 사용 중인 단지 이름 (로그인 없이)
+  listApartments(): Promise<ApartmentPublic[]>;        // 사용 중인 단지 + 평형·가격 (로그인 없이)
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string): Promise<void>;
-  setApartment(id: string, patch: { name?: string; active?: boolean; sort?: number }): Promise<void>;
+  setApartment(id: string, patch: { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;
 
   // admin
   listProfiles(): Promise<Profile[]>;

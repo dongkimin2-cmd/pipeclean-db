@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Apartment, Api, Profile, Request, SlotStatus } from '../lib/types';
+import type { Apartment, ApartmentPublic, Api, Profile, Request, SlotStatus } from '../lib/types';
 
 export function createSupabaseApi(): Api {
   const sb: SupabaseClient = createClient(
@@ -95,7 +95,7 @@ export function createSupabaseApi(): Api {
 
     /* ---------- 단지 ---------- */
     async listApartments() {
-      const { data, error } = await sb.rpc('public_apartments'); fail(error); return (data ?? []) as string[];
+      const { data, error } = await sb.rpc('public_apartments'); fail(error); return (data ?? []) as ApartmentPublic[];
     },
     async adminListApartments() {
       const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];

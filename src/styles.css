@@ -277,3 +277,7 @@ fieldset.opts legend{display:block;font-size:12.5px;color:var(--ink2);margin-bot
 .home-btn span{font-size:12.5px;font-weight:500;opacity:.85}
 .home-btn.ghost span{color:var(--ink2)}
 .aptsel{margin-bottom:8px}
+.sizes-editor{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:-4px 0 10px}
+.size-row{display:grid;grid-template-columns:1fr 1fr auto auto auto;gap:6px;align-items:center;margin-bottom:6px}
+.size-row input{padding:8px 10px;font-size:15px}
+.size-row .btn.sm{padding:7px 9px}
