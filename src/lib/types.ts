@@ -122,6 +122,7 @@ export interface Api {
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string): Promise<void>;
   setApartment(id: string, patch: { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;
+  deleteApartment(id: string): Promise<void>;   // 접수 중지 상태에서만 (화면에서 막음)
 
   // admin
   listProfiles(): Promise<Profile[]>;

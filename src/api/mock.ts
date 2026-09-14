@@ -38,7 +38,7 @@ export function createMockApi(): Api {
     me = k === 'admin' ? profiles[0] : k === 'pending' ? profiles[3] : profiles[1]; emit();
   };
 
-  return {
+  const apiObj: Api = {
     async getSession() { return me; },
     onAuthChange(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
     async signInWithGoogle() { me = profiles[1]; emit(); },
@@ -101,7 +101,10 @@ export function createMockApi(): Api {
       apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, sizes: [], created_at: now() });
     },
     async setApartment(id, patch) { const a = apartments.find(x => x.id === id); if (a) Object.assign(a, patch); },
+    async deleteApartment(id) { const i = apartments.findIndex(x => x.id === id && !x.active); if (i >= 0) apartments.splice(i, 1); },
     async listProfiles() { return delay([...profiles]); },
     async setProfile(id, patch) { const p = profiles.find(x => x.id === id); if (p) Object.assign(p, patch); if (me?.id === id) emit(); },
   };
+  (window as unknown as { __mockApi: Api }).__mockApi = apiObj;   // 테스트 자동화용
+  return apiObj;
 }

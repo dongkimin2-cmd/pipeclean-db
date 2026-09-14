@@ -161,7 +161,7 @@ function SystemInput({ name, on, setOn, d, setD, c, setC, pd, pc, pickD, pickC, 
       </div>
       {on && <>
         <div className="ntu">
-          <div className="d"><label>청소 중 녹물 탁도 (NTU)</label><input type="number" step="0.01" inputMode="decimal" placeholder="0.00" value={d} onChange={e => setD(e.target.value)} /></div>
+          <div className="d"><label>청소 중 녹물 탁도 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={d} onChange={e => setD(e.target.value)} /></div>
           <div className="c"><label>세정 후 탁도 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={c} onChange={e => setC(e.target.value)} /></div>
         </div>
         {res && (

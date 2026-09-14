@@ -19,8 +19,8 @@ const base = process.argv[2];
   await page.click('button[type=submit]'); await page.waitForTimeout(200);
   out.applyErrEmpty = await page.textContent('.err').catch(() => null);
   await page.fill('.unitwrap input.dong', '103'); await page.fill('.unitwrap input.ho', '804');
-  await page.type('input[type=tel]', '01012345678');
-  out.phoneMasked = await page.inputValue('input[type=tel]');
+  await page.type('.phonewrap input', '12345678');
+  out.phoneMasked = await page.inputValue('.phonewrap input');
   await page.keyboard.press('Tab'); await page.focus('input[type=date]'); await page.keyboard.type('2026'); out.dateAfterTyping = await page.inputValue('input[type=date]');
   await page.click('.opt:has-text("25평형")');
   const fmt = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -41,7 +41,7 @@ const base = process.argv[2];
   out.applyExpectWish = ymd + ' 11:00~13:00';
   // 두 번째 접수(같은 시간대) → 잔여 0 → 세 번째는 마감·비활성화
   await page.click('button:has-text("다른 세대 추가 접수")'); await page.waitForTimeout(200);
-  await page.fill('.unitwrap input.dong', '104'); await page.fill('.unitwrap input.ho', '101'); await page.fill('input[type=tel]', '01099998888'); await page.click('.opt:has-text("30평형")');
+  await page.fill('.unitwrap input.dong', '104'); await page.fill('.unitwrap input.ho', '101'); await page.fill('.phonewrap input', '99998888'); await page.click('.opt:has-text("30평형")');
   await page.fill('input[type=date]', ymd); await page.waitForTimeout(400);
   out.slotTagsAfterOne = await page.locator('.slot-tag').allTextContents();
   await page.click('.opt:has-text("11:00~13:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(400);
@@ -74,6 +74,9 @@ const base = process.argv[2];
   // 3. 진행 중 → 시공 결과 입력
   await page.click('nav button >> nth=0'); await page.waitForTimeout(300);
   out.workCards = await page.locator('.req').count();
+  out.workToolbar = await page.locator('.toolbar').count(); out.workPlaceholder = await page.getAttribute('.toolbar input.search', 'placeholder');
+  await page.fill('.toolbar input.search', '없는동'); await page.waitForTimeout(200); out.workSearchNone = await page.locator('.req').count();
+  await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200);
   await page.click('.req >> nth=0 >> text=시공 결과 입력'); await page.waitForTimeout(400);
   out.addr = await page.inputValue('.form-card input[placeholder^="예:"]');
   out.addrPlaceholder = await page.getAttribute('.form-card input[placeholder^="예:"]', 'placeholder');
@@ -131,12 +134,20 @@ const base = process.argv[2];
   } else {
     await page.click('.req >> nth=0 >> text=수정'); await page.waitForTimeout(500);
     out.editTitle = await page.textContent('h3').catch(() => null);
-    out.editFields = { dong: await page.inputValue('form.narrow input.dong'), ho: await page.inputValue('form.narrow input.ho'), phone: await page.inputValue('form.narrow input[type=tel]'),
+    out.editFields = { dong: await page.inputValue('form.narrow input.dong'), ho: await page.inputValue('form.narrow input.ho'), phone: await page.inputValue('form.narrow .phonewrap input'),
       size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
       tags: await page.locator('form.narrow .slot-tag').allTextContents(), disabled: await page.locator('form.narrow input[name=time]:disabled').count() };
     await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
     out.editSavedTitle = await page.locator('.req .rname').first().textContent();
   }
+  // 8. 기사 관리: 검색·필터·정렬
+  await page.click('nav button:has-text("기사 관리")'); await page.waitForTimeout(400);
+  out.techsAll = await page.locator('.techlist .tech').count();
+  await page.selectOption('.techlist select[aria-label="필터"]', 'wait'); await page.waitForTimeout(200); out.techsWait = await page.locator('.techlist .tech').count();
+  await page.selectOption('.techlist select[aria-label="필터"]', 'all'); await page.fill('.techlist input.search', '3000'); await page.waitForTimeout(200);
+  out.techsSearch = await page.locator('.techlist .tname').allTextContents();
+  await page.fill('.techlist input.search', ''); await page.selectOption('.techlist select[aria-label="정렬"]', 'name'); await page.waitForTimeout(200);
+  out.techsByName = await page.locator('.techlist .tname').allTextContents();
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();
@@ -149,6 +160,19 @@ const base = process.argv[2];
   await page.fill('.size-row input[aria-label="평형"]', '30평형'); await page.fill('.size-row input[aria-label="가격"]', '350000');
   await page.click('.sizes-editor button:has-text("평형·가격 저장")'); await page.waitForTimeout(400);
   out.sizesSavedBtn = await page.textContent('.tech:has-text("테스트아파트") button:has-text("평형·가격")').catch(() => null);
+  await page.fill('.card input[aria-label="단지 검색"]', '테스트'); await page.waitForTimeout(200); out.aptSearch = await page.locator('.tech .tname').allTextContents();
+  await page.fill('.card input[aria-label="단지 검색"]', ''); await page.selectOption('.card select[aria-label="단지 필터"]', 'nosize'); await page.waitForTimeout(200); out.aptNoSize = await page.locator('.tech .tname').allTextContents();
+  await page.selectOption('.card select[aria-label="단지 필터"]', 'all'); await page.waitForTimeout(200);
+  // 단지 삭제: 접수 중이면 삭제 버튼 없음 → 중지 후 삭제 (테스트 뒤 신청 페이지 검증용으로 다시 추가)
+  out.delBtnActive = await page.locator('.tech:has-text("테스트아파트") button:has-text("삭제")').count();
+  await page.click('.tech:has-text("테스트아파트") button:has-text("중지")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("중지")'); await page.waitForTimeout(300);
+  out.delBtnOff = await page.locator('.tech:has-text("테스트아파트") button:has-text("삭제")').count();
+  await page.click('.tech:has-text("테스트아파트") button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("삭제")'); await page.waitForTimeout(300);
+  out.aptsAfterDelete = await page.locator('.tech .tname').allTextContents();
+  await page.fill('.card input[placeholder="새 단지 이름"]', '테스트아파트'); await page.click('.card button:has-text("추가")'); await page.waitForTimeout(300);
+  await page.click('.tech:has-text("테스트아파트") button:has-text("평형·가격")'); await page.waitForTimeout(200);
+  await page.click('.sizes-editor button:has-text("평형 추가")'); await page.fill('.size-row input[aria-label="평형"]', '30'); await page.fill('.size-row input[aria-label="가격"]', '350000');
+  await page.click('.sizes-editor button:has-text("평형·가격 저장")'); await page.waitForTimeout(300);
   await page.goto(base + '/#/apply'); await page.waitForTimeout(600);
   out.applyAptOptions = await page.locator('select.aptsel option').allTextContents().catch(() => null);
   out.applySizesBeforeApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
@@ -157,6 +181,7 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
+  out.pagerAbsent = await page.locator('.pager').count();
   out.header = await page.textContent('header').then(s => s.replace(/\s+/g, ' ').slice(0, 60));
   out.title = await page.title();
   out.errors = errors;

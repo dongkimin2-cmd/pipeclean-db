@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { today } from '../lib/format';
 import { sizeLabel, type ApartmentPublic, type Request, type RequestInput, type SlotStatus } from '../lib/types';
@@ -24,6 +24,25 @@ export const maskPhone = (v: string) => {
   if (d.length <= 7) return d.slice(0, 3) + '-' + d.slice(3);
   return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
 };
+/** 010 뒤 8자리만 받아 "1234-5678" 로 (입력 중에도 하이픈 자동) */
+const maskRest = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 8); return d.length <= 4 ? d : d.slice(0, 4) + '-' + d.slice(4); };
+/** 저장값 "010-1234-5678" → 뒤 8자리 부분 "1234-5678" (010 이 아닌 옛 번호는 뒤 8자리만 보여 줌) */
+const restOf = (full: string) => { const d = full.replace(/\D/g, ''); return maskRest(d.startsWith('010') ? d.slice(3) : d.slice(-8)); };
+
+/**
+ * 휴대폰 번호 입력 — "010-" 은 고정, 뒤 8자리만 입력. value/onChange 는 전체 번호("010-1234-5678")
+ * 모든 전화번호 입력창(신청·관리자 수정·기사 가입·연락처 등록)이 이 칸을 씀
+ */
+export function PhoneInput({ value, onChange, autoComplete, ...rest }: { value: string; onChange: (full: string) => void; autoComplete?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  const rest8 = restOf(value);
+  return (
+    <div className="phonewrap">
+      <span className="prefix">010-</span>
+      <input type="tel" inputMode="numeric" autoComplete={autoComplete ?? 'tel-national'} value={rest8} maxLength={9} placeholder="0000-0000"
+        onChange={e => { const r = maskRest(e.target.value); onChange(r ? '010-' + r : ''); }} {...rest} />
+    </div>
+  );
+}
 const onlyDigits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
 export const isWeekend = (d: string) => { const w = new Date(d + 'T00:00:00').getDay(); return w === 0 || w === 6; };
 
@@ -44,7 +63,7 @@ export function validateFields(f: ReqFields): string | null {
   if (!f.apt) return '단지(아파트)를 선택하세요';
   if (!f.dong || !f.ho) return '동·호수를 입력하세요';
   const digits = f.phone.replace(/\D/g, '');
-  if (digits.length !== 11 || !/^01/.test(digits)) return '연락처를 010-0000-0000 형식으로 입력하세요';
+  if (digits.length !== 11 || !/^010/.test(digits)) return '연락처 8자리를 모두 입력하세요 (010-0000-0000)';
   if (!f.size) return '평형을 선택하세요 (목록이 없으면 관리자가 설정 탭에서 그 단지의 평형·가격을 등록해야 합니다)';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return '받으실 날짜를 선택하세요';
   if (!f.time) return '받으실 시간을 선택하세요';
@@ -132,7 +151,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
       </div>
       <div className="field">
         <label>연락처 <span className="req-mark">*</span></label>
-        <input type="tel" inputMode="numeric" autoComplete="tel" value={f.phone} onChange={e => set('phone', maskPhone(e.target.value))} placeholder="010-0000-0000" maxLength={13} />
+        <PhoneInput value={f.phone} onChange={v => set('phone', v)} />
       </div>
       <fieldset className="field opts">
         <legend>수도난방배관청소 평형대별 가격 <span className="req-mark">*</span></legend>

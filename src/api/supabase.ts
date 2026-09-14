@@ -102,6 +102,7 @@ export function createSupabaseApi(): Api {
     },
     async addApartment(name) { const { error } = await sb.from('apartments').insert({ name }); fail(error); },
     async setApartment(id, patch) { const { error } = await sb.from('apartments').update(patch).eq('id', id); fail(error); },
+    async deleteApartment(id) { const { error } = await sb.from('apartments').delete().eq('id', id).eq('active', false); fail(error); },
 
     /* ---------- admin ---------- */
     async listProfiles() {

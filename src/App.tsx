@@ -3,7 +3,7 @@ import { api, isMock } from './api';
 import { useAuth } from './lib/auth';
 import { DataProvider, useRequests } from './lib/data';
 import { fmtPhone } from './lib/format';
-import { maskPhone } from './components/RequestFields';
+import { PhoneInput } from './components/RequestFields';
 import { go, useHash } from './lib/router';
 import type { Request } from './lib/types';
 import { useUi } from './lib/ui';
@@ -26,7 +26,7 @@ export default function App() {
       {isMock && <div className="mockbar">목업 모드 — 서버에 저장되지 않습니다 (.env 에 Supabase 정보를 넣으면 실제 모드로 동작)</div>}
       {publicApply ? <><Header /><main><Apply /><HomeLink /></main></>
         : loading ? <main><div className="loading">불러오는 중…</div></main>
-        : !me ? <><Header /><main>{parts[0] === 'login' ? <><Login /><HomeLink /></> : <Home />}</main></>
+        : !me ? (parts[0] === 'login' ? <><Header /><main><Login /><HomeLink /></main></> : <main><Home /></main>)   // 첫 화면은 헤더 없이
         : !me.approved ? <><Header /><main><Pending /></main></>
         : <DataProvider><Shell /></DataProvider>}
     </>
@@ -43,7 +43,7 @@ function Header({ children }: { children?: React.ReactNode }) {
   return (
     <header>
       <div className="hrow">
-        <h1>배관세정 앱</h1>
+        <h1>배청고</h1>
         {me && <div className="userchip"><span>{me.role === 'admin' && me.name !== '관리자' ? '관리자 ' : ''}{me.name}</span><button onClick={signOut}>로그아웃</button></div>}
       </div>
       {children}
@@ -59,7 +59,7 @@ function PhonePrompt() {
   const [busy, setBusy] = useState(false);
   async function save() {
     const digits = phone.replace(/\D/g, '');
-    if (digits.length < 9) return toast('연락처(휴대폰 번호)를 입력하세요');
+    if (digits.length !== 11) return toast('연락처 8자리를 모두 입력하세요 (010-0000-0000)');
     setBusy(true);
     try { await api.updateMyProfile({ phone: fmtPhone(digits) }); await refresh(); toast('연락처를 등록했습니다'); }
     catch (e) { toast('등록 실패: ' + (e as Error).message); }
@@ -71,7 +71,7 @@ function PhonePrompt() {
         <div className="bk">연락처 등록 필요</div>
         <div className="bs">완료 리포트와 알림 메일에 기사 연락처로 표시됩니다.</div>
         <div className="row" style={{ marginTop: 6 }}>
-          <input type="tel" inputMode="numeric" placeholder="010-0000-0000" maxLength={13} value={phone} onChange={e => setPhone(maskPhone(e.target.value))} onKeyDown={e => { if (e.key === 'Enter') save(); }} />
+          <PhoneInput value={phone} onChange={setPhone} onKeyDown={e => { if (e.key === 'Enter') save(); }} />
           <button className="btn sm" onClick={save} disabled={busy}>{busy ? '…' : '등록'}</button>
         </div>
       </div>
