@@ -77,6 +77,9 @@ export function createSupabaseApi(): Api {
       const { data, error } = await sb.from('requests').insert({ ...input, source: 'manual', created_by: user?.id }).select().single();
       fail(error); return data as Request;
     },
+    async submitPublicRequest(input) {
+      const { data, error } = await sb.rpc('submit_public_request', { payload: input }); fail(error); return data as string;
+    },
     async updateRequest(id, input) {
       const { error } = await sb.from('requests').update(input).eq('id', id); fail(error);
     },

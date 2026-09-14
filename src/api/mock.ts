@@ -70,6 +70,10 @@ export function createMockApi(): Api {
       const r: Request = { id: 'q' + uid(), source: 'manual', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: me?.id ?? null, deleted_at: null, updated_at: now(), report_url: null };
       requests.unshift(r); emitReq(); return r;
     },
+    async submitPublicRequest(input) {
+      const r: Request = { id: 'q' + uid(), source: 'web', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: null, deleted_at: null, updated_at: now(), report_url: null };
+      requests.unshift(r); emitReq(); return delay(r.id);
+    },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
 

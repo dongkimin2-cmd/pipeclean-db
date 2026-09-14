@@ -7,8 +7,25 @@ const base = process.argv[2];
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-  await page.goto(base + '/#/'); await page.waitForTimeout(400);
   const out = {};
+  // 0. 공개 신청 페이지(#/apply) — 로그인 없이 접수 → 목록에 카드 생김
+  await page.goto(base + '/#/apply'); await page.waitForTimeout(400);
+  out.applyTitle = await page.textContent('.apply-head h2');
+  out.applyPrefix = await page.textContent('.unitwrap .prefix');
+  out.applyOptions = await page.locator('.opt').allTextContents();
+  await page.click('button[type=submit]'); await page.waitForTimeout(200);
+  out.applyErrEmpty = await page.textContent('.err').catch(() => null);
+  await page.fill('.unitwrap input', '103동 804호');
+  await page.fill('input[type=tel]', '01012345678');
+  await page.click('.opt:has-text("25평형")');
+  const d = new Date(Date.now() + 86400000 * 2); const ymd = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  await page.fill('input[type=date]', ymd);
+  await page.click('.opt:has-text("11:00~13:00")');
+  await page.click('button[type=submit]'); await page.waitForTimeout(400);
+  out.applyDone = await page.textContent('.apply-done h2').catch(() => null);
+  out.applySum = await page.locator('.apply-sum dd').allTextContents();
+  out.applyExpectWish = ymd + ' 11:00~13:00';
+  await page.click('.apply-link a'); await page.waitForTimeout(400);
   // 1. 비밀번호 보기 토글
   await page.fill('input[type=email]', 'kim@example.com'); await page.fill('input[type=password]', 'secret1');
   out.pwTypeBefore = await page.getAttribute('.pwwrap input', 'type');
@@ -19,9 +36,10 @@ const base = process.argv[2];
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
   out.afterLogin = await page.textContent('.userchip span');
   
-  // 2. 신청 목록 → 출동 시작
+  // 2. 신청 목록 → 출동 시작 (첫 카드 = 방금 #/apply 로 접수한 건)
   await page.click('nav button >> nth=1'); await page.waitForTimeout(300);
   out.newCardsBefore = await page.locator('.req.st-신규').count();
+  out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ name: c.querySelector('.rname').textContent, addr: c.querySelector('.raddr').textContent, meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')) }));
   await page.click('.req.st-신규 >> text=출동 시작'); await page.waitForTimeout(400);
   out.newCardsAfter = await page.locator('.req.st-신규').count();
   // 3. 진행 중 → 시공 결과 입력

@@ -13,7 +13,7 @@ export interface Profile {
 
 export interface Request {
   id: string;
-  source: 'form' | 'manual';
+  source: 'form' | 'manual' | 'web';   // web = 앱 신청 페이지(#/apply, 로그인 없음)
   external_id: string | null;
   name: string;
   phone: string;
@@ -77,6 +77,8 @@ export interface Api {
   setRequestStatus(id: string, status: ReqStatus, assignee?: { id: string | null; name: string | null }): Promise<void>;
   completeRequest(id: string, reportUrl: string | null): Promise<void>;
   createRequest(input: RequestInput): Promise<Request>;
+  /** 로그인 없는 신청 페이지(#/apply) — 서버 함수 submit_public_request 호출, 신청 id 반환 */
+  submitPublicRequest(input: RequestInput): Promise<string>;
   updateRequest(id: string, input: Partial<RequestInput> & { status?: ReqStatus; assignee_name?: string | null; assignee_id?: string | null }): Promise<void>;
   deleteRequest(id: string): Promise<void>;
 

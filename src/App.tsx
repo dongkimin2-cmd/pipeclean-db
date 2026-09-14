@@ -6,6 +6,7 @@ import { fmtPhone } from './lib/format';
 import { go, useHash } from './lib/router';
 import type { Request } from './lib/types';
 import { useUi } from './lib/ui';
+import Apply from './pages/Apply';
 import Login from './pages/Login';
 import Pending from './pages/Pending';
 import RecordForm from './pages/RecordForm';
@@ -15,10 +16,13 @@ import Work, { useMyWork } from './pages/Work';
 
 export default function App() {
   const { me, loading } = useAuth();
+  const { parts } = useHash();
+  const publicApply = parts[0] === 'apply';   // 공개 신청 페이지 — 로그인 여부와 무관하게 표시
   return (
     <>
       {isMock && <div className="mockbar">목업 모드 — 서버에 저장되지 않습니다 (.env 에 Supabase 정보를 넣으면 실제 모드로 동작)</div>}
-      {loading ? <main><div className="loading">불러오는 중…</div></main>
+      {publicApply ? <><Header /><main><Apply /><p className="apply-link"><a href="#/">기사·관리자 로그인</a></p></main></>
+        : loading ? <main><div className="loading">불러오는 중…</div></main>
         : !me ? <><Header /><main><Login /></main></>
         : !me.approved ? <><Header /><main><Pending /></main></>
         : <DataProvider><Shell /></DataProvider>}

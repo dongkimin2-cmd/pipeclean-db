@@ -94,7 +94,7 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
     try {
       const base = { name: f.name.trim(), phone: f.phone.trim(), addr: f.addr.trim(), wish: f.wish.trim() };
       // 구글 폼 건은 문의사항(extras)을 보존, 수동 건은 메모로 저장
-      const extras = r?.source === 'form' ? r.extras : (f.memo.trim() ? '메모: ' + f.memo.trim() : '');
+      const extras = (r && r.source !== 'manual') ? r.extras : (f.memo.trim() ? '메모: ' + f.memo.trim() : '');
       if (isNew) await api.createRequest({ ...base, extras });
       else await api.updateRequest(r!.id, { ...base, extras, status: f.status, assignee_name: f.assignee.trim() || null, ...(f.status === '신규' ? { assignee_id: null, assignee_name: null } : {}) });
       toast(isNew ? '신청이 추가되었습니다' : '수정되었습니다'); onSaved();
@@ -109,8 +109,8 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
       <div className="field"><label>연락처</label><input value={f.phone} onChange={set('phone')} inputMode="tel" placeholder="010-0000-0000" /></div>
       <div className="field"><label>주소</label><input value={f.addr} onChange={set('addr')} /></div>
       <div className="field"><label>희망 방문일 (선택)</label><input value={f.wish} onChange={set('wish')} /></div>
-      {r?.source === 'form'
-        ? (r.extras && <div className="field"><label>폼 응답 항목</label><div className="note" style={{ marginTop: 0 }}>{r.extras}</div></div>)
+      {(r && r.source !== 'manual')
+        ? (r.extras && <div className="field"><label>신청 항목</label><div className="note" style={{ marginTop: 0 }}>{r.extras}</div></div>)
         : <div className="field"><label>메모 (선택)</label><input value={f.memo} onChange={set('memo')} /></div>}
       {!isNew && (
         <div className="two" style={{ marginBottom: 14 }}>

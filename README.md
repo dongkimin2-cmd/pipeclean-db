@@ -141,6 +141,7 @@ supabase/
   migration-v2.sql / -v3.sql   구버전 운영 DB 를 올릴 때 순서대로 한 번씩 실행
   migration-v4.sql             requests.report_url 추가 + 가입 트리거 갱신 — 운영 DB 에서 한 번 실행
   migration-v4-drop-records.sql (선택) 더 이상 쓰지 않는 records 테이블·photos 버킷 삭제 — 리포트 저장 확인 후
+  migration-v5-public-request.sql  앱 신청 페이지(#/apply) 접수 함수 submit_public_request + source 'web' — 운영 DB 에서 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 신청 목록)
   calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일)
 ```
