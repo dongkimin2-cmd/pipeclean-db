@@ -203,7 +203,9 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
-  out.pagerAbsent = await page.locator('.pager').count();
+  out.pagerAlways = { count: await page.locator('.pager').count(), on: await page.textContent('.pager button.on'), prevDisabled: await page.locator('.pager button:has-text("‹")').isDisabled(), nextDisabled: await page.locator('.pager button:has-text("›")').isDisabled(), info: await page.textContent('.pager .pinfo') };
+  await page.fill('.toolbar input.search', '없는검색어zzz'); await page.waitForTimeout(200);
+  out.pagerEmpty = await page.textContent('.pager .pinfo'); await page.fill('.toolbar input.search', '');
   // 10. 기사 가입 화면: Gmail 고정
   await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(300);
   await page.click('.home-login'); await page.waitForTimeout(300);

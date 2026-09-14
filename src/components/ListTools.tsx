@@ -77,9 +77,8 @@ export function usePaging<T>(all: T[], resetKey: string) {
   return { all, items: all.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE), page: cur, pages, setPage };
 }
 
-/** 페이지 이동 — 한 페이지 이상일 때만 표시 */
+/** 페이지 이동 — 넘어갈 페이지가 없어도 1페이지로 항상 표시(‹ › 는 비활성) */
 export function Pager({ t }: { t: { all: unknown[]; page: number; pages: number; setPage: (p: number) => void } }) {
-  if (t.pages <= 1) return null;
   const go = (p: number) => { t.setPage(Math.min(t.pages, Math.max(1, p))); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   // 현재 페이지 주변 ±2 와 처음·끝
   const nums: (number | '…')[] = [];
@@ -93,7 +92,7 @@ export function Pager({ t }: { t: { all: unknown[]; page: number; pages: number;
       {nums.map((n, i) => n === '…' ? <span key={'e' + i} className="ell">…</span>
         : <button key={n} type="button" className={n === t.page ? 'on' : ''} onClick={() => go(n)}>{n}</button>)}
       <button type="button" onClick={() => go(t.page + 1)} disabled={t.page === t.pages}>›</button>
-      <span className="pinfo">{(t.page - 1) * PAGE_SIZE + 1}–{Math.min(t.page * PAGE_SIZE, t.all.length)} / {t.all.length}건</span>
+      <span className="pinfo">{t.all.length === 0 ? '0건' : `${(t.page - 1) * PAGE_SIZE + 1}–${Math.min(t.page * PAGE_SIZE, t.all.length)} / ${t.all.length}건`}</span>
     </nav>
   );
 }
