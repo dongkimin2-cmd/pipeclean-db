@@ -78,14 +78,10 @@ export default function Settings() {
 /** 단지 하나의 평형·가격 목록 편집 — 저장하면 신청 페이지의 선택지가 바로 바뀜 */
 function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void> }) {
   const { toast, confirm } = useUi();
-  const [rows, setRows] = useState<{ size: string; price: string }[]>(a.sizes.map(o => ({ size: o.size, price: String(o.price) })));
+  // 편집 칸에는 숫자만 (평형 "25", 가격 "300000"). 저장할 때 "25평형" + 숫자 가격으로
+  const [rows, setRows] = useState<{ size: string; price: string }[]>(a.sizes.map(o => ({ size: o.size.replace(/\D/g, ''), price: String(o.price) })));
   const [busy, setBusy] = useState(false);
-  // 평형: 숫자만 받아 "25평형" 으로, 가격: 숫자만 받아 저장(화면에는 "300,000원" 으로 표시)
-  const set = (i: number, k: 'size' | 'price', v: string) => {
-    const d = v.replace(/\D/g, '');
-    setRows(rows.map((r, j) => j === i ? { ...r, [k]: k === 'size' ? (d ? d + '평형' : '') : d } : r));
-  };
-  const fmtPrice = (p: string) => p ? Number(p).toLocaleString('ko-KR') + '원' : '';
+  const set = (i: number, k: 'size' | 'price', v: string) => { const d = v.replace(/\D/g, ''); setRows(rows.map((r, j) => j === i ? { ...r, [k]: d } : r)); };
   const add = () => setRows([...rows, { size: '', price: '' }]);
   const del = async (i: number) => { if (rows[i].size || rows[i].price) { if (!await confirm(`"${rows[i].size || '이 줄'}" 을 지울까요?`, '삭제')) return; } setRows(rows.filter((_, j) => j !== i)); };
   const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= rows.length) return; const c = [...rows]; [c[i], c[j]] = [c[j], c[i]]; setRows(c); };
@@ -93,8 +89,8 @@ function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void
   async function save() {
     const out: SizeOption[] = [];
     for (const r of rows) {
-      const size = r.size.replace(/\s+/g, ' ').trim(); const price = Number(r.price);
-      if (!size && !r.price) continue;   // 빈 줄은 무시
+      const size = r.size ? r.size + '평형' : ''; const price = Number(r.price);
+      if (!r.size && !r.price) continue;   // 빈 줄은 무시
       if (!size) return toast('평형을 입력하세요 (숫자만, 예: 25)');
       if (!(price > 0)) return toast(`"${size}" 의 가격을 숫자로 입력하세요`);
       if (out.some(o => o.size === size)) return toast(`"${size}" 이 두 번 있습니다`);
@@ -108,11 +104,12 @@ function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void
 
   return (
     <div className="sizes-editor">
-      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 숫자만 입력하면 "평형"·"원"이 자동으로 붙습니다. 신청 페이지에는 "{rows[0]?.size ? sizeLabel({ size: rows[0].size, price: Number(rows[0].price) || 0 }) : '25평형(300,000원)'}" 형식으로 표시됩니다. 목록이 비어 있으면 이 단지는 접수할 수 없습니다.</div>
+      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 평형·가격 모두 숫자만 입력합니다. 신청 페이지에는 "{rows[0]?.size ? sizeLabel({ size: rows[0].size + '평형', price: Number(rows[0].price) || 0 }) : '25평형(300,000원)'}" 형식으로 표시됩니다. 목록이 비어 있으면 이 단지는 접수할 수 없습니다.</div>
+      <div className="size-row size-head"><span>평형</span><span>가격 (원)</span><span /><span /><span /></div>
       {rows.map((r, i) => (
         <div key={i} className="size-row">
-          <input inputMode="numeric" value={r.size} onChange={e => set(i, 'size', e.target.value)} placeholder="평형 (숫자만)" aria-label="평형" />
-          <input inputMode="numeric" value={fmtPrice(r.price)} onChange={e => set(i, 'price', e.target.value)} placeholder="가격 (숫자만)" aria-label="가격" />
+          <input inputMode="numeric" value={r.size} onChange={e => set(i, 'size', e.target.value)} placeholder="25" aria-label="평형" />
+          <input inputMode="numeric" value={r.price} onChange={e => set(i, 'price', e.target.value)} placeholder="300000" aria-label="가격" />
           <button type="button" className="btn sm ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label="위로">↑</button>
           <button type="button" className="btn sm ghost" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="아래로">↓</button>
           <button type="button" className="btn sm danger" onClick={() => del(i)} aria-label="삭제">✕</button>
