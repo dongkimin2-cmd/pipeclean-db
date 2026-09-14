@@ -46,6 +46,9 @@ export default function Requests() {
   const [sort, setSort] = useState<SortKey>('sub_desc');
 
   const apts = Array.from(new Set(requests.map(r => aptOf(r.addr)).filter(Boolean))).sort();
+  // 완료일 정렬은 관리자 '완료' 탭에서만. 다른 탭으로 옮기면 신청일 최신순으로
+  const sortOptions = SORTS.filter(o => (admin && filter === '완료') || !o.k.startsWith('done'));
+  const changeFilter = (k: typeof filter) => { setFilter(k); if (k !== '완료' && sort.startsWith('done')) setSort('sub_desc'); };
   let L = [...requests];
   if (admin) L = L.filter(r => filter === '진행' ? r.status !== '완료' : r.status === filter);
   else L = L.filter(r => r.status === '신규');   // 기사: 출동중 건은 '진행 중' 탭에서, 완료 건은 관리자만
@@ -79,7 +82,7 @@ export default function Requests() {
       {admin && (
         <div className="filters">
           {([['진행', '진행 중'], ['신규', '신규'], ['출동중', '출동중'], ['완료', '완료']] as const).map(([k, label]) => (
-            <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>
+            <button key={k} className={filter === k ? 'on' : ''} onClick={() => changeFilter(k)}>
               {label}{k === '진행' ? '' : <span className="n">{count(k)}</span>}
             </button>
           ))}
@@ -88,7 +91,7 @@ export default function Requests() {
       <div className="toolbar">
         <input className="search" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="검색: 동·호수, 연락처, 평형, 기사" aria-label="검색" />
         <select value={apt} onChange={e => setApt(e.target.value)} aria-label="단지"><option value="">전체 단지</option>{apts.map(a => <option key={a} value={a}>{a}</option>)}</select>
-        <select value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="정렬">{SORTS.map(o => <option key={o.k} value={o.k}>{o.label}</option>)}</select>
+        <select value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="정렬">{sortOptions.map(o => <option key={o.k} value={o.k}>{o.label}</option>)}</select>
       </div>
       <div className="reqsum">
         <span className="note" style={{ margin: 0 }}>{(q || apt) ? `${L.length}건 표시` : ''}</span>

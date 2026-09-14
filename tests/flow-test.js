@@ -118,6 +118,10 @@ const base = process.argv[2];
   await page.selectOption('.toolbar select[aria-label="정렬"]', 'wish_asc'); await page.waitForTimeout(200);
   out.sortWishAsc = await page.locator('.req .rmeta').evaluateAll(ms => ms.filter(m => /희망/.test(m.textContent)).map(m => m.textContent.match(/희망 (\S+)/)[1]));
   await page.selectOption('.toolbar select[aria-label="정렬"]', 'sub_desc'); await page.waitForTimeout(200);
+  out.sortOptsProgress = await page.locator('.toolbar select[aria-label="정렬"] option').allTextContents();
+  await page.click('.filters button:has-text("완료")'); await page.waitForTimeout(200);
+  out.sortOptsDone = await page.locator('.toolbar select[aria-label="정렬"] option').allTextContents();
+  await page.click('.filters button:has-text("진행 중")'); await page.waitForTimeout(200);
   await page.click('.filters button:has-text("완료")'); await page.waitForTimeout(300);
   out.adminDoneCards = await cardInfo();
   
