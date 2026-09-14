@@ -67,7 +67,7 @@ export default function Settings() {
 
       <div className="card">
         <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>구글 신청 목록 시트</h3>
-        <p className="note" style={{ margin: '0 0 12px' }}>신청이 접수·수정·출동·완료·삭제될 때마다 드라이브의 "배관세정 신청 목록" 시트에 자동 반영됩니다. 빠진 건이 있으면 아래 버튼으로 전체를 다시 보냅니다.</p>
+        <p className="note" style={{ margin: '0 0 12px' }}>신청이 접수·수정·출동·완료·삭제될 때마다 드라이브의 "배관세정 신청 목록" 시트에 자동 반영되고, 삭제하면 행이 지워집니다. 빠진 건이 있으면 아래 버튼으로 전체를 다시 보냅니다.</p>
         <button className="btn sm" onClick={syncAll} disabled={syncing || !googleEnabled}>{syncing ? '보내는 중…' : `시트 동기화 (${requests.length}건)`}</button>
         {!googleEnabled && <p className="note">구글 연동(VITE_CAL_WEBHOOK_URL)이 설정되지 않았습니다.</p>}
       </div>

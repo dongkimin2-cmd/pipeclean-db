@@ -31,7 +31,7 @@ var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 �
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
 var REQUEST_SHEET_NAME = '배관세정 신청 목록'; // 신청 목록 시트 이름 (리포트 폴더 안에 자동 생성)
 var REQUEST_SHEET_ID = '';
-var SCRIPT_VERSION = 'v12';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var SCRIPT_VERSION = 'v13';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 // v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
 var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
@@ -208,13 +208,14 @@ function findRowById(sh, id) {
 /** 앱 신청 한 건 → 시트 한 행 값 */
 function requestRowValues(r) {
   var ex = splitExtras(r.extras);
-  return [r.id, r.submitted_at || '', r.deleted ? '삭제됨' : (r.status || ''), r.addr || '', r.phone || '', r.wish || '',
+  return [r.id, r.submitted_at || '', r.status || '', r.addr || '', r.phone || '', r.wish || '',
     ex.size, ex.rest, r.assignee || '', r.source === 'form' ? '구글 폼' : r.source === 'web' ? '앱 신청' : '수동 추가',
     r.report_url || '', Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm')];
 }
 function upsertRequestRow(sh, r) {
-  var vals = requestRowValues(r);
   var row = findRowById(sh, r.id);
+  if (r.deleted) { if (row) { sh.deleteRow(row); return 'deleted'; } return 'skipped'; }   // 앱에서 삭제 → 행을 아예 없앰
+  var vals = requestRowValues(r);
   if (row) sh.getRange(row, 1, 1, vals.length).setValues([vals]);
   else sh.appendRow(vals);
   return row ? 'updated' : 'added';
@@ -231,15 +232,19 @@ function patchRequestRow(id, patch) {
 }
 /**
  * type:'request_sync' — 앱이 신청 접수·수정·삭제 때 보냄. d.rows = [{ id, submitted_at, status, addr, phone, wish, extras, assignee, source, report_url, deleted }]
- * 같은 id 행이 있으면 갱신, 없으면 추가. 관리자 "시트 동기화" 는 전체 목록을 한꺼번에 보냄
+ * 같은 id 행이 있으면 갱신, 없으면 추가, deleted 면 행 삭제. 관리자 "시트 동기화" 는 전체 목록을 한꺼번에 보냄
  */
 function handleRequestSync(d) {
   var rows = d.rows || (d.row ? [d.row] : []);
   if (!rows.length) throw new Error('rows 가 비어 있습니다');
   var sh = requestSheet().getSheets()[0];
-  var added = 0, updated = 0;
-  rows.forEach(function (r) { if (!r || !r.id) return; if (upsertRequestRow(sh, r) === 'added') added++; else updated++; });
-  return { ok: true, added: added, updated: updated, sheetUrl: sh.getParent().getUrl() };
+  var added = 0, updated = 0, deleted = 0;
+  // 삭제는 뒤에서부터 처리해야 행 번호가 밀리지 않음 → 삭제 건을 먼저 모아 행 번호 내림차순으로
+  var dels = rows.filter(function (r) { return r && r.id && r.deleted; }), ups = rows.filter(function (r) { return r && r.id && !r.deleted; });
+  ups.forEach(function (r) { if (upsertRequestRow(sh, r) === 'added') added++; else updated++; });
+  dels.map(function (r) { return findRowById(sh, r.id); }).filter(Boolean).sort(function (a, b) { return b - a; })
+    .forEach(function (row) { sh.deleteRow(row); deleted++; });
+  return { ok: true, added: added, updated: updated, deleted: deleted, sheetUrl: sh.getParent().getUrl() };
 }
 
 /**
