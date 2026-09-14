@@ -25,13 +25,18 @@ var WEBHOOK_SECRET    = '';
 // 예: '인덕원센트럴자이아파트 ' → 주소가 "인덕원센트럴자이아파트 101동 1004호" 로 저장됩니다. (전체 주소를 받는 폼이면 '' 로 두세요)
 var ADDR_PREFIX = '';
 
-// 폼 질문 제목 → 필드 매핑 규칙 (정확히 일치 → 포함 순으로 검사)
+// 폼 질문 제목 → 필드 매핑 규칙 (정확히 일치 → 포함 순으로 검사). 제목의 공백·기호(*, /, · 등)는 무시하고 비교합니다.
 var RULES = {
   phone: ['연락처', '전화번호', '전화', '휴대폰', '핸드폰'],
-  addr:  ['주소', '소재지', '동 및 호수', '동/호수', '동호수', '동 호수'],
-  wish:  ['희망 방문일', '희망일', '희망', '예정일', '방문일'],
+  addr:  ['주소', '소재지', '동 및 호수', '동/호수', '동호수', '동 호수', '동*호수'],
+  wish:  ['희망 방문일', '희망일', '희망', '예정일', '방문일', '받으실 요일', '받으실 날짜', '요일', '날짜'],
+  time:  ['받으실 시간', '희망 시간', '방문 시간', '시간대', '시간'],   // 희망일 뒤에 붙여 "2026-09-15 11:00~13:00" 로 저장
   name:  ['이름', '성함', '신청자', '성명'],
 };
+// 카드에 표시되는 나머지 질문의 라벨 줄이기 (질문 제목에 왼쪽 문자열이 들어 있으면 오른쪽으로 표시)
+var LABELS = { '평형대별 가격': '평형·가격', '평형': '평형·가격' };
+
+var norm = function (h) { return String(h || '').replace(/[\s*＊·・\/／()\[\]:：?？!！,，.]/g, ''); };
 
 function onFormSubmit(e) {
   var sheet = e.range.getSheet();
@@ -44,18 +49,25 @@ function onFormSubmit(e) {
 function sendRow(headers, values, row, sheet) {
   var used = {};
   function find(keys) {
-    for (var i = 0; i < headers.length; i++) if (!used[i] && keys.indexOf(String(headers[i]).trim()) >= 0) { used[i] = 1; return i; }
-    for (var j = 0; j < headers.length; j++) if (!used[j] && keys.some(function (k) { return String(headers[j]).indexOf(k) >= 0; })) { used[j] = 1; return j; }
+    var ks = keys.map(norm);
+    for (var i = 0; i < headers.length; i++) if (!used[i] && ks.indexOf(norm(headers[i])) >= 0) { used[i] = 1; return i; }
+    for (var j = 0; j < headers.length; j++) if (!used[j] && ks.some(function (k) { return k && norm(headers[j]).indexOf(k) >= 0; })) { used[j] = 1; return j; }
     return -1;
   }
   var iTs = -1;
   for (var t = 0; t < headers.length; t++) if (/타임스탬프|Timestamp|응답 시간/.test(String(headers[t]))) { iTs = t; used[t] = 1; break; }
-  var iPhone = find(RULES.phone), iAddr = find(RULES.addr), iWish = find(RULES.wish), iName = find(RULES.name);
+  var iPhone = find(RULES.phone), iAddr = find(RULES.addr), iWish = find(RULES.wish), iTime = find(RULES.time), iName = find(RULES.name);
   var extras = [];
+  // 동·호수 칸에 메모를 같이 적은 경우("103동 804호 *물이 잘 안 내려가요") → 주소는 동·호수까지만, 나머지는 메모로
+  var addrRaw = iAddr >= 0 ? String(values[iAddr] || '').trim() : '';
+  var addrNote = '';
+  var m = addrRaw.match(/^([^\n*]*?\d+\s*동\s*\d+\s*호)\s*[*\n:;,-]*\s*(.+)$/);
+  if (m) { addrRaw = m[1].trim(); addrNote = m[2].trim(); }
+  if (addrNote) extras.push('메모: ' + addrNote);
   for (var c = 0; c < headers.length; c++) {
     if (used[c]) continue;
-    var v = String(values[c] || '').trim();
-    if (v) extras.push(String(headers[c]).trim() + ': ' + v);
+    var v = fmt(values[c]);
+    if (v) extras.push(label(headers[c]) + ': ' + v);
   }
   var ts = iTs >= 0 && values[iTs] instanceof Date ? values[iTs] : new Date();
   var payload = {
@@ -63,8 +75,8 @@ function sendRow(headers, values, row, sheet) {
     external_id: sheet.getParent().getId() + '#' + sheet.getName() + '#' + row + '#' + ts.getTime(),
     name:  iName  >= 0 ? String(values[iName])  : '',
     phone: iPhone >= 0 ? String(values[iPhone]) : '',
-    addr:  iAddr  >= 0 ? (ADDR_PREFIX + String(values[iAddr])).trim() : '',
-    wish:  iWish  >= 0 ? fmt(values[iWish])     : '',
+    addr:  iAddr  >= 0 ? (ADDR_PREFIX + addrRaw).trim() : '',
+    wish:  [iWish >= 0 ? fmt(values[iWish]) : '', iTime >= 0 ? fmt(values[iTime]) : ''].filter(String).join(' '),
     extras: extras.join(' · '),
     submitted_at: ts.toISOString(),
   };
@@ -78,9 +90,19 @@ function sendRow(headers, values, row, sheet) {
   if (res.getResponseCode() >= 300) throw new Error('Supabase 응답 ' + res.getResponseCode() + ': ' + res.getContentText());
 }
 
+/** 셀 값을 표시용 문자열로: 날짜 → 2026-09-15, 시간만 있는 값(시트 내부 1899-12-30 기준) → 10:05 */
 function fmt(v) {
-  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  return String(v || '');
+  if (v instanceof Date) {
+    var tz = Session.getScriptTimeZone();
+    if (v.getFullYear() < 1900) return Utilities.formatDate(v, tz, 'HH:mm');
+    return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  }
+  return String(v == null ? '' : v).trim();
+}
+function label(h) {
+  var t = String(h || '').trim();
+  for (var k in LABELS) if (t.indexOf(k) >= 0) return LABELS[k];
+  return t.replace(/\s*\*+\s*$/, '');
 }
 
 /** 기존 응답 전체를 한 번에 보냄 (편집기에서 직접 실행) */
