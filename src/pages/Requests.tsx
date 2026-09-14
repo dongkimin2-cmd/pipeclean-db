@@ -91,7 +91,6 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
   const r = isNew ? null : target;
   const { toast } = useUi();
   const [f, setF] = useState<ReqFields>(r ? parseRequest(r) : EMPTY_FIELDS);
-  const [memo, setMemo] = useState(() => { const m = /메모:\s*([^·]+)/.exec(r?.extras ?? ''); return m ? m[1].trim() : ''; });
   const [status, setStatus] = useState<ReqStatus>(r?.status ?? '신규');
   const [assignee, setAssignee] = useState(r?.assignee_name ?? '');
   const [busy, setBusy] = useState(false);
@@ -104,7 +103,7 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
     const v = validateFields(f); if (v) return toast(v);
     setBusy(true);
     try {
-      const input = toInput(f, { memo, keepExtras: r?.extras });
+      const input = toInput(f, { keepExtras: r?.extras });
       let id = r?.id ?? '';
       if (isNew) id = (await api.createRequest(input)).id;
       else await api.updateRequest(r!.id, { ...input, status, assignee_name: assignee.trim() || null, ...(status === '신규' ? { assignee_id: null, assignee_name: null } : {}) });
@@ -118,7 +117,6 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
       <h3 style={{ margin: '0 0 10px', fontSize: 15, color: 'var(--deep)' }}>{isNew ? '신청 수동 추가' : '신청 수정'}</h3>
       {legacy && <div className="warn">기존 주소 "{r!.addr}" 는 동·호수 형식으로 읽지 못했습니다. 아래에 다시 입력하면 새 형식으로 저장됩니다.</div>}
       <RequestFields f={f} setF={setF} status={slot.status} statusBusy={slot.busy} enforce={false} autoFocus={isNew} />
-      <div className="field"><label>메모 (선택)</label><input value={memo} onChange={e => setMemo(e.target.value)} /></div>
       {!isNew && (
         <div className="two" style={{ marginBottom: 14 }}>
           <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)}><option>신규</option><option>출동중</option></select></div>

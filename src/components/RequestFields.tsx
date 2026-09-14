@@ -14,8 +14,9 @@ export const ADDR_PREFIX = (import.meta.env.VITE_ADDR_PREFIX as string | undefin
 export const sizesOf = (a?: ApartmentPublic | null) => a ? a.sizes.map(sizeLabel) : [];
 export const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
 
-export interface ReqFields { apt: string; dong: string; ho: string; phone: string; size: string; date: string; time: string }
-export const EMPTY_FIELDS: ReqFields = { apt: '', dong: '', ho: '', phone: '', size: '', date: '', time: '' };
+export interface ReqFields { apt: string; dong: string; ho: string; phone: string; size: string; date: string; time: string; memo: string }
+export const EMPTY_FIELDS: ReqFields = { apt: '', dong: '', ho: '', phone: '', size: '', date: '', time: '', memo: '' };
+export const MEMO_MAX = 200;
 
 /** 숫자만 받아 000-0000-0000 꼴로 (입력 중에도 하이픈 자동) */
 export const maskPhone = (v: string) => {
@@ -52,9 +53,11 @@ export function parseRequest(r: Request): ReqFields {
   const w = /^(\d{4}-\d{2}-\d{2})(?:\s+(\S+))?/.exec(r.wish);
   const s = /평형·가격:\s*([^·]+)/.exec(r.extras);
   const size = s ? s[1].trim() : '';
+  const mm = /메모:\s*(.+)$/.exec(r.extras);   // 메모는 항목 맨 뒤에 저장됨
   return {
     apt: m ? m[1].trim() : '', dong: m ? m[2] : '', ho: m ? m[3] : '', phone: maskPhone(r.phone),
     size, date: w ? w[1] : '', time: w && TIMES.includes(w[2] ?? '') ? w[2] : '',   // 평형 라벨은 그대로(단지별 목록과 다르면 화면에서 다시 고름)
+    memo: mm ? mm[1].trim() : '',
   };
 }
 
@@ -71,11 +74,12 @@ export function validateFields(f: ReqFields): string | null {
 }
 
 /** 입력 칸 값 → 저장 형식 */
-export function toInput(f: ReqFields, extra?: { memo?: string; keepExtras?: string }): RequestInput {
+export function toInput(f: ReqFields, extra?: { keepExtras?: string }): RequestInput {
   const parts = ['평형·가격: ' + f.size];
   // 기존 항목 중 평형·메모가 아닌 것(옛 폼의 문의사항 등)은 그대로 유지
   (extra?.keepExtras ?? '').split(' · ').map(s => s.trim()).filter(s => s && !/^(평형·가격|메모):/.test(s)).forEach(s => parts.push(s));
-  if (extra?.memo?.trim()) parts.push('메모: ' + extra.memo.trim());
+  const memo = f.memo.replace(/\s+/g, ' ').trim().slice(0, MEMO_MAX);
+  if (memo) parts.push('메모: ' + memo);   // 기타 불편·문의사항 (맨 뒤)
   return { name: '', phone: f.phone, addr: `${f.apt} ${f.dong}동 ${f.ho}호`, wish: `${f.date} ${f.time}`, extras: parts.join(' · ') };
 }
 
@@ -188,6 +192,10 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
           );
         })}
       </fieldset>
+      <div className="field">
+        <label>추가 요청 및 문의사항 <span className="note" style={{ display: 'inline', fontWeight: 400 }}>(선택, {MEMO_MAX}자 이내)</span></label>
+        <textarea value={f.memo} onChange={e => set('memo', e.target.value.slice(0, MEMO_MAX))} rows={3} maxLength={MEMO_MAX} placeholder="예: 온수가 잘 안 나와요 / 오전에는 집에 없어요" />
+      </div>
     </>
   );
 }

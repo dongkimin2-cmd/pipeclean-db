@@ -3,13 +3,15 @@ import { api, isMock } from '../api';
 import { fmtPhone } from '../lib/format';
 import { PhoneInput } from '../components/RequestFields';
 
-/** 로그인 — 기본은 이메일+비밀번호(가입 시 Gmail 권장: 출동 일정이 그 주소의 구글 캘린더로 초대됨).
+/** 로그인 — 기본은 이메일+비밀번호. 기사 가입은 Gmail 로 고정(아이디만 입력, @gmail.com 자동) — 출동 일정이 그 주소의 구글 캘린더로 초대됨.
  *  Google OAuth 버튼은 Netlify 환경변수 VITE_GOOGLE_LOGIN=1 일 때만 표시 (Google Cloud OAuth 설정을 마친 뒤 켜기) */
 const GOOGLE_LOGIN = import.meta.env.VITE_GOOGLE_LOGIN === '1';
 
 export default function Login() {
   const [mode, setMode] = useState<'google' | 'in' | 'up'>(GOOGLE_LOGIN ? 'google' : 'in');
   const [email, setEmail] = useState('');
+  const [gid, setGid] = useState('');   // 가입용 Gmail 아이디 (@ 앞부분)
+  const signupEmail = gid.trim().toLowerCase() + '@gmail.com';
   const [pw, setPw] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [name, setName] = useState('');
@@ -24,14 +26,15 @@ export default function Login() {
   }
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(null);
-    if (!email.trim()) return setErr('이메일을 입력하세요');
+    if (mode === 'up' && !/^[a-z0-9._+-]{3,}$/.test(gid.trim().toLowerCase())) return setErr('Gmail 아이디(@ 앞부분)를 입력하세요 — 영문·숫자·점만');
+    if (mode === 'in' && !email.trim()) return setErr('이메일을 입력하세요');
     if (pw.length < 6) return setErr('비밀번호는 6자 이상이어야 합니다');
     if (mode === 'up' && !name.trim()) return setErr('이름을 입력하세요');
     const digits = phone.replace(/\D/g, '');
     if (mode === 'up' && digits.length !== 11) return setErr('연락처 8자리를 모두 입력하세요 (010-0000-0000)');
     setBusy(true);
     try {
-      if (mode === 'up') await api.signUp(email.trim(), pw, name.trim(), fmtPhone(digits));
+      if (mode === 'up') await api.signUp(signupEmail, pw, name.trim(), fmtPhone(digits));
       else await api.signIn(email.trim(), pw);
     } catch (ex) {
       const m = (ex as Error).message;
@@ -64,7 +67,13 @@ export default function Login() {
             <div className="field"><label>이름 (시공기사 칸에 표시됩니다)</label><input value={name} onChange={e => setName(e.target.value)} autoComplete="name" /></div>
             <div className="field"><label>연락처 (완료 리포트에 기사 연락처로 표시됩니다)</label><PhoneInput value={phone} onChange={setPhone} /></div>
           </>}
-          <div className="field"><label>{mode === 'up' ? '이메일 (Gmail 권장 — 출동 일정이 이 주소의 구글 캘린더로 초대됩니다)' : '이메일'}</label><input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" inputMode="email" placeholder={mode === 'up' ? 'name@gmail.com' : ''} /></div>
+          {mode === 'up'
+            ? <div className="field"><label>Gmail 주소 (출동 일정이 이 계정의 구글 캘린더로 초대됩니다)</label>
+                <div className="gmailwrap">
+                  <input value={gid} onChange={e => setGid(e.target.value.replace(/@.*$/, '').replace(/[^A-Za-z0-9._+-]/g, ''))} autoComplete="username" inputMode="email" placeholder="아이디" aria-label="Gmail 아이디" />
+                  <span className="suffix">@gmail.com</span>
+                </div></div>
+            : <div className="field"><label>이메일</label><input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" inputMode="email" /></div>}
           <div className="field"><label>비밀번호{mode === 'up' && <span style={{ fontWeight: 400 }}> (6자 이상)</span>}</label>
             <div className="pwwrap">
               <input type={showPw ? 'text' : 'password'} value={pw} onChange={e => setPw(e.target.value)} autoComplete={mode === 'up' ? 'new-password' : 'current-password'} />
@@ -78,7 +87,7 @@ export default function Login() {
             ? <>처음이신가요? <button type="button" onClick={() => go('up')}>기사 가입</button>{GOOGLE_LOGIN && <> · <button type="button" onClick={() => go('google')}>Google 로그인</button></>}</>
             : <>이미 계정이 있나요? <button type="button" onClick={() => go('in')}>로그인</button>{GOOGLE_LOGIN && <> · <button type="button" onClick={() => go('google')}>Google 로그인</button></>}</>}
         </div>
-        {mode === 'up' && <p className="note" style={{ textAlign: 'center' }}>가입 후 관리자가 승인하면 사용할 수 있습니다.<br />Gmail 주소로 가입하면 출동 일정이 내 구글 캘린더에 자동으로 뜹니다.</p>}
+        {mode === 'up' && <p className="note" style={{ textAlign: 'center' }}>가입 후 관리자가 승인하면 사용할 수 있습니다.<br />기사 계정은 Gmail 로만 가입할 수 있으며, 출동 시작 시 이 Gmail 의 구글 캘린더에 일정이 자동으로 초대됩니다.</p>}
       </>}
       {err && <div className="err" style={{ marginTop: 10 }}>{err}</div>}
     </div>

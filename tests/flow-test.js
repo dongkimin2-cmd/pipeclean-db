@@ -35,6 +35,7 @@ const base = process.argv[2];
   await page.fill('input[type=date]', ymd); await page.waitForTimeout(400);
   out.slotTagsBefore = await page.locator('.slot-tag').allTextContents();
   await page.click('.opt:has-text("11:00~13:00")');
+  await page.fill('textarea', '온수가 잘 안 나와요');
   await page.click('button[type=submit]'); await page.waitForTimeout(400);
   out.applyDone = await page.textContent('.apply-done h2').catch(() => null);
   out.applySum = await page.locator('.apply-sum dd').allTextContents();
@@ -134,7 +135,8 @@ const base = process.argv[2];
   } else {
     await page.click('.req >> nth=0 >> text=수정'); await page.waitForTimeout(500);
     out.editTitle = await page.textContent('h3').catch(() => null);
-    out.editFields = { dong: await page.inputValue('form.narrow input.dong'), ho: await page.inputValue('form.narrow input.ho'), phone: await page.inputValue('form.narrow .phonewrap input'),
+    out.editMemo = await page.inputValue('form.narrow textarea');
+  out.editFields = { dong: await page.inputValue('form.narrow input.dong'), ho: await page.inputValue('form.narrow input.ho'), phone: await page.inputValue('form.narrow .phonewrap input'),
       size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
       tags: await page.locator('form.narrow .slot-tag').allTextContents(), disabled: await page.locator('form.narrow input[name=time]:disabled').count() };
     await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
@@ -182,6 +184,13 @@ const base = process.argv[2];
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
   out.pagerAbsent = await page.locator('.pager').count();
+  // 10. 기사 가입 화면: Gmail 고정
+  await page.click('.userchip button'); await page.waitForTimeout(300);
+  await page.click('.home-btn:has-text("기사 로그인")'); await page.waitForTimeout(300);
+  await page.click('.switch button:has-text("기사 가입")'); await page.waitForTimeout(200);
+  out.gmailSuffix = await page.textContent('.gmailwrap .suffix');
+  await page.fill('.gmailwrap input', 'Hong.Gil@naver.com'); out.gmailTyped = await page.inputValue('.gmailwrap input');
+  out.signupNote = (await page.textContent('.authform .note:last-of-type')).slice(0, 60);
   out.header = await page.textContent('header').then(s => s.replace(/\s+/g, ' ').slice(0, 60));
   out.title = await page.title();
   out.errors = errors;

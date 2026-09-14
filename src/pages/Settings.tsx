@@ -17,12 +17,12 @@ export default function Settings() {
   const [openId, setOpenId] = useState<string | null>(null);   // 평형·가격 편집 중인 단지
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<'all' | 'active' | 'off' | 'nosize'>('all');
-  const [sort, setSort] = useState<'order' | 'name' | 'new'>('order');
+  const [sort, setSort] = useState<'new' | 'old' | 'name'>('new');
   const qq = q.trim().toLowerCase();
   const shown = (list ?? [])
     .filter(a => filter === 'all' ? true : filter === 'active' ? a.active : filter === 'off' ? !a.active : !a.sizes.length)
     .filter(a => !qq || a.name.toLowerCase().includes(qq))
-    .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'ko') : sort === 'new' ? b.created_at.localeCompare(a.created_at) : (a.sort - b.sort) || a.name.localeCompare(b.name, 'ko'));
+    .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'ko') : sort === 'old' ? a.created_at.localeCompare(b.created_at) : b.created_at.localeCompare(a.created_at));
   const pg = usePaging(shown, q + filter + sort);
 
   const load = () => api.adminListApartments().then(setList).catch(e => toast('단지 목록 불러오기 실패: ' + e.message));
@@ -74,7 +74,7 @@ export default function Settings() {
               <option value="all">전체 ({list.length})</option><option value="active">접수 중</option><option value="off">접수 중지</option><option value="nosize">평형·가격 미등록</option>
             </select>
             <select value={sort} onChange={e => setSort(e.target.value as typeof sort)} aria-label="단지 정렬">
-              <option value="order">등록순</option><option value="name">이름순</option><option value="new">최근 추가순</option>
+              <option value="new">등록 최신순</option><option value="old">등록 오래된순</option><option value="name">이름순</option>
             </select>
           </div>)}
         {!list ? <div className="loading">불러오는 중…</div>
