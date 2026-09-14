@@ -144,6 +144,7 @@ supabase/
   migration-v5-public-request.sql  앱 신청 페이지(#/apply) 접수 함수 submit_public_request + source 'web' — 운영 DB 에서 한 번 실행
   migration-v6-apartments-record.sql  단지 목록(apartments) + 완료 기록(requests.record) + 접수 함수 재정의 — v5 다음에 한 번 실행
   migration-v7-apartment-sizes.sql   단지별 평형·가격(apartments.sizes) + public_apartments/접수 함수 재정의 — v6 다음에 한 번 실행
+  migration-v8-completed-at.sql      완료 일시(completed_at) 고정 + 신청 일시 보호 트리거 — v7 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 신청 목록)
   calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일)
 ```

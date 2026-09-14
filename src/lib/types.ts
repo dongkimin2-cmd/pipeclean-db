@@ -29,6 +29,7 @@ export interface Request {
   updated_at: string;
   report_url: string | null;  // 완료 시 구글 드라이브 리포트 폴더 링크
   record: RecordData | null;  // 시공 완료 결과값 (관리자 수정·PDF 재생성용)
+  completed_at: string | null; // 처음 완료된 시각 (DB 트리거가 찍고 이후 고정)
 }
 
 /** 시공 완료 결과값 — 리포트 저장 때 requests.record 에 보관 (사진 제외) */

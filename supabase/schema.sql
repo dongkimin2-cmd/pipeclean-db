@@ -68,10 +68,12 @@ create table if not exists public.requests (
   deleted_at    timestamptz,                       -- 소프트 삭제
   updated_at    timestamptz not null default now(),
   report_url    text,                              -- 완료 시 구글 드라이브 리포트 폴더 링크
-  record        jsonb                              -- 시공 완료 결과값(관리자 수정·PDF 재생성용, v6)
+  record        jsonb,                             -- 시공 완료 결과값(관리자 수정·PDF 재생성용, v6)
+  completed_at  timestamptz                        -- 처음 완료된 시각 (v8, 트리거가 고정)
 );
 alter table public.requests add column if not exists report_url text;
 alter table public.requests add column if not exists record jsonb;
+alter table public.requests add column if not exists completed_at timestamptz;
 alter table public.requests drop constraint if exists requests_source_check;
 alter table public.requests add constraint requests_source_check check (source in ('form','manual','web'));
 create index if not exists requests_status_idx on public.requests (status, submitted_at desc);
@@ -79,6 +81,19 @@ create index if not exists requests_status_idx on public.requests (status, submi
 -- ---------------------------------------------------------------------
 -- 3. 시공 기록 — v4 부터 앱 DB 에 저장하지 않음 (구글 드라이브·시트, supabase/calendar-script.gs 참조)
 -- ---------------------------------------------------------------------
+
+-- 상태가 처음 '완료' 가 될 때 completed_at 을 찍고, 그 뒤로는 어떤 수정에도 바뀌지 않음. submitted_at 은 수정 시 항상 원래 값 유지
+create or replace function public.requests_guard_times()
+returns trigger language plpgsql as $$
+begin
+  new.submitted_at := old.submitted_at;
+  if old.completed_at is not null then new.completed_at := old.completed_at;
+  elsif new.status = '완료' then new.completed_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists requests_guard_times on public.requests;
+create trigger requests_guard_times before update on public.requests for each row execute function public.requests_guard_times();
 
 -- updated_at 자동 갱신
 create or replace function public.touch_updated_at()
