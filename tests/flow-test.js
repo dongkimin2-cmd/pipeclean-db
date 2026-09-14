@@ -105,8 +105,11 @@ const base = process.argv[2];
   out.toastSaved = await page.textContent('.toast').catch(() => null);
   out.hash = page.url().split('#')[1];
   out.workCardsAfter = await page.locator('.req').count();
+  // 3-1. 기사 내 정보: 출동 중인 건이 남아 있으면 수정 불가 안내
+  await page.click('.userchip button:has-text("내 정보")'); await page.waitForTimeout(300);
+  out.techMeBusy = await page.textContent('.acct-busy .bk').catch(() => null); out.techMeForm = await page.locator('.acctform').count();
   // 7. 관리자 로그인 → 필터·수정 버튼
-  await page.click('.userchip button'); await page.waitForTimeout(300);
+  await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(300);
   await page.click('.home-login'); await page.waitForTimeout(300);
   await page.fill('input[type=email]', 'admin@example.com'); await page.fill('input[type=password]', 'secret1');
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
@@ -150,6 +153,23 @@ const base = process.argv[2];
   out.techsSearch = await page.locator('.techlist .tname').allTextContents();
   await page.fill('.techlist input.search', ''); await page.selectOption('.techlist select[aria-label="정렬"]', 'name'); await page.waitForTimeout(200);
   out.techsByName = await page.locator('.techlist .tname').allTextContents();
+  // 8-1. 관리자가 기사 계정 수정: 이름·연락처 → 저장. 관리자 행에는 "수정" 없음, 본인 행은 "내 정보"
+  out.editBtnOnAdminRow = await page.locator('.techlist .tech:has(.trole.admin) button:has-text("수정")').count();
+  await page.selectOption('.techlist select[aria-label="정렬"]', 'new'); await page.waitForTimeout(200);
+  await page.locator('.techlist .tech:has-text("김성동") button:has-text("수정")').click(); await page.waitForTimeout(200);
+  out.editBusyToast = await page.textContent('.toast').catch(() => null); out.editBusyForm = await page.locator('.acctedit').count();
+  const techRow = page.locator('.techlist .tech:has-text("민동기")'); out.editTarget = await techRow.locator('.tname').textContent();
+  await techRow.locator('button:has-text("수정")').click(); await page.waitForTimeout(200);
+  out.editGmailSuffix = await page.textContent('.acctedit .gmailwrap .suffix');
+  await page.fill('.acctedit input[autocomplete=name]', '수정된기사'); await page.fill('.acctedit input[aria-label="새 비밀번호"]', '1234');
+  await page.click('.acctedit button[type=submit]'); await page.waitForTimeout(200); out.editPwErr = await page.textContent('.acctedit .err').catch(() => null);
+  await page.fill('.acctedit input[aria-label="새 비밀번호"]', ''); await page.click('.acctedit button[type=submit]'); await page.waitForTimeout(400);
+  out.techsAfterEdit = await page.locator('.techlist .tname').allTextContents();
+  // 8-2. 내 정보: 관리자 본인 이름 바꾸기 → 헤더에 반영
+  await page.click('.userchip button:has-text("내 정보")'); await page.waitForTimeout(300);
+  out.meHash = page.url().split('#')[1]; out.meEmailType = await page.locator('.acctform input[type=email]').count();
+  await page.fill('.acctform input[autocomplete=name]', '관리자B'); await page.click('.acctform button[type=submit]'); await page.waitForTimeout(400);
+  out.chipAfterMe = await page.textContent('.userchip span');
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();
@@ -185,7 +205,7 @@ const base = process.argv[2];
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
   out.pagerAbsent = await page.locator('.pager').count();
   // 10. 기사 가입 화면: Gmail 고정
-  await page.click('.userchip button'); await page.waitForTimeout(300);
+  await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(300);
   await page.click('.home-login'); await page.waitForTimeout(300);
   await page.click('.switch button:has-text("기사 가입")'); await page.waitForTimeout(200);
   out.gmailSuffix = await page.textContent('.gmailwrap .suffix');

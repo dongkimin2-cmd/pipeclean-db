@@ -308,3 +308,5 @@ fieldset.opts legend{display:block;font-size:12.5px;color:var(--ink2);margin-bot
 .gmailwrap .suffix{display:flex;align-items:center;padding:0 12px 0 2px;color:var(--ink2);font-size:15px;font-weight:600;white-space:nowrap}
 .home-login{display:inline-block;margin-top:6px;font-size:13.5px;color:var(--ink2);text-decoration:none;padding:6px 10px}
 .home-login:hover{color:var(--deep);text-decoration:underline}
+.acctform .field{margin-bottom:10px}
+.acctedit{margin:-4px 0 10px}

@@ -101,6 +101,8 @@ export interface Api {
   signOut(): Promise<void>;
   refreshProfile(): Promise<Profile | null>;
   updateMyProfile(patch: { phone?: string; name?: string }): Promise<void>;
+  /** 내 로그인 정보(이메일·비밀번호) 변경 */
+  updateMyAccount(patch: { email?: string; password?: string }): Promise<void>;
 
   // requests
   listRequests(): Promise<Request[]>;
@@ -126,5 +128,7 @@ export interface Api {
 
   // admin
   listProfiles(): Promise<Profile[]>;
-  setProfile(id: string, patch: { approved?: boolean; role?: Role }): Promise<void>;
+  setProfile(id: string, patch: { approved?: boolean; role?: Role; name?: string; phone?: string }): Promise<void>;
+  /** 관리자: 기사 계정의 이메일·비밀번호 변경 (서버 함수 admin_update_user) */
+  adminUpdateAuth(id: string, patch: { email?: string; password?: string }): Promise<void>;
 }

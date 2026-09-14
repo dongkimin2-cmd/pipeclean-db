@@ -52,6 +52,7 @@ export function createMockApi(): Api {
     },
     async signOut() { me = null; emit(); },
     async refreshProfile() { return me; },
+    async updateMyAccount(patch) { if (!me) return; if (patch.email) { const p = profiles.find(x => x.id === me!.id); if (p) p.email = patch.email; me = { ...me, email: patch.email }; emit(); } },
     async updateMyProfile(patch) {
       if (!me) return;
       const p = profiles.find(x => x.id === me!.id); if (p) Object.assign(p, patch);
@@ -103,7 +104,8 @@ export function createMockApi(): Api {
     async setApartment(id, patch) { const a = apartments.find(x => x.id === id); if (a) Object.assign(a, patch); },
     async deleteApartment(id) { const i = apartments.findIndex(x => x.id === id && !x.active); if (i >= 0) apartments.splice(i, 1); },
     async listProfiles() { return delay([...profiles]); },
-    async setProfile(id, patch) { const p = profiles.find(x => x.id === id); if (p) Object.assign(p, patch); if (me?.id === id) emit(); },
+    async setProfile(id, patch) { const p = profiles.find(x => x.id === id); if (p) Object.assign(p, patch); if (me?.id === id) { me = { ...me!, ...patch }; emit(); } },
+    async adminUpdateAuth(id, patch) { const p = profiles.find(x => x.id === id); if (p && patch.email) p.email = patch.email; },
   };
   (window as unknown as { __mockApi: Api }).__mockApi = apiObj;   // 테스트 자동화용
   return apiObj;

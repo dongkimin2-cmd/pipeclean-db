@@ -48,6 +48,14 @@ export function createSupabaseApi(): Api {
     },
     async signOut() { await sb.auth.signOut(); },
     refreshProfile: loadProfile,
+    async updateMyAccount(patch) {
+      const attrs: { email?: string; password?: string } = {};
+      if (patch.email) attrs.email = patch.email;
+      if (patch.password) attrs.password = patch.password;
+      if (!Object.keys(attrs).length) return;
+      const { error } = await sb.auth.updateUser(attrs); fail(error);
+      if (patch.email) { const { data: { user } } = await sb.auth.getUser(); if (user) await sb.from('profiles').update({ email: patch.email }).eq('id', user.id); }
+    },
     async updateMyProfile(patch) {
       const { data: { user } } = await sb.auth.getUser();
       if (!user) throw new Error('로그인이 필요합니다');
@@ -110,6 +118,9 @@ export function createSupabaseApi(): Api {
     },
     async setProfile(id, patch) {
       const { error } = await sb.from('profiles').update(patch).eq('id', id); fail(error);
+    },
+    async adminUpdateAuth(id, patch) {
+      const { error } = await sb.rpc('admin_update_user', { uid: id, new_email: patch.email ?? null, new_password: patch.password ?? null }); fail(error);
     },
   };
 }

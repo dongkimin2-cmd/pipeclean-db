@@ -7,6 +7,7 @@ import { PhoneInput } from './components/RequestFields';
 import { go, useHash } from './lib/router';
 import type { Request } from './lib/types';
 import { useUi } from './lib/ui';
+import Account from './pages/Account';
 import Apply from './pages/Apply';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -44,7 +45,7 @@ function Header({ children }: { children?: React.ReactNode }) {
     <header>
       <div className="hrow">
         <h1>배청고</h1>
-        {me && <div className="userchip"><span>{me.role === 'admin' && me.name !== '관리자' ? '관리자 ' : ''}{me.name}</span><button onClick={signOut}>로그아웃</button></div>}
+        {me && <div className="userchip"><span>{me.role === 'admin' && me.name !== '관리자' ? '관리자 ' : ''}{me.name}</span>{me.approved && <button onClick={() => go('/me')}>내 정보</button>}<button onClick={signOut}>로그아웃</button></div>}
       </div>
       {children}
     </header>
@@ -102,7 +103,7 @@ function Shell() {
   if (admin && (view === 'work' || view === 'new')) view = 'requests';
   if (!admin && (view === 'techs' || view === 'settings')) view = 'requests';
   if (view === 'new' && !task) view = 'work';     // 시공 결과 입력은 "진행 중" 탭의 신청 건에서만
-  if (!['work', 'new', 'requests', 'techs', 'settings'].includes(view)) view = admin ? 'requests' : 'work';   // 옛 주소(#/records 등)
+  if (!['work', 'new', 'requests', 'techs', 'settings', 'me'].includes(view)) view = admin ? 'requests' : 'work';   // 옛 주소(#/records 등)
   const newCount = requests.filter(r => r.status === '신규').length;
 
   const startWork = (r: Request) => { setTask(r); setTaskSeq(s => s + 1); go('/new'); };
@@ -131,6 +132,7 @@ function Shell() {
         {view === 'requests' && <Requests />}
         {view === 'techs' && <Techs />}
         {view === 'settings' && <Settings />}
+        {view === 'me' && <Account />}
       </main>
     </>
   );

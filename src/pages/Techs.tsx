@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Pager, usePaging } from '../components/ListTools';
 import { api } from '../api';
+import { AccountForm, type AccountPatch } from '../components/AccountForm';
+import { go } from '../lib/router';
 import { useMe } from '../lib/auth';
+import { useRequests } from '../lib/data';
 import { fmtTs, telHref } from '../lib/format';
 import type { Profile } from '../lib/types';
 import { useUi } from '../lib/ui';
@@ -11,6 +14,10 @@ export default function Techs() {
   const me = useMe();
   const { toast, confirm } = useUi();
   const [list, setList] = useState<Profile[] | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);   // 관리자가 수정 중인 기사 계정
+  const { requests } = useRequests();
+  /** 출동 중인 건이 있는 기사는 계정 정보를 바꿀 수 없음 (관리자도) */
+  const busyOf = (p: Profile) => requests.filter(r => r.status === '출동중' && (r.assignee_id === p.id || (!r.assignee_id && r.assignee_name === p.name))).length;
 
   const load = () => api.listProfiles().then(setList).catch(e => toast('불러오기 실패: ' + e.message));
   useEffect(() => { load(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, []);
@@ -18,6 +25,13 @@ export default function Techs() {
   async function patch(p: Profile, ch: { approved?: boolean; role?: 'tech' | 'admin' }, msg: string) {
     try { await api.setProfile(p.id, ch); toast(msg); await load(); }
     catch (e) { toast('실패: ' + (e as Error).message); }
+  }
+  /** 관리자가 다른 기사 계정을 고침 — 이름·연락처는 profiles, 이메일·비밀번호는 서버 함수 */
+  async function saveOther(p: Profile, patch: AccountPatch) {
+    if (busyOf(p)) throw new Error('출동 중인 건이 있어 지금은 수정할 수 없습니다');
+    if (patch.name !== undefined || patch.phone !== undefined) await api.setProfile(p.id, { name: patch.name, phone: patch.phone });
+    if (patch.email || patch.password) await api.adminUpdateAuth(p.id, { email: patch.email, password: patch.password });
+    toast(p.name + ' 계정을 수정했습니다'); setEditId(null); await load();
   }
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<'all' | 'wait' | 'active' | 'admin' | 'tech'>('all');
@@ -31,7 +45,7 @@ export default function Techs() {
   const waitingAll = (list ?? []).filter(p => !p.approved).length;
   const waiting = pg.items.filter(p => !p.approved), active = pg.items.filter(p => p.approved);
 
-  const Row = ({ p }: { p: Profile }) => (
+  const Row = ({ p }: { p: Profile }) => (<>
     <div className={'tech' + (p.approved ? '' : ' wait')}>
       <div className="tinfo">
         <div className="tname">{p.name} {p.id === me.id && <span className="note" style={{ display: 'inline', marginLeft: 4 }}>(나)</span>}</div>
@@ -39,12 +53,15 @@ export default function Techs() {
       </div>
       <span className={'trole' + (p.role === 'admin' ? ' admin' : '')}>{p.role === 'admin' ? '관리자' : '기사'}</span>
       {!p.approved && <button className="btn sm" onClick={() => patch(p, { approved: true }, p.name + ' 승인됨')}>승인</button>}
+      {p.id === me.id && <button className="btn sm ghost" onClick={() => go('/me')}>내 정보</button>}
+      {p.id !== me.id && p.role !== 'admin' && <button className="btn sm ghost" onClick={() => { const b = busyOf(p); if (b) return toast(`${p.name} 기사는 출동 중인 건이 ${b}건 있어 지금은 수정할 수 없습니다`); setEditId(editId === p.id ? null : p.id); }}>{editId === p.id ? '닫기' : '수정'}</button>}
       {p.approved && p.id !== me.id && <>
         <button className="btn sm ghost" onClick={() => patch(p, { role: p.role === 'admin' ? 'tech' : 'admin' }, '역할을 변경했습니다')}>{p.role === 'admin' ? '기사로' : '관리자로'}</button>
         <button className="btn sm danger" onClick={async () => { if (await confirm(`${p.name} 계정의 접근을 차단할까요? 기록은 남습니다.`, '차단')) patch(p, { approved: false }, '차단되었습니다'); }}>차단</button>
       </>}
     </div>
-  );
+    {editId === p.id && <div className="sizes-editor acctedit"><div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{p.name} 계정 수정 — 이메일을 바꾸면 그 기사는 새 이메일로 로그인합니다. 비밀번호는 바꿀 때만 입력하세요.</div><AccountForm key={p.id} p={p} onSave={patch2 => saveOther(p, patch2)} onCancel={() => setEditId(null)} /></div>}
+  </>);
 
   return (
     <section className="techlist">
@@ -72,7 +89,7 @@ export default function Techs() {
         </>}
         <Pager t={pg} />
       </>}
-      <p className="note">기사는 앱에서 직접 가입하며, 여기서 승인해야 신청 목록과 기록 입력을 사용할 수 있습니다. 차단해도 그 기사가 남긴 기록은 유지됩니다.</p>
+      <p className="note">기사는 앱에서 직접 가입하며, 여기서 승인해야 신청 목록과 기록 입력을 사용할 수 있습니다. 차단해도 그 기사가 남긴 기록은 유지됩니다. 기사 계정의 이름·연락처·이메일·비밀번호는 "수정" 으로 고칠 수 있고(출동 중인 건이 있는 기사는 완료 후), 관리자 계정은 본인만 "내 정보" 에서 고칩니다.</p>
     </section>
   );
 }
