@@ -27,9 +27,10 @@ var REPORT_FOLDER_NAME = '배관세정 리포트';   // 내 드라이브의 리�
 var REPORT_FOLDER_ID = '';                // 특정 폴더(공유 드라이브 등)에 저장하려면 폴더 URL 의 ID
 var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 이름 (없으면 리포트 폴더 안에 자동 생성)
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
-var SCRIPT_VERSION = 'v10';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var SCRIPT_VERSION = 'v11';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
-var SHEET_HEADERS = ['시공일', '주소', '신청자', '신청자 연락처', '시공기사', '기사 연락처',
+// v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
+var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
   '수도 녹물 NTU', '수도 세정 후 NTU', '수도 기준 비교', '난방 녹물 NTU', '난방 세정 후 NTU', '난방 기준 비교',
   '준공연도', '배관 재질', '비고', '리포트 폴더', '리포트 PDF', '등록 시각'];
 
@@ -140,13 +141,20 @@ function reportSheet() {
     sh.appendRow(SHEET_HEADERS);
     sh.getRange(1, 1, 1, SHEET_HEADERS.length).setFontWeight('bold');
     sh.setFrozenRows(1);
+  } else {
+    // 옛 양식(3번째 열 '신청자') 이면 그 열을 통째로 지우고 제목줄을 새 양식으로
+    var head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
+    if (head[2] === '신청자') { sh.deleteColumn(3); head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]; }
+    if (head.join('|') !== SHEET_HEADERS.join('|')) {
+      sh.getRange(1, 1, 1, SHEET_HEADERS.length).setValues([SHEET_HEADERS]).setFontWeight('bold');
+    }
   }
   return ss;
 }
 
 /**
  * type:'report' — 앱이 시공 결과를 보냄.
- * d = { reqId, date, addr, tech, techPhone, clientName, clientPhone, completionYear, material, memo,
+ * d = { reqId, date, addr, tech, techPhone, clientPhone, completionYear, material, memo,
  *       s_dirty, s_clean, h_dirty, h_clean, photos: { s_dirty: 'data:image/jpeg;base64,…', … } }
  * 반환: { ok, folderUrl, pdfUrl, sheetUrl, mail, calendarRemoved }
  */
@@ -184,7 +192,7 @@ function handleReport(d) {
   var ss = reportSheet();
   var s = results.filter(function (r) { return r.key === 's'; })[0], h = results.filter(function (r) { return r.key === 'h'; })[0];
   ss.getSheets()[0].appendRow([
-    date, d.addr || '', d.clientName || '', d.clientPhone || '', d.tech || '', d.techPhone || '',
+    date, d.addr || '', d.clientPhone || '', d.tech || '', d.techPhone || '',
     s ? s.dirty : '', s ? s.clean : '', s ? s.compare : '',
     h ? h.dirty : '', h ? h.clean : '', h ? h.compare : '',
     d.completionYear || '', d.material || '', d.memo || '',
@@ -241,7 +249,7 @@ function reportHtml(d, results, photos) {
       '</div>';
   }).join('');
   var info = [
-    ['시공일', d.date], ['주소', d.addr], ['신청자', [d.clientName, d.clientPhone].filter(String).join(' · ')],
+    ['시공일', d.date], ['주소', d.addr], ['연락처', d.clientPhone],
     ['시공기사', [d.tech, d.techPhone].filter(String).join(' · ')],
     ['준공연도', d.completionYear], ['배관 재질', d.material], ['비고', d.memo],
   ].filter(function (p) { return p[1]; }).map(function (p) {
@@ -269,7 +277,7 @@ function sendCompleteMail(d, links) {
   var lines = [
     '시공 완료', '',
     '주소: ' + (d.addr || '-'),
-    '신청자: ' + nameWithPhone(d.clientName, d.clientPhone),
+    '연락처: ' + (d.clientPhone || '-'),
     '시공기사: ' + nameWithPhone(d.tech, d.techPhone),
     '시공일: ' + (d.date || '-'),
   ];
@@ -280,7 +288,7 @@ function sendCompleteMail(d, links) {
 }
 function nameWithPhone(name, phone) {
   if (!name && !phone) return '-';
-  return (name || '신청자') + (phone ? ' (' + phone + ')' : '');   // 이름 없으면 "신청자 (번호)"
+  return (name || '-') + (phone ? ' (' + phone + ')' : '');
 }
 
 function jsonOut(o) {
@@ -299,14 +307,14 @@ function setupReports() {
 function testReport() {
   var px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
   var r = handleReport({ reqId: 'test-0000', date: Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'), addr: '테스트 주소 101동 1001호',
-    tech: '테스트 기사', techPhone: '010-1111-2222', clientName: '테스트 신청자', clientPhone: '010-0000-0000',
+    tech: '테스트 기사', techPhone: '010-1111-2222', clientPhone: '010-0000-0000',
     completionYear: 1995, material: '아연도강관', memo: '테스트', s_dirty: 3, s_clean: 0.042, h_dirty: 31.5, h_clean: 2.4,
     photos: { s_dirty: px, s_clean: px } });
   Logger.log(JSON.stringify(r, null, 2));
 }
 function testEmail() {
   Logger.log(sendCompleteMail({ date: '2026-09-04', addr: '인덕원자이아파트 101동 1001호', tech: '테스트 기사', techPhone: '010-1111-2222',
-    clientName: '테스트 신청자', clientPhone: '010-0000-0000' }, null) + ' — 메일함을 확인하세요');
+    clientPhone: '010-0000-0000' }, null) + ' — 메일함을 확인하세요');
 }
 function testCalendar() {
   createDispatchEvent({ reqId: 'test-0000', name: '테스트', phone: '010-0000-0000', addr: '인덕원자이아파트 101동 1001호', wish: '', tech: '테스트 기사' });

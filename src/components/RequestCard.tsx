@@ -10,8 +10,8 @@ export function MapLink({ addr }: { addr: string }) {
 export default function RequestCard({ r, showAssignee, actions }: { r: Request; showAssignee?: boolean; actions: ReactNode }) {
   return (
     <div className={'req st-' + r.status}>
-      <div className="rtop"><span className="rname">{r.name || '신청자'}</span><span className="rst">{r.status}</span></div>
-      <div className="raddr">{r.addr}</div>
+      {/* 이름은 받지 않음 — 주소가 카드 제목 */}
+      <div className="rtop"><span className="rname">{r.addr}</span><span className="rst">{r.status}</span></div>
       <div className="rmeta">
         {r.phone && <><a href={telHref(r.phone)}>{r.phone}</a> · </>}
         {r.wish && <>희망 {r.wish} · </>}

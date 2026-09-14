@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import RequestCard, { MapLink } from '../components/RequestCard';
+import RequestFields, { EMPTY_FIELDS, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
 import { addDispatchEvent, googleEnabled } from '../lib/google';
 import { useRequests } from '../lib/data';
@@ -31,7 +32,7 @@ export default function Requests() {
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
   async function del(r: Request) {
-    if (!await confirm(`${r.name ? r.name + ' · ' : ''}${r.addr} 신청을 삭제할까요?`)) return;
+    if (!await confirm(`${r.addr} 신청을 삭제할까요?`)) return;
     try { await api.deleteRequest(r.id); await reload(); toast('삭제되었습니다'); }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
@@ -75,28 +76,28 @@ export default function Requests() {
   );
 }
 
-/* ---- 관리자: 신청 추가/수정 폼 ---- */
+/* ---- 관리자: 신청 추가/수정 폼 — 고객 신청 페이지와 같은 입력 칸(components/RequestFields) + 상태·담당·메모 ---- */
 function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; onClose: () => void; onSaved: () => void }) {
   const isNew = target === 'new';
   const r = isNew ? null : target;
   const { toast } = useUi();
-  const [f, setF] = useState({
-    name: r?.name ?? '', phone: r?.phone ?? '', addr: r?.addr ?? '', wish: r?.wish ?? '',
-    memo: (r?.extras ?? '').replace(/^메모: /, ''), status: (r?.status ?? '신규') as ReqStatus, assignee: r?.assignee_name ?? '',
-  });
+  const [f, setF] = useState<ReqFields>(r ? parseRequest(r) : EMPTY_FIELDS);
+  const [memo, setMemo] = useState(() => { const m = /메모:\s*([^·]+)/.exec(r?.extras ?? ''); return m ? m[1].trim() : ''; });
+  const [status, setStatus] = useState<ReqStatus>(r?.status ?? '신규');
+  const [assignee, setAssignee] = useState(r?.assignee_name ?? '');
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const slot = useSlotStatus(f.date);
+  // 옛 형식(단지명+동·호수로 안 읽히는 주소)은 되돌려 읽지 못하므로 안내
+  const legacy = !!r && (!f.dong || !f.ho) && !!r.addr;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!f.addr.trim()) return toast('주소를 입력하세요');
+    const v = validateFields(f); if (v) return toast(v);
     setBusy(true);
     try {
-      const base = { name: f.name.trim(), phone: f.phone.trim(), addr: f.addr.trim(), wish: f.wish.trim() };
-      // 구글 폼 건은 문의사항(extras)을 보존, 수동 건은 메모로 저장
-      const extras = (r && r.source !== 'manual') ? r.extras : (f.memo.trim() ? '메모: ' + f.memo.trim() : '');
-      if (isNew) await api.createRequest({ ...base, extras });
-      else await api.updateRequest(r!.id, { ...base, extras, status: f.status, assignee_name: f.assignee.trim() || null, ...(f.status === '신규' ? { assignee_id: null, assignee_name: null } : {}) });
+      const input = toInput(f, { memo, keepExtras: r?.extras });
+      if (isNew) await api.createRequest(input);
+      else await api.updateRequest(r!.id, { ...input, status, assignee_name: assignee.trim() || null, ...(status === '신규' ? { assignee_id: null, assignee_name: null } : {}) });
       toast(isNew ? '신청이 추가되었습니다' : '수정되었습니다'); onSaved();
     } catch (ex) { toast('실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
@@ -105,17 +106,13 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
   return (
     <form className="card narrow" onSubmit={submit} noValidate>
       <h3 style={{ margin: '0 0 10px', fontSize: 15, color: 'var(--deep)' }}>{isNew ? '신청 수동 추가' : '신청 수정'}</h3>
-      <div className="field"><label>이름</label><input value={f.name} onChange={set('name')} autoFocus /></div>
-      <div className="field"><label>연락처</label><input value={f.phone} onChange={set('phone')} inputMode="tel" placeholder="010-0000-0000" /></div>
-      <div className="field"><label>주소</label><input value={f.addr} onChange={set('addr')} /></div>
-      <div className="field"><label>희망 방문일 (선택)</label><input value={f.wish} onChange={set('wish')} /></div>
-      {(r && r.source !== 'manual')
-        ? (r.extras && <div className="field"><label>신청 항목</label><div className="note" style={{ marginTop: 0 }}>{r.extras}</div></div>)
-        : <div className="field"><label>메모 (선택)</label><input value={f.memo} onChange={set('memo')} /></div>}
+      {legacy && <div className="warn">기존 주소 "{r!.addr}" 는 동·호수 형식으로 읽지 못했습니다. 아래에 다시 입력하면 새 형식으로 저장됩니다.</div>}
+      <RequestFields f={f} setF={setF} status={slot.status} statusBusy={slot.busy} enforce={false} autoFocus={isNew} />
+      <div className="field"><label>메모 (선택)</label><input value={memo} onChange={e => setMemo(e.target.value)} /></div>
       {!isNew && (
         <div className="two" style={{ marginBottom: 14 }}>
-          <div><label>상태</label><select value={f.status} onChange={set('status')}><option>신규</option><option>출동중</option><option>완료</option></select></div>
-          <div><label>담당 기사 (선택)</label><input value={f.assignee} onChange={set('assignee')} placeholder="이름" /></div>
+          <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)}><option>신규</option><option>출동중</option><option>완료</option></select></div>
+          <div><label>담당 기사 (선택)</label><input value={assignee} onChange={e => setAssignee(e.target.value)} placeholder="이름" /></div>
         </div>
       )}
       <div className="row"><button className="btn sm" type="submit" disabled={busy}>저장</button><button className="btn sm ghost" type="button" onClick={onClose}>취소</button></div>

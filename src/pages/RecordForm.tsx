@@ -101,7 +101,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   function cancel() { reset(); toast('입력을 취소했습니다'); onDone('cancel'); }
 
   const banner = linkReq
-    ? { cls: 'banner', kind: '신청 건 시공 결과 입력', main: addr, sub: [client.name, client.phone].filter(Boolean).join(' · ') + (client.name || client.phone ? ' — ' : '') + '저장하면 리포트가 관리자 드라이브에 저장되고 이 신청이 완료 처리됩니다' }
+    ? { cls: 'banner', kind: '신청 건 시공 결과 입력', main: addr, sub: (client.phone ? client.phone + ' — ' : '') + '저장하면 리포트가 관리자 드라이브에 저장되고 이 신청이 완료 처리됩니다' }
     : null;
 
   return (

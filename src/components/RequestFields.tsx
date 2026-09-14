@@ -1,0 +1,149 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import { today } from '../lib/format';
+import type { Request, RequestInput, SlotStatus } from '../lib/types';
+
+/**
+ * 신청 입력 항목 — 공개 신청 페이지(#/apply)와 관리자 신청 추가/수정이 같은 칸을 씀.
+ * 구글 폼 "수도난방배관청소 접수"와 동일: 동·호수 · 연락처 · 평형대별 가격 · 받으실 요일 · 받으실 시간.
+ * 저장 형식: addr "단지명 103동 804호" · wish "2026-09-15 11:00~13:00" · extras "평형·가격: 25평형(300,000원)"
+ */
+export const ADDR_PREFIX = (import.meta.env.VITE_ADDR_PREFIX as string | undefined)?.trim() || '인덕원센트럴자이아파트';
+export const SIZES = ['17평형(268,000원)', '21평형(284,000원)', '25평형(300,000원)', '30평형(320,000원)', '35평형(340,000원)', '40평형(360,000원)', '45평형(380,000원)'];
+export const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
+
+export interface ReqFields { dong: string; ho: string; phone: string; size: string; date: string; time: string }
+export const EMPTY_FIELDS: ReqFields = { dong: '', ho: '', phone: '', size: '', date: '', time: '' };
+
+/** 숫자만 받아 000-0000-0000 꼴로 (입력 중에도 하이픈 자동) */
+export const maskPhone = (v: string) => {
+  const d = v.replace(/\D/g, '').slice(0, 11);
+  if (d.length <= 3) return d;
+  if (d.length <= 7) return d.slice(0, 3) + '-' + d.slice(3);
+  return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+};
+const onlyDigits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
+export const isWeekend = (d: string) => { const w = new Date(d + 'T00:00:00').getDay(); return w === 0 || w === 6; };
+
+/** 기존 신청 → 입력 칸 값 (주소·희망일·항목 문자열을 되돌려 읽음). 형식이 다른 옛 건은 빈 칸으로 */
+export function parseRequest(r: Request): ReqFields {
+  const m = /(\d+)\s*동\s*(\d+)\s*호/.exec(r.addr);
+  const w = /^(\d{4}-\d{2}-\d{2})(?:\s+(\S+))?/.exec(r.wish);
+  const s = /평형·가격:\s*([^·]+)/.exec(r.extras);
+  const size = s ? s[1].trim() : '';
+  return {
+    dong: m ? m[1] : '', ho: m ? m[2] : '', phone: maskPhone(r.phone),
+    size: SIZES.includes(size) ? size : '', date: w ? w[1] : '', time: w && TIMES.includes(w[2] ?? '') ? w[2] : '',
+  };
+}
+
+/** 입력 칸 검사 — 문제가 있으면 안내 문구, 없으면 null */
+export function validateFields(f: ReqFields): string | null {
+  if (!f.dong || !f.ho) return '동·호수를 입력하세요';
+  const digits = f.phone.replace(/\D/g, '');
+  if (digits.length !== 11 || !/^01/.test(digits)) return '연락처를 010-0000-0000 형식으로 입력하세요';
+  if (!f.size) return '평형을 선택하세요';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return '받으실 날짜를 선택하세요';
+  if (!f.time) return '받으실 시간을 선택하세요';
+  return null;
+}
+
+/** 입력 칸 값 → 저장 형식 */
+export function toInput(f: ReqFields, extra?: { memo?: string; keepExtras?: string }): RequestInput {
+  const parts = ['평형·가격: ' + f.size];
+  // 기존 항목 중 평형·메모가 아닌 것(옛 폼의 문의사항 등)은 그대로 유지
+  (extra?.keepExtras ?? '').split(' · ').map(s => s.trim()).filter(s => s && !/^(평형·가격|메모):/.test(s)).forEach(s => parts.push(s));
+  if (extra?.memo?.trim()) parts.push('메모: ' + extra.memo.trim());
+  return { name: '', phone: f.phone, addr: `${ADDR_PREFIX} ${f.dong}동 ${f.ho}호`, wish: `${f.date} ${f.time}`, extras: parts.join(' · ') };
+}
+
+/** 고른 날짜의 접수 현황 (주말은 서버에 묻지 않고 바로 막음) */
+export function useSlotStatus(date: string) {
+  const [status, setStatus] = useState<SlotStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => {
+    setStatus(null);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    if (isWeekend(date)) { setStatus({ closed: '주말에는 접수할 수 없습니다', capacity: 0, slots: {} }); return; }
+    setBusy(true);
+    api.getSlotStatus(date)
+      .then(setStatus)
+      .catch(ex => setStatus({ closed: '접수 현황을 불러오지 못했습니다: ' + (ex as Error).message, capacity: 0, slots: {} }))
+      .finally(() => setBusy(false));
+  };
+  useEffect(refresh, [date]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return { status, busy, refresh };
+}
+
+/**
+ * 입력 칸 묶음. enforce=true(고객 신청) 면 주말·마감 시간대를 고를 수 없고,
+ * false(관리자) 면 현황만 보여 주고 선택은 막지 않음(예외 처리는 관리자 몫)
+ */
+export default function RequestFields({ f, setF, status, statusBusy, enforce, autoFocus }: {
+  f: ReqFields; setF: (f: ReqFields) => void; status: SlotStatus | null; statusBusy: boolean; enforce: boolean; autoFocus?: boolean;
+}) {
+  const dateRef = useRef<HTMLInputElement>(null);
+  const set = (k: keyof ReqFields, v: string) => setF({ ...f, [k]: v });
+  const full = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
+  const left = (t: string) => status && !status.closed ? Math.max(0, status.capacity - (status.slots[t] ?? 0)) : null;
+  const blocked = (t: string) => enforce && (!!status?.closed || full(t));
+  // 고객 화면: 꽉 찬 시간대가 선택돼 있으면 해제
+  useEffect(() => { if (enforce && f.time && blocked(f.time)) set('time', ''); }, [status]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  function openPicker() {
+    const el = dateRef.current; if (!el) return;
+    try { (el as HTMLInputElement & { showPicker?: () => void }).showPicker?.(); } catch { /* 지원 안 하는 브라우저는 기본 달력 아이콘 사용 */ }
+  }
+
+  return (
+    <>
+      <div className="field">
+        <label>동*호수 <span className="req-mark">*</span></label>
+        <div className="prefix-line">{ADDR_PREFIX}</div>
+        <div className="unitwrap">
+          <input className="dong" inputMode="numeric" pattern="[0-9]*" value={f.dong} onChange={e => set('dong', onlyDigits(e.target.value, 4))} autoComplete="off" autoFocus={autoFocus} aria-label="동" />
+          <span className="unit">동</span>
+          <input className="ho" inputMode="numeric" pattern="[0-9]*" value={f.ho} onChange={e => set('ho', onlyDigits(e.target.value, 4))} autoComplete="off" aria-label="호" />
+          <span className="unit">호</span>
+        </div>
+      </div>
+      <div className="field">
+        <label>연락처 <span className="req-mark">*</span></label>
+        <input type="tel" inputMode="numeric" autoComplete="tel" value={f.phone} onChange={e => set('phone', maskPhone(e.target.value))} placeholder="010-0000-0000" maxLength={13} />
+      </div>
+      <fieldset className="field opts">
+        <legend>수도난방배관청소 평형대별 가격 <span className="req-mark">*</span></legend>
+        {SIZES.map(s => (
+          <label key={s} className={'opt' + (f.size === s ? ' on' : '')}>
+            <input type="radio" name="size" value={s} checked={f.size === s} onChange={() => set('size', s)} /><span>{s}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="field">
+        <label>수도난방배관 청소 받으실 요일 <span className="req-mark">*</span></label>
+        {/* 달력에서만 고르게: 키보드 입력·붙여넣기 차단, 칸을 누르면 달력 열기 */}
+        <div className="datewrap">
+          <input ref={dateRef} type="date" value={f.date} min={enforce ? today() : undefined} onChange={e => set('date', e.target.value)}
+            onKeyDown={e => { if (!['Tab', 'Escape', 'Enter', ' '].includes(e.key)) e.preventDefault(); if (e.key === 'Enter' || e.key === ' ') openPicker(); }}
+            onPaste={e => e.preventDefault()} onClick={openPicker} />
+        </div>
+        {status?.closed
+          ? <div className="slot-closed">{status.closed}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
+          : <p className="note">주말·공휴일은 접수할 수 없습니다. 시간대마다 최대 {status?.capacity ?? 2}건까지 접수됩니다.</p>}
+      </div>
+      <fieldset className="field opts">
+        <legend>수도난방배관 청소 받으실 시간 <span className="req-mark">*</span>{statusBusy && <span className="note" style={{ display: 'inline', marginLeft: 6 }}>현황 확인 중…</span>}</legend>
+        {TIMES.map(t => {
+          const off = blocked(t); const isFull = !!status?.closed || full(t);
+          return (
+            <label key={t} className={'opt' + (f.time === t ? ' on' : '') + (off ? ' off' : '')}>
+              <input type="radio" name="time" value={t} checked={f.time === t} disabled={off} onChange={() => set('time', t)} />
+              <span>{t}</span>
+              {status && !status.closed && <span className={'slot-tag' + (isFull ? ' full' : '')}>{isFull ? '마감' : `잔여 ${left(t)}건`}</span>}
+            </label>
+          );
+        })}
+      </fieldset>
+    </>
+  );
+}

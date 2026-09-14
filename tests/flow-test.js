@@ -68,7 +68,7 @@ const base = process.argv[2];
   // 2. 신청 목록 → 출동 시작 (첫 카드 = 방금 #/apply 로 접수한 건)
   await page.click('nav button >> nth=1'); await page.waitForTimeout(300);
   out.newCardsBefore = await page.locator('.req.st-신규').count();
-  out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ name: c.querySelector('.rname').textContent, addr: c.querySelector('.raddr').textContent, meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')) }));
+  out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')) }));
   await page.click('.req.st-신규 >> text=출동 시작'); await page.waitForTimeout(400);
   out.newCardsAfter = await page.locator('.req.st-신규').count();
   // 3. 진행 중 → 시공 결과 입력
@@ -120,8 +120,13 @@ const base = process.argv[2];
     out.addFormTitle = await page.textContent('h3').catch(() => null);
     await page.click('button:has-text("취소")').catch(() => null); await page.waitForTimeout(200);
   } else {
-    await page.click('.req >> nth=0 >> text=수정'); await page.waitForTimeout(300);
+    await page.click('.req >> nth=0 >> text=수정'); await page.waitForTimeout(500);
     out.editTitle = await page.textContent('h3').catch(() => null);
+    out.editFields = { dong: await page.inputValue('form.narrow input.dong'), ho: await page.inputValue('form.narrow input.ho'), phone: await page.inputValue('form.narrow input[type=tel]'),
+      size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
+      tags: await page.locator('form.narrow .slot-tag').allTextContents(), disabled: await page.locator('form.narrow input[name=time]:disabled').count() };
+    await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
+    out.editSavedTitle = await page.locator('.req .rname').first().textContent();
   }
   out.header = await page.textContent('header').then(s => s.replace(/\s+/g, ' ').slice(0, 60));
   out.title = await page.title();
