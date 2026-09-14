@@ -118,12 +118,8 @@ const base = process.argv[2];
   await page.selectOption('.toolbar select[aria-label="정렬"]', 'wish_asc'); await page.waitForTimeout(200);
   out.sortWishAsc = await page.locator('.req .rmeta').evaluateAll(ms => ms.filter(m => /희망/.test(m.textContent)).map(m => m.textContent.match(/희망 (\S+)/)[1]));
   await page.selectOption('.toolbar select[aria-label="정렬"]', 'sub_desc'); await page.waitForTimeout(200);
-  out.sortOptsProgress = await page.locator('.toolbar select[aria-label="정렬"] option').allTextContents();
-  await page.click('.filters button:has-text("완료")'); await page.waitForTimeout(200);
-  out.sortOptsDone = await page.locator('.toolbar select[aria-label="정렬"] option').allTextContents();
-  await page.click('.filters button:has-text("진행 중")'); await page.waitForTimeout(200);
-  await page.click('.filters button:has-text("완료")'); await page.waitForTimeout(300);
-  out.adminDoneCards = await cardInfo();
+  out.sortOpts = await page.locator('.toolbar select[aria-label="정렬"] option').allTextContents();
+  out.completedHidden = await page.locator('.req.st-완료').count();   // 완료 건은 앱에 표시 안 함
   
   await page.click('.filters button:has-text("신규")'); await page.waitForTimeout(300);
   out.newCardsAdmin = await cardInfo();
@@ -141,15 +137,6 @@ const base = process.argv[2];
     await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
     out.editSavedTitle = await page.locator('.req .rname').first().textContent();
   }
-  // 8. 완료 기록 수정 (관리자)
-  await page.click('.filters button:has-text("완료")'); await page.waitForTimeout(300);
-  await page.click('.req >> nth=0 >> text=기록 수정'); await page.waitForTimeout(300);
-  out.recEditTitle = await page.textContent('form.narrow h3').catch(() => null);
-  out.recEditPrefill = { date: await page.inputValue('form.narrow input[type=date]'), sClean: await page.inputValue('form.narrow input[placeholder="세정 후"] >> nth=0') };
-  await page.fill('form.narrow input[placeholder="세정 후"] >> nth=0', '0.28');
-  await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(600);
-  out.recEditToast = await page.textContent('.toast').catch(() => null);
-  await page.waitForTimeout(2500);
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();
