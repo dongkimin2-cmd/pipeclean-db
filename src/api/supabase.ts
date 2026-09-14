@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Api, Profile, Request } from '../lib/types';
+import type { Api, Profile, Request, SlotStatus } from '../lib/types';
 
 export function createSupabaseApi(): Api {
   const sb: SupabaseClient = createClient(
@@ -79,6 +79,9 @@ export function createSupabaseApi(): Api {
     },
     async submitPublicRequest(input) {
       const { data, error } = await sb.rpc('submit_public_request', { payload: input }); fail(error); return data as string;
+    },
+    async getSlotStatus(day) {
+      const { data, error } = await sb.rpc('public_slot_status', { day }); fail(error); return data as SlotStatus;
     },
     async updateRequest(id, input) {
       const { error } = await sb.from('requests').update(input).eq('id', id); fail(error);

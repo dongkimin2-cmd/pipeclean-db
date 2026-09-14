@@ -5,6 +5,9 @@
  */
 import type { Api, Profile, Request } from '../lib/types';
 
+// 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
+const HOLIDAYS: Record<string, string> = { '2026-10-03': '개천절', '2026-10-05': '개천절 대체공휴일', '2026-10-09': '한글날', '2026-12-25': '성탄절', '2027-01-01': '신정' };
+const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
 const uid = () => Math.random().toString(36).slice(2, 10);
 const now = () => new Date().toISOString();
 
@@ -71,8 +74,18 @@ export function createMockApi(): Api {
       requests.unshift(r); emitReq(); return r;
     },
     async submitPublicRequest(input) {
+      const st = await this.getSlotStatus(input.wish.slice(0, 10));
+      if (st.closed) throw new Error(st.closed);
+      if ((st.slots[input.wish.slice(11)] ?? 0) >= st.capacity) throw new Error(input.wish + '는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요');
       const r: Request = { id: 'q' + uid(), source: 'web', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: null, deleted_at: null, updated_at: now(), report_url: null };
       requests.unshift(r); emitReq(); return delay(r.id);
+    },
+    async getSlotStatus(day) {
+      const dow = new Date(day + 'T00:00:00').getDay();
+      const closed = dow === 0 || dow === 6 ? '주말에는 접수할 수 없습니다' : HOLIDAYS[day] ? `공휴일(${HOLIDAYS[day]})에는 접수할 수 없습니다` : null;
+      const slots: Record<string, number> = {};
+      for (const t of TIMES) slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t).length;
+      return delay({ closed, capacity: 2, slots });
     },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },

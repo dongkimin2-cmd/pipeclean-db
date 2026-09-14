@@ -253,3 +253,7 @@ fieldset.opts legend{display:block;font-size:12.5px;color:var(--ink2);margin-bot
 .apply-sum dt{color:var(--muted);font-weight:600} .apply-sum dd{margin:0;color:var(--ink);font-weight:600}
 .apply-link{text-align:center;font-size:13px;color:var(--ink2);margin-top:14px}
 .apply-link a{color:var(--deep);font-weight:600}
+.opt.off{opacity:.55;cursor:not-allowed;background:var(--bg)}
+.opt .slot-tag{margin-left:auto;font-size:12px;font-weight:600;color:var(--accent);background:var(--soft);padding:2px 8px;border-radius:999px;text-decoration:none}
+.opt .slot-tag.full{color:var(--danger);background:#FAF1F0}
+.slot-closed{margin-top:6px;font-size:13px;color:var(--danger);padding:8px 12px;border:1px solid #EAC8C4;background:#FAF1F0;border-radius:8px}

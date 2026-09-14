@@ -18,13 +18,34 @@ const base = process.argv[2];
   await page.fill('.unitwrap input', '103동 804호');
   await page.fill('input[type=tel]', '01012345678');
   await page.click('.opt:has-text("25평형")');
-  const d = new Date(Date.now() + 86400000 * 2); const ymd = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  await page.fill('input[type=date]', ymd);
+  const fmt = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  // 주말 → 접수 불가 안내 + 시간대 비활성화
+  const sat = new Date(); sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7));
+  await page.fill('input[type=date]', fmt(sat)); await page.waitForTimeout(300);
+  out.weekendMsg = await page.textContent('.slot-closed').catch(() => null);
+  out.weekendDisabled = await page.locator('input[name=time]:disabled').count();
+  // 평일(2일 뒤부터 첫 평일) → 잔여 2건 표시
+  const d = new Date(Date.now() + 86400000 * 2); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  const ymd = fmt(d);
+  await page.fill('input[type=date]', ymd); await page.waitForTimeout(400);
+  out.slotTagsBefore = await page.locator('.slot-tag').allTextContents();
   await page.click('.opt:has-text("11:00~13:00")');
   await page.click('button[type=submit]'); await page.waitForTimeout(400);
   out.applyDone = await page.textContent('.apply-done h2').catch(() => null);
   out.applySum = await page.locator('.apply-sum dd').allTextContents();
   out.applyExpectWish = ymd + ' 11:00~13:00';
+  // 두 번째 접수(같은 시간대) → 잔여 0 → 세 번째는 마감·비활성화
+  await page.click('button:has-text("다른 세대 추가 접수")'); await page.waitForTimeout(200);
+  await page.fill('.unitwrap input', '104동 101호'); await page.fill('input[type=tel]', '01099998888'); await page.click('.opt:has-text("30평형")');
+  await page.fill('input[type=date]', ymd); await page.waitForTimeout(400);
+  out.slotTagsAfterOne = await page.locator('.slot-tag').allTextContents();
+  await page.click('.opt:has-text("11:00~13:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(400);
+  out.applyDone2 = await page.textContent('.apply-done h2').catch(() => null);
+  await page.click('button:has-text("다른 세대 추가 접수")'); await page.waitForTimeout(200);
+  await page.fill('input[type=date]', ymd); await page.waitForTimeout(400);
+  out.slotTagsAfterTwo = await page.locator('.slot-tag').allTextContents();
+  out.fullDisabled = await page.locator('.opt.off input[name=time]:disabled').count();
+  out.fullOptText = await page.locator('.opt.off').first().textContent().catch(() => null);
   await page.click('.apply-link a'); await page.waitForTimeout(400);
   // 1. 비밀번호 보기 토글
   await page.fill('input[type=email]', 'kim@example.com'); await page.fill('input[type=password]', 'secret1');

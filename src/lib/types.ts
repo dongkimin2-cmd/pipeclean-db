@@ -51,6 +51,13 @@ export interface RecordInput {
   memo: string;
 }
 
+/** 신청 페이지 시간대 현황 — 서버 함수 public_slot_status. closed 가 있으면 그 날은 접수 불가(주말·공휴일) */
+export interface SlotStatus {
+  closed: string | null;
+  capacity: number;
+  slots: Record<string, number>;   // "9:00~11:00": 현재 접수 건수
+}
+
 export interface RequestInput {
   name: string;
   phone: string;
@@ -79,6 +86,8 @@ export interface Api {
   createRequest(input: RequestInput): Promise<Request>;
   /** 로그인 없는 신청 페이지(#/apply) — 서버 함수 submit_public_request 호출, 신청 id 반환 */
   submitPublicRequest(input: RequestInput): Promise<string>;
+  /** 신청 페이지: 날짜별 접수 가능 여부·시간대별 건수 */
+  getSlotStatus(day: string): Promise<SlotStatus>;
   updateRequest(id: string, input: Partial<RequestInput> & { status?: ReqStatus; assignee_name?: string | null; assignee_id?: string | null }): Promise<void>;
   deleteRequest(id: string): Promise<void>;
 
