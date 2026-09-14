@@ -10,7 +10,7 @@ const base = process.argv[2];
   const out = {};
   // 0. 공개 신청 페이지(#/apply) — 로그인 없이 접수 → 목록에 카드 생김
   await page.goto(base + '/#/'); await page.waitForTimeout(400);
-  out.homeButtons = await page.locator('.home-btn b').allTextContents();
+  out.homeButtons = [...await page.locator('.home-btn b').allTextContents(), await page.textContent('.home-login')];
   await page.click('.home-btn:has-text("신청하기")'); await page.waitForTimeout(300);
   out.hashAfterHome = page.url().split('#')[1];
   out.applyTitle = await page.textContent('.apply-head h2');
@@ -53,8 +53,8 @@ const base = process.argv[2];
   out.fullDisabled = await page.locator('.opt.off input[name=time]:disabled').count();
   out.fullOptText = await page.locator('.opt.off').first().textContent().catch(() => null);
   await page.click('.apply-link .linkbtn'); await page.waitForTimeout(300);
-  out.backHome = await page.locator('.home-btn').count();
-  await page.click('.home-btn:has-text("기사 로그인")'); await page.waitForTimeout(300);
+  out.backHome = await page.locator('.home-btn, .home-login').count();
+  await page.click('.home-login'); await page.waitForTimeout(300);
   out.loginHomeLink = await page.textContent('.apply-link .linkbtn');
   // 1. 비밀번호 보기 토글
   await page.fill('input[type=email]', 'kim@example.com'); await page.fill('input[type=password]', 'secret1');
@@ -107,7 +107,7 @@ const base = process.argv[2];
   out.workCardsAfter = await page.locator('.req').count();
   // 7. 관리자 로그인 → 필터·수정 버튼
   await page.click('.userchip button'); await page.waitForTimeout(300);
-  await page.click('.home-btn:has-text("기사 로그인")'); await page.waitForTimeout(300);
+  await page.click('.home-login'); await page.waitForTimeout(300);
   await page.fill('input[type=email]', 'admin@example.com'); await page.fill('input[type=password]', 'secret1');
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
   out.adminFilters = await page.locator('.filters button').allTextContents();
@@ -186,7 +186,7 @@ const base = process.argv[2];
   out.pagerAbsent = await page.locator('.pager').count();
   // 10. 기사 가입 화면: Gmail 고정
   await page.click('.userchip button'); await page.waitForTimeout(300);
-  await page.click('.home-btn:has-text("기사 로그인")'); await page.waitForTimeout(300);
+  await page.click('.home-login'); await page.waitForTimeout(300);
   await page.click('.switch button:has-text("기사 가입")'); await page.waitForTimeout(200);
   out.gmailSuffix = await page.textContent('.gmailwrap .suffix');
   await page.fill('.gmailwrap input', 'Hong.Gil@naver.com'); out.gmailTyped = await page.inputValue('.gmailwrap input');

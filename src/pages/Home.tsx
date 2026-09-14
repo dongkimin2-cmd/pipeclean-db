@@ -12,9 +12,7 @@ export default function Home() {
       <button className="btn home-btn" type="button" onClick={() => go('/apply')}>
         <b>신청하기</b><span>세정 접수 · 로그인 없이 바로</span>
       </button>
-      <button className="btn ghost home-btn" type="button" onClick={() => go('/login')}>
-        <b>기사 로그인</b><span>시공 기사 · 관리자</span>
-      </button>
+      <button className="linkbtn home-login" type="button" onClick={() => go('/login')}>기사 로그인</button>
     </div>
   );
 }

@@ -194,7 +194,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
       </fieldset>
       <div className="field">
         <label>추가 요청 및 문의사항 <span className="note" style={{ display: 'inline', fontWeight: 400 }}>(선택, {MEMO_MAX}자 이내)</span></label>
-        <textarea value={f.memo} onChange={e => set('memo', e.target.value.slice(0, MEMO_MAX))} rows={3} maxLength={MEMO_MAX} placeholder="예: 온수가 잘 안 나와요 / 오전에는 집에 없어요" />
+        <textarea value={f.memo} onChange={e => set('memo', e.target.value.slice(0, MEMO_MAX))} rows={3} maxLength={MEMO_MAX} />
       </div>
     </>
   );
