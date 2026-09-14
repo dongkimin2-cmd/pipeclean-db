@@ -7,6 +7,7 @@ import { go, useHash } from './lib/router';
 import type { Request } from './lib/types';
 import { useUi } from './lib/ui';
 import Apply from './pages/Apply';
+import Home from './pages/Home';
 import Login from './pages/Login';
 import Pending from './pages/Pending';
 import RecordForm from './pages/RecordForm';
@@ -21,13 +22,18 @@ export default function App() {
   return (
     <>
       {isMock && <div className="mockbar">목업 모드 — 서버에 저장되지 않습니다 (.env 에 Supabase 정보를 넣으면 실제 모드로 동작)</div>}
-      {publicApply ? <><Header /><main><Apply /><p className="apply-link"><a href="#/">기사·관리자 로그인</a></p></main></>
+      {publicApply ? <><Header /><main><Apply /><HomeLink /></main></>
         : loading ? <main><div className="loading">불러오는 중…</div></main>
-        : !me ? <><Header /><main><Login /></main></>
+        : !me ? <><Header /><main>{parts[0] === 'login' ? <><Login /><HomeLink /></> : <Home />}</main></>
         : !me.approved ? <><Header /><main><Pending /></main></>
         : <DataProvider><Shell /></DataProvider>}
     </>
   );
+}
+
+/** 신청·로그인 페이지 하단 — 첫 화면으로 */
+function HomeLink() {
+  return <p className="apply-link"><button type="button" className="linkbtn" onClick={() => go('/')}>← 홈으로</button></p>;
 }
 
 function Header({ children }: { children?: React.ReactNode }) {

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, isMock } from '../api';
 import { fmtPhone, today } from '../lib/format';
 import type { SlotStatus } from '../lib/types';
@@ -14,10 +14,20 @@ const FORM_TITLE = '수도난방배관청소 접수';
 const COMPANY = '(주)홈케어 깨끗한집';
 const SIZES = ['17평형(268,000원)', '21평형(284,000원)', '25평형(300,000원)', '30평형(320,000원)', '35평형(340,000원)', '40평형(360,000원)', '45평형(380,000원)'];
 const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
+/** 숫자만 받아 000-0000-0000 꼴로 (입력 중에도 하이픈 자동) */
+const maskPhone = (v: string) => {
+  const d = v.replace(/\D/g, '').slice(0, 11);
+  if (d.length <= 3) return d;
+  if (d.length <= 7) return d.slice(0, 3) + '-' + d.slice(3);
+  return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+};
+const onlyDigits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
 const isWeekend = (d: string) => { const w = new Date(d + 'T00:00:00').getDay(); return w === 0 || w === 6; };
 
 export default function Apply() {
-  const [unit, setUnit] = useState('');
+  const [dong, setDong] = useState('');    // 동 (숫자만) → "103동 804호" 로 저장
+  const [ho, setHo] = useState('');
+  const dateRef = useRef<HTMLInputElement>(null);
   const [phone, setPhone] = useState('');
   const [size, setSize] = useState('');
   const [date, setDate] = useState('');
@@ -46,13 +56,18 @@ export default function Apply() {
   // 꽉 찬 시간대가 선택돼 있으면 해제
   useEffect(() => { if (time && (status?.closed || slotFull(time))) setTime(''); }, [status]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  function openPicker() {
+    const el = dateRef.current; if (!el) return;
+    try { (el as HTMLInputElement & { showPicker?: () => void }).showPicker?.(); } catch { /* 지원 안 하는 브라우저는 기본 달력 아이콘 사용 */ }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(null);
     if (trap) return;
-    const u = unit.replace(/\s+/g, ' ').trim();
-    if (!/\d+\s*동/.test(u)) return setErr('동·호수를 입력하세요 (예: 101동 1001호)');
+    if (!dong || !ho) return setErr('동·호수를 입력하세요 (예: 103동 804호)');
+    const u = `${dong}동 ${ho}호`;
     const digits = phone.replace(/\D/g, '');
-    if (digits.length < 9 || digits.length > 11) return setErr('연락처(휴대폰 번호)를 확인하세요');
+    if (digits.length !== 11 || !/^01/.test(digits)) return setErr('연락처를 010-0000-0000 형식으로 입력하세요');
     if (!size) return setErr('평형을 선택하세요');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setErr('받으실 날짜를 선택하세요');
     if (date < today()) return setErr('오늘 이후 날짜를 선택하세요');
@@ -72,7 +87,7 @@ export default function Apply() {
       if (/마감|접수할 수 없/.test(m)) api.getSlotStatus(date).then(setStatus).catch(() => {});
     } finally { setBusy(false); }
   }
-  function reset() { setUnit(''); setPhone(''); setSize(''); setDate(''); setTime(''); setErr(null); setDone(null); setStatus(null); }
+  function reset() { setDong(''); setHo(''); setPhone(''); setSize(''); setDate(''); setTime(''); setErr(null); setDone(null); setStatus(null); }
 
   if (done) {
     return (
@@ -104,14 +119,18 @@ export default function Apply() {
 
       <div className="field">
         <label>동*호수 <span className="req-mark">*</span></label>
+        <div className="prefix-line">{ADDR_PREFIX}</div>
         <div className="unitwrap">
-          <span className="prefix">{ADDR_PREFIX}</span>
-          <input value={unit} onChange={e => setUnit(e.target.value)} placeholder="예: 101동 1001호" autoComplete="off" autoFocus />
+          <input className="dong" inputMode="numeric" pattern="[0-9]*" value={dong} onChange={e => setDong(onlyDigits(e.target.value, 4))} placeholder="103" autoComplete="off" autoFocus aria-label="동" />
+          <span className="unit">동</span>
+          <input className="ho" inputMode="numeric" pattern="[0-9]*" value={ho} onChange={e => setHo(onlyDigits(e.target.value, 4))} placeholder="804" autoComplete="off" aria-label="호" />
+          <span className="unit">호</span>
         </div>
+        <p className="note">숫자만 입력하면 "{dong || '103'}동 {ho || '804'}호" 로 접수됩니다.</p>
       </div>
       <div className="field">
         <label>연락처 <span className="req-mark">*</span></label>
-        <input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="010-0000-0000" />
+        <input type="tel" inputMode="numeric" autoComplete="tel" value={phone} onChange={e => setPhone(maskPhone(e.target.value))} placeholder="010-0000-0000" maxLength={13} />
       </div>
       <fieldset className="field opts">
         <legend>수도난방배관청소 평형대별 가격 <span className="req-mark">*</span></legend>
@@ -123,7 +142,13 @@ export default function Apply() {
       </fieldset>
       <div className="field">
         <label>수도난방배관 청소 받으실 요일 <span className="req-mark">*</span></label>
-        <input type="date" value={date} min={today()} onChange={e => setDate(e.target.value)} />
+        {/* 달력에서만 고르게: 키보드 입력·붙여넣기 차단, 칸을 누르면 달력 열기 */}
+        <div className="datewrap">
+          <input ref={dateRef} type="date" value={date} min={today()} onChange={e => setDate(e.target.value)}
+            onKeyDown={e => { if (!['Tab', 'Escape', 'Enter', ' '].includes(e.key)) e.preventDefault(); if (e.key === 'Enter' || e.key === ' ') openPicker(); }}
+            onPaste={e => e.preventDefault()} onClick={openPicker} />
+          <button type="button" className="btn sm ghost" onClick={openPicker}>달력에서 선택</button>
+        </div>
         {status?.closed
           ? <div className="slot-closed">{status.closed}</div>
           : <p className="note">주말·공휴일은 접수할 수 없습니다. 시간대마다 최대 {status?.capacity ?? 2}건까지 접수됩니다.</p>}

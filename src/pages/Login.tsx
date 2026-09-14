@@ -80,7 +80,6 @@ export default function Login() {
         {mode === 'up' && <p className="note" style={{ textAlign: 'center' }}>가입 후 관리자가 승인하면 사용할 수 있습니다.<br />Gmail 주소로 가입하면 출동 일정이 내 구글 캘린더에 자동으로 뜹니다.</p>}
       </>}
       {err && <div className="err" style={{ marginTop: 10 }}>{err}</div>}
-      <p className="apply-link">고객이신가요? <a href="#/apply">세정 신청하기 →</a></p>
     </div>
   );
 }

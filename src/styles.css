@@ -257,3 +257,22 @@ fieldset.opts legend{display:block;font-size:12.5px;color:var(--ink2);margin-bot
 .opt .slot-tag{margin-left:auto;font-size:12px;font-weight:600;color:var(--accent);background:var(--soft);padding:2px 8px;border-radius:999px;text-decoration:none}
 .opt .slot-tag.full{color:var(--danger);background:#FAF1F0}
 .slot-closed{margin-top:6px;font-size:13px;color:var(--danger);padding:8px 12px;border:1px solid #EAC8C4;background:#FAF1F0;border-radius:8px}
+.prefix-line{font-size:13.5px;font-weight:600;color:var(--ink2);margin-bottom:6px}
+.unitwrap .dong,.unitwrap .ho{flex:1;text-align:center;font-variant-numeric:tabular-nums}
+.unitwrap .dong{border-left:0}
+.unitwrap .unit{display:flex;align-items:center;padding:0 12px;color:var(--ink2);font-size:14px;font-weight:600;background:var(--bg);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.unitwrap .unit:last-child{border-right:0}
+.datewrap{display:flex;gap:8px;align-items:stretch}
+.datewrap input{flex:1;min-width:0;caret-color:transparent}
+.datewrap .btn.sm{white-space:nowrap;padding:8px 12px}
+.linkbtn{background:none;border:0;padding:0;font:inherit;font-size:13.5px;font-weight:600;color:var(--deep);cursor:pointer;text-decoration:underline}
+/* ── 첫 화면 ── */
+.home{max-width:440px;margin:6vh auto 0;text-align:center}
+.home-head{margin-bottom:22px}
+.home-head .kicker{font-size:11.5px;letter-spacing:.08em;color:var(--accent);font-weight:700}
+.home-head h2{margin:2px 0 6px;font-size:24px;color:var(--deep);letter-spacing:-.01em}
+.home-head .note{margin:0}
+.home-btn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:18px 14px;margin-bottom:12px;border-radius:14px}
+.home-btn b{font-size:18px}
+.home-btn span{font-size:12.5px;font-weight:500;opacity:.85}
+.home-btn.ghost span{color:var(--ink2)}

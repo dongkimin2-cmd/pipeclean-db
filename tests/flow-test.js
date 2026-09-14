@@ -9,14 +9,19 @@ const base = process.argv[2];
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   const out = {};
   // 0. 공개 신청 페이지(#/apply) — 로그인 없이 접수 → 목록에 카드 생김
-  await page.goto(base + '/#/apply'); await page.waitForTimeout(400);
+  await page.goto(base + '/#/'); await page.waitForTimeout(400);
+  out.homeButtons = await page.locator('.home-btn b').allTextContents();
+  await page.click('.home-btn:has-text("신청하기")'); await page.waitForTimeout(300);
+  out.hashAfterHome = page.url().split('#')[1];
   out.applyTitle = await page.textContent('.apply-head h2');
-  out.applyPrefix = await page.textContent('.unitwrap .prefix');
+  out.applyPrefix = await page.textContent('.prefix-line');
   out.applyOptions = await page.locator('.opt').allTextContents();
   await page.click('button[type=submit]'); await page.waitForTimeout(200);
   out.applyErrEmpty = await page.textContent('.err').catch(() => null);
-  await page.fill('.unitwrap input', '103동 804호');
-  await page.fill('input[type=tel]', '01012345678');
+  await page.fill('.unitwrap input.dong', '103'); await page.fill('.unitwrap input.ho', '804');
+  await page.type('input[type=tel]', '01012345678');
+  out.phoneMasked = await page.inputValue('input[type=tel]');
+  await page.keyboard.press('Tab'); await page.focus('input[type=date]'); await page.keyboard.type('2026'); out.dateAfterTyping = await page.inputValue('input[type=date]');
   await page.click('.opt:has-text("25평형")');
   const fmt = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   // 주말 → 접수 불가 안내 + 시간대 비활성화
@@ -36,7 +41,7 @@ const base = process.argv[2];
   out.applyExpectWish = ymd + ' 11:00~13:00';
   // 두 번째 접수(같은 시간대) → 잔여 0 → 세 번째는 마감·비활성화
   await page.click('button:has-text("다른 세대 추가 접수")'); await page.waitForTimeout(200);
-  await page.fill('.unitwrap input', '104동 101호'); await page.fill('input[type=tel]', '01099998888'); await page.click('.opt:has-text("30평형")');
+  await page.fill('.unitwrap input.dong', '104'); await page.fill('.unitwrap input.ho', '101'); await page.fill('input[type=tel]', '01099998888'); await page.click('.opt:has-text("30평형")');
   await page.fill('input[type=date]', ymd); await page.waitForTimeout(400);
   out.slotTagsAfterOne = await page.locator('.slot-tag').allTextContents();
   await page.click('.opt:has-text("11:00~13:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(400);
@@ -46,7 +51,10 @@ const base = process.argv[2];
   out.slotTagsAfterTwo = await page.locator('.slot-tag').allTextContents();
   out.fullDisabled = await page.locator('.opt.off input[name=time]:disabled').count();
   out.fullOptText = await page.locator('.opt.off').first().textContent().catch(() => null);
-  await page.click('.apply-link a'); await page.waitForTimeout(400);
+  await page.click('.apply-link .linkbtn'); await page.waitForTimeout(300);
+  out.backHome = await page.locator('.home-btn').count();
+  await page.click('.home-btn:has-text("기사 로그인")'); await page.waitForTimeout(300);
+  out.loginHomeLink = await page.textContent('.apply-link .linkbtn');
   // 1. 비밀번호 보기 토글
   await page.fill('input[type=email]', 'kim@example.com'); await page.fill('input[type=password]', 'secret1');
   out.pwTypeBefore = await page.getAttribute('.pwwrap input', 'type');
@@ -95,6 +103,7 @@ const base = process.argv[2];
   out.workCardsAfter = await page.locator('.req').count();
   // 7. 관리자 로그인 → 필터·수정 버튼
   await page.click('.userchip button'); await page.waitForTimeout(300);
+  await page.click('.home-btn:has-text("기사 로그인")'); await page.waitForTimeout(300);
   await page.fill('input[type=email]', 'admin@example.com'); await page.fill('input[type=password]', 'secret1');
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
   out.adminFilters = await page.locator('.filters button').allTextContents();
