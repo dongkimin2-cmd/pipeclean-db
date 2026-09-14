@@ -16,7 +16,9 @@ export default function RequestCard({ r, showAssignee, actions }: { r: Request; 
         {r.phone && <><a href={telHref(r.phone)}>{r.phone}</a> · </>}
         {r.wish && <>희망 {r.wish} · </>}
         {showAssignee && r.assignee_name && <>담당 <span className="who">{r.assignee_name}</span> · </>}
-        신청 <span style={{ fontFamily: 'var(--mono)' }}>{fmtTs(r.submitted_at)}</span>
+        {r.status === '완료'
+          ? <>완료 <span style={{ fontFamily: 'var(--mono)' }}>{fmtTs(r.updated_at)}</span></>
+          : <>신청 <span style={{ fontFamily: 'var(--mono)' }}>{fmtTs(r.submitted_at)}</span></>}
       </div>
       {r.extras && <div className="rmeta">{r.extras}</div>}
       <div className="racts">{actions}</div>
