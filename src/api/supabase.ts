@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Api, Profile, Request, SlotStatus } from '../lib/types';
+import type { Apartment, Api, Profile, Request, SlotStatus } from '../lib/types';
 
 export function createSupabaseApi(): Api {
   const sb: SupabaseClient = createClient(
@@ -69,8 +69,11 @@ export function createSupabaseApi(): Api {
       if (status === '신규') { patch.assignee_id = null; patch.assignee_name = null; }
       const { error } = await sb.from('requests').update(patch).eq('id', id); fail(error);
     },
-    async completeRequest(id, reportUrl) {
-      const { error } = await sb.from('requests').update({ status: '완료', report_url: reportUrl }).eq('id', id); fail(error);
+    async completeRequest(id, reportUrl, record) {
+      const { error } = await sb.from('requests').update({ status: '완료', report_url: reportUrl, record }).eq('id', id); fail(error);
+    },
+    async updateRecord(id, record) {
+      const { error } = await sb.from('requests').update({ record }).eq('id', id); fail(error);
     },
     async createRequest(input) {
       const { data: { user } } = await sb.auth.getUser();
@@ -89,6 +92,16 @@ export function createSupabaseApi(): Api {
     async deleteRequest(id) {
       const { error } = await sb.from('requests').update({ deleted_at: new Date().toISOString() }).eq('id', id); fail(error);
     },
+
+    /* ---------- 단지 ---------- */
+    async listApartments() {
+      const { data, error } = await sb.rpc('public_apartments'); fail(error); return (data ?? []) as string[];
+    },
+    async adminListApartments() {
+      const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];
+    },
+    async addApartment(name) { const { error } = await sb.from('apartments').insert({ name }); fail(error); },
+    async setApartment(id, patch) { const { error } = await sb.from('apartments').update(patch).eq('id', id); fail(error); },
 
     /* ---------- admin ---------- */
     async listProfiles() {

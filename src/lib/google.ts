@@ -1,9 +1,11 @@
 /** 구글 워크스페이스 연동 (supabase/calendar-script.gs 웹 앱 호출)
  *   · 출동 시작 → 관리자 캘린더 일정 + 기사 초대 (fire-and-forget)
  *   · 시공 완료 → 드라이브(사진·PDF)·시트 저장 + 완료 메일 + 일정 삭제 (응답을 확인하고 실패하면 오류)
+ *   · 신청 접수/수정/삭제 → '배관세정 신청 목록' 시트 행 추가·갱신 (syncRequests)
+ *   · 완료 기록 수정 → 시공 기록 시트 행 갱신 + PDF 재생성 (updateReport)
  *  환경변수 VITE_CAL_WEBHOOK_URL/VITE_CAL_WEBHOOK_TOKEN 이 없으면 캘린더는 조용히 꺼지고, 리포트 저장은 오류를 냄. */
 import { isMock } from '../api';
-import type { PhotoSlot, Profile, RecordInput, Request } from './types';
+import type { PhotoSlot, Profile, RecordData, RecordInput, Request } from './types';
 
 const URL = import.meta.env.VITE_CAL_WEBHOOK_URL as string | undefined;
 const TOKEN = (import.meta.env.VITE_CAL_WEBHOOK_TOKEN as string | undefined) ?? '';
@@ -34,6 +36,7 @@ export async function addDispatchEvent(r: Request, me: Profile): Promise<void> {
       body: JSON.stringify({
         type: 'dispatch', token: TOKEN, reqId: r.id, name: r.name, phone: r.phone, addr: r.addr,
         wish: r.wish, extras: r.extras, tech: me.name, techPhone: me.phone, techEmail: me.email ?? '',
+        submittedAt: r.submitted_at,
       }),
     });
   } catch { /* 무시 */ }
@@ -62,4 +65,41 @@ export async function submitReport(input: RecordInput, me: Profile, photos: Part
 
 function blobToDataUrl(b: Blob): Promise<string> {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+}
+
+/* ───────── 신청 목록 시트 동기화 ───────── */
+
+/** 시트 한 행에 들어갈 값. 앱 신청 페이지(로그인 없음)에서는 Request 객체가 없어 직접 만들어 보냄 */
+export interface RequestRow {
+  id: string; submitted_at: string; status: string; addr: string; phone: string; wish: string; extras: string;
+  assignee?: string | null; source: string; report_url?: string | null; deleted?: boolean;
+}
+export const toRow = (r: Request, deleted = false): RequestRow => ({
+  id: r.id, submitted_at: r.submitted_at, status: r.status, addr: r.addr, phone: r.phone, wish: r.wish, extras: r.extras,
+  assignee: r.assignee_name, source: r.source, report_url: r.report_url, deleted,
+});
+
+/** 신청 행을 '배관세정 신청 목록' 시트에 추가/갱신. wait=false 면 결과를 기다리지 않음(실패해도 앱 동작에는 영향 없음) */
+export async function syncRequests(rows: RequestRow[], wait = false): Promise<{ ok: boolean; added?: number; updated?: number; sheetUrl?: string }> {
+  if (isMock) { await new Promise(r => setTimeout(r, 200)); return { ok: true, added: rows.length, updated: 0, sheetUrl: 'https://docs.google.com/spreadsheets/mock' }; }
+  if (!URL || !rows.length) return { ok: false };
+  if (!wait) {
+    try { void fetch(URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ type: 'request_sync', token: TOKEN, rows }) }); } catch { /* 무시 */ }
+    return { ok: true };
+  }
+  return post<{ ok: boolean; added: number; updated: number; sheetUrl: string }>({ type: 'request_sync', rows }, 120_000);
+}
+
+/** 관리자가 완료 기록의 결과값을 수정 → 시공 기록 시트 행 갱신 + 기존 사진으로 PDF 재생성. 실패하면 throw */
+export async function updateReport(r: Request, rec: RecordData): Promise<ReportResult> {
+  if (isMock) {
+    await new Promise(x => setTimeout(x, 300));
+    return { ok: true, folderUrl: r.report_url ?? 'https://drive.google.com/drive/folders/mock', pdfUrl: 'https://drive.google.com/file/mock2', sheetUrl: 'https://docs.google.com/spreadsheets/mock' };
+  }
+  return post<ReportResult>({
+    type: 'report_update', reqId: r.id, folderUrl: r.report_url, date: rec.work_date, addr: r.addr,
+    tech: rec.worker_name, techPhone: rec.worker_phone, clientPhone: rec.client_phone || r.phone,
+    completionYear: rec.completion_year, material: rec.pipe_material, memo: rec.memo,
+    s_dirty: rec.s_dirty, s_clean: rec.s_clean, h_dirty: rec.h_dirty, h_clean: rec.h_clean,
+  });
 }

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, isMock } from '../api';
 import RequestFields, { EMPTY_FIELDS, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { today } from '../lib/format';
+import { syncRequests } from '../lib/google';
 
 /**
  * 공개 신청 페이지 (#/apply) — 로그인 없이 누구나 접수. 입력 칸은 components/RequestFields (관리자 추가/수정과 공용)
@@ -29,7 +30,9 @@ export default function Apply() {
     const input = toInput(f);
     setBusy(true);
     try {
-      await api.submitPublicRequest(input);
+      const id = await api.submitPublicRequest(input);
+      // 구글 '신청 목록' 시트에도 한 줄 (실패해도 접수는 완료 — 관리자 설정의 '시트 동기화'로 보완)
+      void syncRequests([{ id, submitted_at: new Date().toISOString(), status: '신규', addr: input.addr, phone: input.phone, wish: input.wish, extras: input.extras, source: 'web' }]);
       setDone({ addr: input.addr, phone: input.phone, wish: input.wish, size: f.size });
       window.scrollTo(0, 0);
     } catch (ex) {

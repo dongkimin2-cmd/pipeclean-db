@@ -8,12 +8,13 @@ import type { Request, RequestInput, SlotStatus } from '../lib/types';
  * 구글 폼 "수도난방배관청소 접수"와 동일: 동·호수 · 연락처 · 평형대별 가격 · 받으실 요일 · 받으실 시간.
  * 저장 형식: addr "단지명 103동 804호" · wish "2026-09-15 11:00~13:00" · extras "평형·가격: 25평형(300,000원)"
  */
+/** 단지 목록을 못 받았을 때의 기본 단지 */
 export const ADDR_PREFIX = (import.meta.env.VITE_ADDR_PREFIX as string | undefined)?.trim() || '인덕원센트럴자이아파트';
 export const SIZES = ['17평형(268,000원)', '21평형(284,000원)', '25평형(300,000원)', '30평형(320,000원)', '35평형(340,000원)', '40평형(360,000원)', '45평형(380,000원)'];
 export const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
 
-export interface ReqFields { dong: string; ho: string; phone: string; size: string; date: string; time: string }
-export const EMPTY_FIELDS: ReqFields = { dong: '', ho: '', phone: '', size: '', date: '', time: '' };
+export interface ReqFields { apt: string; dong: string; ho: string; phone: string; size: string; date: string; time: string }
+export const EMPTY_FIELDS: ReqFields = { apt: '', dong: '', ho: '', phone: '', size: '', date: '', time: '' };
 
 /** 숫자만 받아 000-0000-0000 꼴로 (입력 중에도 하이픈 자동) */
 export const maskPhone = (v: string) => {
@@ -27,18 +28,19 @@ export const isWeekend = (d: string) => { const w = new Date(d + 'T00:00:00').ge
 
 /** 기존 신청 → 입력 칸 값 (주소·희망일·항목 문자열을 되돌려 읽음). 형식이 다른 옛 건은 빈 칸으로 */
 export function parseRequest(r: Request): ReqFields {
-  const m = /(\d+)\s*동\s*(\d+)\s*호/.exec(r.addr);
+  const m = /^(.*?)\s*(\d+)\s*동\s*(\d+)\s*호/.exec(r.addr);
   const w = /^(\d{4}-\d{2}-\d{2})(?:\s+(\S+))?/.exec(r.wish);
   const s = /평형·가격:\s*([^·]+)/.exec(r.extras);
   const size = s ? s[1].trim() : '';
   return {
-    dong: m ? m[1] : '', ho: m ? m[2] : '', phone: maskPhone(r.phone),
+    apt: m ? m[1].trim() : '', dong: m ? m[2] : '', ho: m ? m[3] : '', phone: maskPhone(r.phone),
     size: SIZES.includes(size) ? size : '', date: w ? w[1] : '', time: w && TIMES.includes(w[2] ?? '') ? w[2] : '',
   };
 }
 
 /** 입력 칸 검사 — 문제가 있으면 안내 문구, 없으면 null */
 export function validateFields(f: ReqFields): string | null {
+  if (!f.apt) return '단지(아파트)를 선택하세요';
   if (!f.dong || !f.ho) return '동·호수를 입력하세요';
   const digits = f.phone.replace(/\D/g, '');
   if (digits.length !== 11 || !/^01/.test(digits)) return '연락처를 010-0000-0000 형식으로 입력하세요';
@@ -54,7 +56,14 @@ export function toInput(f: ReqFields, extra?: { memo?: string; keepExtras?: stri
   // 기존 항목 중 평형·메모가 아닌 것(옛 폼의 문의사항 등)은 그대로 유지
   (extra?.keepExtras ?? '').split(' · ').map(s => s.trim()).filter(s => s && !/^(평형·가격|메모):/.test(s)).forEach(s => parts.push(s));
   if (extra?.memo?.trim()) parts.push('메모: ' + extra.memo.trim());
-  return { name: '', phone: f.phone, addr: `${ADDR_PREFIX} ${f.dong}동 ${f.ho}호`, wish: `${f.date} ${f.time}`, extras: parts.join(' · ') };
+  return { name: '', phone: f.phone, addr: `${f.apt} ${f.dong}동 ${f.ho}호`, wish: `${f.date} ${f.time}`, extras: parts.join(' · ') };
+}
+
+/** 사용 중인 단지 목록 (못 받으면 기본 단지 하나) */
+export function useApartments() {
+  const [list, setList] = useState<string[] | null>(null);
+  useEffect(() => { api.listApartments().then(l => setList(l.length ? l : [ADDR_PREFIX])).catch(() => setList([ADDR_PREFIX])); }, []);
+  return list;
 }
 
 /** 고른 날짜의 접수 현황 (주말은 서버에 묻지 않고 바로 막음) */
@@ -84,6 +93,9 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
 }) {
   const dateRef = useRef<HTMLInputElement>(null);
   const set = (k: keyof ReqFields, v: string) => setF({ ...f, [k]: v });
+  const apts = useApartments();
+  // 단지가 하나뿐이면 자동 선택. 수정 중인 옛 건의 단지가 목록에 없으면 그대로 둠
+  useEffect(() => { if (apts && !f.apt && apts.length === 1) set('apt', apts[0]); }, [apts, f.apt]);   // eslint-disable-line react-hooks/exhaustive-deps
   const full = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
   const left = (t: string) => status && !status.closed ? Math.max(0, status.capacity - (status.slots[t] ?? 0)) : null;
   const blocked = (t: string) => enforce && (!!status?.closed || full(t));
@@ -98,8 +110,14 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
   return (
     <>
       <div className="field">
-        <label>동*호수 <span className="req-mark">*</span></label>
-        <div className="prefix-line">{ADDR_PREFIX}</div>
+        <label>아파트 · 동*호수 <span className="req-mark">*</span></label>
+        {!apts ? <div className="prefix-line">단지 목록 불러오는 중…</div>
+          : apts.length > 1 || (f.apt && !apts.includes(f.apt))
+            ? <select className="aptsel" value={f.apt} onChange={e => set('apt', e.target.value)} aria-label="아파트">
+                <option value="">아파트를 선택하세요</option>
+                {(f.apt && !apts.includes(f.apt) ? [f.apt, ...apts] : apts).map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
+            : <div className="prefix-line">{apts[0]}</div>}
         <div className="unitwrap">
           <input className="dong" inputMode="numeric" pattern="[0-9]*" value={f.dong} onChange={e => set('dong', onlyDigits(e.target.value, 4))} autoComplete="off" autoFocus={autoFocus} aria-label="동" />
           <span className="unit">동</span>

@@ -128,6 +128,24 @@ const base = process.argv[2];
     await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
     out.editSavedTitle = await page.locator('.req .rname').first().textContent();
   }
+  // 8. 완료 기록 수정 (관리자)
+  await page.click('.filters button:has-text("완료")'); await page.waitForTimeout(300);
+  await page.click('.req >> nth=0 >> text=기록 수정'); await page.waitForTimeout(300);
+  out.recEditTitle = await page.textContent('form.narrow h3').catch(() => null);
+  out.recEditPrefill = { date: await page.inputValue('form.narrow input[type=date]'), sClean: await page.inputValue('form.narrow input[placeholder="세정 후"] >> nth=0') };
+  await page.fill('form.narrow input[placeholder="세정 후"] >> nth=0', '0.28');
+  await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(600);
+  out.recEditToast = await page.textContent('.toast').catch(() => null);
+  await page.waitForTimeout(2500);
+  // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
+  await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
+  out.settingsApts = await page.locator('.tech .tname').allTextContents();
+  await page.fill('.card input[placeholder^="새 단지"]', '테스트아파트'); await page.click('.card button:has-text("추가")'); await page.waitForTimeout(400);
+  out.settingsAptsAfter = await page.locator('.tech .tname').allTextContents();
+  out.syncBtn = await page.textContent('button:has-text("시트 동기화")').catch(() => null);
+  await page.goto(base + '/#/apply'); await page.waitForTimeout(600);
+  out.applyAptOptions = await page.locator('select.aptsel option').allTextContents().catch(() => null);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
   out.header = await page.textContent('header').then(s => s.replace(/\s+/g, ' ').slice(0, 60));
   out.title = await page.title();
   out.errors = errors;

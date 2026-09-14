@@ -1,7 +1,9 @@
 /**
- * 배관세정 앱 — 구글 워크스페이스 연동 웹 앱 (v9)
- *   · 출동 시작  → 관리자 캘린더에 일정 생성 + 담당 기사를 참석자로 초대 (기사 본인 구글 캘린더에 표시)
- *   · 시공 완료  → 드라이브에 사진·결과 리포트(PDF) 저장, 시트에 한 줄 추가, 완료 메일 발송, 출동 일정 삭제
+ * 배관세정 앱 — 구글 워크스페이스 연동 웹 앱 (v12)
+ *   · 신청 접수/수정 → '배관세정 신청 목록' 시트에 행 추가·갱신 (type:'request_sync', 앱이 신청 id 로 보냄)
+ *   · 출동 시작  → 관리자 캘린더에 일정 생성 + 담당 기사를 참석자로 초대 (기사 본인 구글 캘린더에 표시) + 신청 목록 상태 갱신
+ *   · 시공 완료  → 드라이브에 사진·결과 리포트(PDF) 저장, 시공 기록 시트에 한 줄 추가, 완료 메일 발송, 출동 일정 삭제
+ *   · 완료 기록 수정 → 시공 기록 행 갱신 + PDF 재생성 (type:'report_update', 사진은 폴더의 기존 파일 사용)
  *
  * 설치 (폼 웹훅과 같은 Apps Script 프로젝트에 추가):
  *  1. 응답 시트 → 확장 프로그램 → Apps Script 를 연다.
@@ -27,12 +29,15 @@ var REPORT_FOLDER_NAME = '배관세정 리포트';   // 내 드라이브의 리�
 var REPORT_FOLDER_ID = '';                // 특정 폴더(공유 드라이브 등)에 저장하려면 폴더 URL 의 ID
 var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 이름 (없으면 리포트 폴더 안에 자동 생성)
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
-var SCRIPT_VERSION = 'v11';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var REQUEST_SHEET_NAME = '배관세정 신청 목록'; // 신청 목록 시트 이름 (리포트 폴더 안에 자동 생성)
+var REQUEST_SHEET_ID = '';
+var SCRIPT_VERSION = 'v12';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 // v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
 var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
   '수도 녹물 NTU', '수도 세정 후 NTU', '수도 기준 비교', '난방 녹물 NTU', '난방 세정 후 NTU', '난방 기준 비교',
-  '준공연도', '배관 재질', '비고', '리포트 폴더', '리포트 PDF', '등록 시각'];
+  '준공연도', '배관 재질', '비고', '리포트 폴더', '리포트 PDF', '등록 시각', '신청 ID'];
+var REQUEST_HEADERS = ['신청 ID', '접수 시각', '상태', '주소', '연락처', '희망 일시', '평형·가격', '메모/항목', '담당 기사', '출처', '리포트 폴더', '수정 시각'];
 
 function doPost(e) {
   try {
@@ -40,6 +45,8 @@ function doPost(e) {
     if (!CAL_TOKEN || d.token !== CAL_TOKEN) return jsonOut({ ok: false, error: 'bad token' });
     if (d.type === 'ping') return jsonOut(pingInfo());
     if (d.type === 'report') return jsonOut(handleReport(d));
+    if (d.type === 'report_update') return jsonOut(handleReportUpdate(d));
+    if (d.type === 'request_sync') return jsonOut(handleRequestSync(d));
     if (d.type === 'complete') {                       // 구버전 앱 호환 (리포트 없이 메일·일정 삭제만)
       var out = { ok: true, mail: sendCompleteMail(d, null) };
       try { out.calendarRemoved = removeDispatchEvents(d); } catch (err2) { out.calendarError = String(err2); }
@@ -56,7 +63,7 @@ function doPost(e) {
 function pingInfo() {
   var info = { ok: true, version: SCRIPT_VERSION, notifyEmailSet: !!NOTIFY_EMAIL, calendarIdSet: !!CALENDAR_ID };
   try { info.mailQuota = MailApp.getRemainingDailyQuota(); } catch (err) { info.mailError = String(err); }
-  try { info.folderUrl = reportFolder().getUrl(); info.sheetUrl = reportSheet().getUrl(); } catch (err) { info.driveError = String(err); }
+  try { info.folderUrl = reportFolder().getUrl(); info.sheetUrl = reportSheet().getUrl(); info.requestSheetUrl = requestSheet().getUrl(); } catch (err) { info.driveError = String(err); }
   return info;
 }
 
@@ -67,22 +74,41 @@ function reqTag(id) { return '[req:' + id + ']'; }
 
 /** 출동 시작 → 종일 일정. techEmail 이 있으면 참석자로 초대해 기사 본인 캘린더에도 표시 */
 function createDispatchEvent(d) {
-  // 폼에 이름 질문이 없으면 이름 대신 주소만 제목에 (신청자 이름은 있을 때만)
-  var title = '[배관세정] ' + [d.name, d.addr].filter(String).join(' · ');
+  // 제목: [배관세정] 주소 · 평형 · 시간대  /  설명: 전체 항목
+  var ex = splitExtras(d.extras);
+  var w = parseWish(d.wish);
+  var title = '[배관세정] ' + [d.name, d.addr, ex.size ? ex.size.replace(/\(.*$/, '') : '', w.start ? substrTime(d.wish) : ''].filter(String).join(' · ');
   var desc = [
+    '주소: ' + (d.addr || '-'),
     '연락처: ' + (d.phone || '-'),
-    '희망 방문: ' + (d.wish || '-'),
+    '희망 일시: ' + (d.wish || '-'),
+    '평형·가격: ' + (ex.size || '-'),
+    ex.rest ? '메모/항목: ' + ex.rest : '',
     '담당 기사: ' + (d.tech || '-') + (d.techPhone ? ' (' + d.techPhone + ')' : ''),
-    d.extras ? '문의: ' + d.extras : '',
-    '(출동 시작 시 자동 등록)',
+    d.submittedAt ? '접수 시각: ' + d.submittedAt : '',
+    '',
+    '(배관세정 앱 · 출동 시작 시 자동 등록)',
     d.reqId ? reqTag(d.reqId) : '',   // 완료 시 이 태그로 일정을 찾아 삭제
-  ].filter(String).join('\n');
+  ].filter(function (x, i, a) { return x !== '' || (i > 0 && a[i - 1] !== ''); }).join('\n');
   // 희망 방문 "2026-09-15" → 그 날짜 종일 일정, "2026-09-15 11:00~13:00" → 그 시간대 일정, 그 외 → 오늘 종일 일정
   var w = parseWish(d.wish);
   var opt = { description: desc, location: d.addr || '' };
   if (d.techEmail && /@/.test(d.techEmail)) { opt.guests = d.techEmail; opt.sendInvites = true; }
   if (w.start && w.end) calendar().createEvent(title, w.start, w.end, opt);
   else calendar().createAllDayEvent(title, w.date || new Date(), opt);
+  // 신청 목록 시트의 상태·담당 기사 갱신 (행이 없으면 만들지 않음)
+  if (d.reqId) { try { patchRequestRow(d.reqId, { '상태': '출동중', '담당 기사': d.tech || '' }); } catch (e) { /* 무시 */ } }
+}
+function substrTime(wish) { var m = /\d{4}-\d{2}-\d{2}\s+(.+)$/.exec(String(wish || '')); return m ? m[1] : ''; }
+/** "평형·가격: 25평형(300,000원) · 메모: …" → { size, rest } */
+function splitExtras(extras) {
+  var size = '', rest = [];
+  String(extras || '').split(' · ').forEach(function (p) {
+    p = p.trim(); if (!p) return;
+    var m = /^평형·가격:\s*(.+)$/.exec(p);
+    if (m) size = m[1].trim(); else rest.push(p);
+  });
+  return { size: size, rest: rest.join(' · ') };
 }
 
 /** "2026-09-15", "2026-09-15 11:00~13:00", "2026-09-15 11:00" 을 날짜/시각으로. 형식이 다르면 모두 null */
@@ -145,11 +171,75 @@ function reportSheet() {
     // 옛 양식(3번째 열 '신청자') 이면 그 열을 통째로 지우고 제목줄을 새 양식으로
     var head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
     if (head[2] === '신청자') { sh.deleteColumn(3); head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]; }
-    if (head.join('|') !== SHEET_HEADERS.join('|')) {
+    if (head.join('|') !== SHEET_HEADERS.join('|')) {   // 열이 늘어난 경우(v12: 신청 ID)도 제목줄만 다시 씀
       sh.getRange(1, 1, 1, SHEET_HEADERS.length).setValues([SHEET_HEADERS]).setFontWeight('bold');
     }
   }
   return ss;
+}
+
+/* ───────────── 신청 목록 시트 ───────────── */
+
+function requestSheet() {
+  var ss;
+  if (REQUEST_SHEET_ID) ss = SpreadsheetApp.openById(REQUEST_SHEET_ID);
+  else {
+    var root = reportFolder(), it = root.getFilesByName(REQUEST_SHEET_NAME);
+    if (it.hasNext()) ss = SpreadsheetApp.openById(it.next().getId());
+    else { ss = SpreadsheetApp.create(REQUEST_SHEET_NAME); DriveApp.getFileById(ss.getId()).moveTo(root); }
+  }
+  var sh = ss.getSheets()[0];
+  if (sh.getLastRow() === 0) {
+    sh.appendRow(REQUEST_HEADERS);
+    sh.getRange(1, 1, 1, REQUEST_HEADERS.length).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.hideColumns(1);   // 신청 ID 는 앱이 행을 찾는 열쇠 — 숨겨 두고 지우지 말 것
+  }
+  return ss;
+}
+/** 시트에서 첫 열(신청 ID) 이 id 인 행 번호. 없으면 0 */
+function findRowById(sh, id) {
+  if (!id) return 0;
+  var last = sh.getLastRow(); if (last < 2) return 0;
+  var ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(id)) return i + 2;
+  return 0;
+}
+/** 앱 신청 한 건 → 시트 한 행 값 */
+function requestRowValues(r) {
+  var ex = splitExtras(r.extras);
+  return [r.id, r.submitted_at || '', r.deleted ? '삭제됨' : (r.status || ''), r.addr || '', r.phone || '', r.wish || '',
+    ex.size, ex.rest, r.assignee || '', r.source === 'form' ? '구글 폼' : r.source === 'web' ? '앱 신청' : '수동 추가',
+    r.report_url || '', Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm')];
+}
+function upsertRequestRow(sh, r) {
+  var vals = requestRowValues(r);
+  var row = findRowById(sh, r.id);
+  if (row) sh.getRange(row, 1, 1, vals.length).setValues([vals]);
+  else sh.appendRow(vals);
+  return row ? 'updated' : 'added';
+}
+/** 일부 열만 갱신 (예: 출동 시작 → 상태·담당 기사). 행이 없으면 아무것도 안 함 */
+function patchRequestRow(id, patch) {
+  var sh = requestSheet().getSheets()[0];
+  var row = findRowById(sh, id); if (!row) return false;
+  Object.keys(patch).forEach(function (k) {
+    var c = REQUEST_HEADERS.indexOf(k); if (c >= 0) sh.getRange(row, c + 1).setValue(patch[k]);
+  });
+  sh.getRange(row, REQUEST_HEADERS.indexOf('수정 시각') + 1).setValue(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'));
+  return true;
+}
+/**
+ * type:'request_sync' — 앱이 신청 접수·수정·삭제 때 보냄. d.rows = [{ id, submitted_at, status, addr, phone, wish, extras, assignee, source, report_url, deleted }]
+ * 같은 id 행이 있으면 갱신, 없으면 추가. 관리자 "시트 동기화" 는 전체 목록을 한꺼번에 보냄
+ */
+function handleRequestSync(d) {
+  var rows = d.rows || (d.row ? [d.row] : []);
+  if (!rows.length) throw new Error('rows 가 비어 있습니다');
+  var sh = requestSheet().getSheets()[0];
+  var added = 0, updated = 0;
+  rows.forEach(function (r) { if (!r || !r.id) return; if (upsertRequestRow(sh, r) === 'added') added++; else updated++; });
+  return { ok: true, added: added, updated: updated, sheetUrl: sh.getParent().getUrl() };
 }
 
 /**
@@ -196,14 +286,70 @@ function handleReport(d) {
     s ? s.dirty : '', s ? s.clean : '', s ? s.compare : '',
     h ? h.dirty : '', h ? h.clean : '', h ? h.compare : '',
     d.completionYear || '', d.material || '', d.memo || '',
-    jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'),
+    jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'), d.reqId || '',
   ]);
 
-  // 5. 완료 메일 + 출동 일정 삭제 (실패해도 리포트는 이미 저장됨)
+  // 5. 완료 메일 + 출동 일정 삭제 + 신청 목록 상태 (실패해도 리포트는 이미 저장됨)
   var out = { ok: true, folderUrl: jobFolder.getUrl(), pdfUrl: pdfFile.getUrl(), sheetUrl: ss.getUrl(), photos: photoUrls };
   try { out.mail = sendCompleteMail(d, out); } catch (err) { out.mailError = String(err); }
   try { out.calendarRemoved = removeDispatchEvents(d); } catch (err2) { out.calendarError = String(err2); }
+  if (d.reqId) { try { patchRequestRow(d.reqId, { '상태': '완료', '담당 기사': d.tech || '', '리포트 폴더': jobFolder.getUrl() }); } catch (err3) { /* 무시 */ } }
   return out;
+}
+
+/**
+ * type:'report_update' — 관리자가 완료 기록의 결과값을 수정. d 는 report 와 같은 값 + folderUrl (사진은 보내지 않음)
+ * 시공 기록 시트에서 신청 ID(없으면 리포트 폴더 URL) 로 행을 찾아 갱신하고, 폴더의 기존 사진으로 PDF 를 다시 만든 뒤 옛 PDF 는 휴지통으로
+ */
+function handleReportUpdate(d) {
+  var results = systemResults(d);
+  if (!results.length) throw new Error('수도·난방 중 최소 한 계통의 탁도가 필요합니다');
+  var ss = reportSheet(), sh = ss.getSheets()[0];
+  var last = sh.getLastRow(), row = 0;
+  var cId = SHEET_HEADERS.indexOf('신청 ID') + 1, cFolder = SHEET_HEADERS.indexOf('리포트 폴더') + 1, cPdf = SHEET_HEADERS.indexOf('리포트 PDF') + 1;
+  if (last >= 2) {
+    var data = sh.getRange(2, 1, last - 1, SHEET_HEADERS.length).getValues();
+    for (var i = 0; i < data.length && !row; i++) {
+      if (d.reqId && String(data[i][cId - 1]) === String(d.reqId)) row = i + 2;
+      else if (d.folderUrl && String(data[i][cFolder - 1]) === String(d.folderUrl)) row = i + 2;
+    }
+  }
+  var folderUrl = row ? String(sh.getRange(row, cFolder).getValue()) : (d.folderUrl || '');
+  var fm = /folders\/([\w-]+)/.exec(folderUrl);
+  if (!fm) throw new Error('리포트 폴더를 찾지 못했습니다' + (row ? '' : ' (시트에 해당 행이 없음)'));
+  var jobFolder = DriveApp.getFolderById(fm[1]);
+
+  // 폴더의 기존 사진을 다시 읽어 PDF 재생성
+  var photoLabels = { s_dirty: '수도_세정전_녹물', s_clean: '수도_세정후', h_dirty: '난방_세정전_녹물', h_clean: '난방_세정후' };
+  var photos = {};
+  var files = jobFolder.getFiles();
+  while (files.hasNext()) {
+    var f = files.next(), n = f.getName();
+    Object.keys(photoLabels).forEach(function (k) {
+      if (n.indexOf(photoLabels[k] + '_') === 0 && !photos[k]) {
+        var b = f.getBlob(); photos[k] = 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes());
+      }
+    });
+  }
+  var date = d.date || Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  var safeAddr = String(d.addr || '주소없음').replace(/[\\\/:*?"<>|]/g, ' ').trim();
+  var html = reportHtml(d, results, photos);
+  var pdf = Utilities.newBlob(html, 'text/html', 'report.html').getAs('application/pdf')
+    .setName('배관세정_결과리포트_' + safeAddr + '_' + date + '.pdf');
+  // 옛 PDF 휴지통 → 새 PDF 저장
+  var olds = jobFolder.getFiles();
+  while (olds.hasNext()) { var o = olds.next(); if (o.getName().indexOf('배관세정_결과리포트_') === 0) o.setTrashed(true); }
+  var pdfFile = jobFolder.createFile(pdf);
+
+  // 시트 행 갱신 (없으면 추가)
+  var s = results.filter(function (r) { return r.key === 's'; })[0], h = results.filter(function (r) { return r.key === 'h'; })[0];
+  var vals = [date, d.addr || '', d.clientPhone || '', d.tech || '', d.techPhone || '',
+    s ? s.dirty : '', s ? s.clean : '', s ? s.compare : '', h ? h.dirty : '', h ? h.clean : '', h ? h.compare : '',
+    d.completionYear || '', d.material || '', d.memo || '',
+    jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm') + ' (수정)', d.reqId || ''];
+  if (row) sh.getRange(row, 1, 1, vals.length).setValues([vals]); else sh.appendRow(vals);
+  if (d.reqId) { try { patchRequestRow(d.reqId, { '리포트 폴더': jobFolder.getUrl(), '담당 기사': d.tech || '' }); } catch (e) { /* 무시 */ } }
+  return { ok: true, folderUrl: jobFolder.getUrl(), pdfUrl: pdfFile.getUrl(), sheetUrl: ss.getUrl(), row: row || 'appended', photos: Object.keys(photos) };
 }
 
 /* ───────────── 탁도 기준 (앱 src/lib/domain.ts 와 동일 — 등급·배수·판정 문구 없음) ───────────── */
@@ -301,7 +447,8 @@ function jsonOut(o) {
 function setupReports() {
   var f = reportFolder(), s = reportSheet();
   MailApp.getRemainingDailyQuota(); calendar().getName();
-  Logger.log('리포트 폴더: ' + f.getUrl() + '\n시공 기록 시트: ' + s.getUrl() + '\n권한 승인 완료 — 이제 "배포 → 새 배포"를 진행하세요');
+  var q = requestSheet();
+  Logger.log('리포트 폴더: ' + f.getUrl() + '\n시공 기록 시트: ' + s.getUrl() + '\n신청 목록 시트: ' + q.getUrl() + '\n권한 승인 완료 — 이제 "배포 → 새 배포"를 진행하세요');
 }
 /** 리포트 저장 테스트 — 드라이브 폴더 "테스트 주소_…" 와 시트 한 줄이 생김 (확인 후 삭제) */
 function testReport() {

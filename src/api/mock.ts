@@ -3,7 +3,7 @@
  *  - 이메일에 'admin' 이 들어가면 관리자, 'pending' 이 들어가면 승인 대기 상태로 로그인됨. Google 버튼은 기사(김성동)
  *  - 데이터는 메모리에만 있으며 새로고침하면 초기화됨
  */
-import type { Api, Profile, Request } from '../lib/types';
+import type { Apartment, Api, Profile, Request } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 const HOLIDAYS: Record<string, string> = { '2026-10-03': '개천절', '2026-10-05': '개천절 대체공휴일', '2026-10-09': '한글날', '2026-12-25': '성탄절', '2027-01-01': '신정' };
@@ -19,10 +19,11 @@ export function createMockApi(): Api {
     { id: 'u-new', email: 'new@example.com', name: '이준호', phone: '', role: 'tech', approved: false, created_at: '2026-08-31T09:00:00Z' },
   ];
   let requests: Request[] = [
-    { id: 'q1', source: 'form', external_id: 'x#1', name: '', phone: '010-1234-5678', addr: '인덕원센트럴자이아파트 712동 1203호', wish: '2026-09-22 9:00~11:00', extras: '평형·가격: 30평형(320,000원)', status: '신규', assignee_id: null, assignee_name: null, submitted_at: '2026-08-30T05:22:00Z', created_by: null, deleted_at: null, updated_at: now(), report_url: null },
-    { id: 'q2', source: 'form', external_id: 'x#2', name: '', phone: '010-9876-5432', addr: '인덕원센트럴자이아파트 105동 301호', wish: '2026-09-21 13:00~15:00', extras: '', status: '출동중', assignee_id: 'u-kim', assignee_name: '김성동', submitted_at: '2026-08-30T00:05:00Z', created_by: null, deleted_at: null, updated_at: now(), report_url: null },
-    { id: 'q3', source: 'manual', external_id: null, name: '', phone: '010-5555-1212', addr: '인덕원센트럴자이아파트 203동 1501호', wish: '2026-09-11 15:00~17:00', extras: '평형·가격: 25평형(300,000원) · 메모: 방 2개만 난방이 약함', status: '완료', assignee_id: 'u-kim', assignee_name: '김성동', submitted_at: '2026-08-29T09:40:00Z', created_by: 'u-admin', deleted_at: null, updated_at: now(), report_url: 'https://drive.google.com/drive/folders/mock' },
+    { id: 'q1', source: 'form', external_id: 'x#1', name: '', phone: '010-1234-5678', addr: '인덕원센트럴자이아파트 712동 1203호', wish: '2026-09-22 9:00~11:00', extras: '평형·가격: 30평형(320,000원)', status: '신규', assignee_id: null, assignee_name: null, submitted_at: '2026-08-30T05:22:00Z', created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null },
+    { id: 'q2', source: 'form', external_id: 'x#2', name: '', phone: '010-9876-5432', addr: '인덕원센트럴자이아파트 105동 301호', wish: '2026-09-21 13:00~15:00', extras: '', status: '출동중', assignee_id: 'u-kim', assignee_name: '김성동', submitted_at: '2026-08-30T00:05:00Z', created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null },
+    { id: 'q3', source: 'manual', external_id: null, name: '', phone: '010-5555-1212', addr: '인덕원센트럴자이아파트 203동 1501호', wish: '2026-09-11 15:00~17:00', extras: '평형·가격: 25평형(300,000원) · 메모: 방 2개만 난방이 약함', status: '완료', assignee_id: 'u-kim', assignee_name: '김성동', submitted_at: '2026-08-29T09:40:00Z', created_by: 'u-admin', deleted_at: null, updated_at: now(), report_url: 'https://drive.google.com/drive/folders/mock', record: { work_date: '2026-09-11', completion_year: 2004, pipe_material: '동관', worker_name: '김성동', worker_phone: '010-2000-0000', client_phone: '010-5555-1212', s_dirty: 12.5, s_clean: 0.31, h_dirty: 48, h_clean: 6.2, memo: '방 2개만 난방이 약함', pdf_url: 'https://drive.google.com/file/mock' } },
   ];
+  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, created_at: '2026-09-01T00:00:00Z' }];
   let me: Profile | null = null;
   const listeners = new Set<(p: Profile | null) => void>();
   const reqListeners = new Set<() => void>();
@@ -66,18 +67,19 @@ export function createMockApi(): Api {
       });
       emitReq();
     },
-    async completeRequest(id, reportUrl) {
-      requests = requests.map(r => r.id === id ? { ...r, status: '완료', report_url: reportUrl, updated_at: now() } : r); emitReq();
+    async completeRequest(id, reportUrl, record) {
+      requests = requests.map(r => r.id === id ? { ...r, status: '완료', report_url: reportUrl, record, updated_at: now() } : r); emitReq();
     },
+    async updateRecord(id, record) { requests = requests.map(r => r.id === id ? { ...r, record, updated_at: now() } : r); emitReq(); },
     async createRequest(input) {
-      const r: Request = { id: 'q' + uid(), source: 'manual', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: me?.id ?? null, deleted_at: null, updated_at: now(), report_url: null };
+      const r: Request = { id: 'q' + uid(), source: 'manual', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: me?.id ?? null, deleted_at: null, updated_at: now(), report_url: null, record: null };
       requests.unshift(r); emitReq(); return r;
     },
     async submitPublicRequest(input) {
       const st = await this.getSlotStatus(input.wish.slice(0, 10));
       if (st.closed) throw new Error(st.closed);
       if ((st.slots[input.wish.slice(11)] ?? 0) >= st.capacity) throw new Error(input.wish + '는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요');
-      const r: Request = { id: 'q' + uid(), source: 'web', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: null, deleted_at: null, updated_at: now(), report_url: null };
+      const r: Request = { id: 'q' + uid(), source: 'web', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null };
       requests.unshift(r); emitReq(); return delay(r.id);
     },
     async getSlotStatus(day) {
@@ -90,6 +92,13 @@ export function createMockApi(): Api {
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
 
+    async listApartments() { return delay(apartments.filter(a => a.active).map(a => a.name)); },
+    async adminListApartments() { return delay([...apartments]); },
+    async addApartment(name) {
+      if (apartments.some(a => a.name === name)) throw new Error('이미 있는 단지입니다');
+      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, created_at: now() });
+    },
+    async setApartment(id, patch) { const a = apartments.find(x => x.id === id); if (a) Object.assign(a, patch); },
     async listProfiles() { return delay([...profiles]); },
     async setProfile(id, patch) { const p = profiles.find(x => x.id === id); if (p) Object.assign(p, patch); if (me?.id === id) emit(); },
   };

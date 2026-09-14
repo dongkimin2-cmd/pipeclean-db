@@ -28,7 +28,25 @@ export interface Request {
   deleted_at: string | null;
   updated_at: string;
   report_url: string | null;  // 완료 시 구글 드라이브 리포트 폴더 링크
+  record: RecordData | null;  // 시공 완료 결과값 (관리자 수정·PDF 재생성용)
 }
+
+/** 시공 완료 결과값 — 리포트 저장 때 requests.record 에 보관 (사진 제외) */
+export interface RecordData {
+  work_date: string;
+  completion_year: number | null;
+  pipe_material: string;
+  worker_name: string;
+  worker_phone: string;
+  client_phone: string;
+  s_dirty: number | null; s_clean: number | null;
+  h_dirty: number | null; h_clean: number | null;
+  memo: string;
+  pdf_url: string | null;
+}
+
+/** 단지(아파트) — 신청 페이지 목록 */
+export interface Apartment { id: string; name: string; active: boolean; sort: number; created_at: string }
 
 /** 사진 슬롯: 계통(s=수도, h=난방) × 녹물(dirty)/깨끗한 물(clean) */
 export type PhotoSlot = 's_dirty' | 's_clean' | 'h_dirty' | 'h_clean';
@@ -82,7 +100,9 @@ export interface Api {
   listRequests(): Promise<Request[]>;
   subscribeRequests(cb: () => void): () => void;
   setRequestStatus(id: string, status: ReqStatus, assignee?: { id: string | null; name: string | null }): Promise<void>;
-  completeRequest(id: string, reportUrl: string | null): Promise<void>;
+  completeRequest(id: string, reportUrl: string | null, record: RecordData): Promise<void>;
+  /** 관리자: 완료 기록 결과값 수정 (구글 시트·PDF 갱신은 lib/google.updateReport 로 별도) */
+  updateRecord(id: string, record: RecordData): Promise<void>;
   createRequest(input: RequestInput): Promise<Request>;
   /** 로그인 없는 신청 페이지(#/apply) — 서버 함수 submit_public_request 호출, 신청 id 반환 */
   submitPublicRequest(input: RequestInput): Promise<string>;
@@ -90,6 +110,12 @@ export interface Api {
   getSlotStatus(day: string): Promise<SlotStatus>;
   updateRequest(id: string, input: Partial<RequestInput> & { status?: ReqStatus; assignee_name?: string | null; assignee_id?: string | null }): Promise<void>;
   deleteRequest(id: string): Promise<void>;
+
+  // 단지 목록
+  listApartments(): Promise<string[]>;                 // 사용 중인 단지 이름 (로그인 없이)
+  adminListApartments(): Promise<Apartment[]>;
+  addApartment(name: string): Promise<void>;
+  setApartment(id: string, patch: { name?: string; active?: boolean; sort?: number }): Promise<void>;
 
   // admin
   listProfiles(): Promise<Profile[]>;

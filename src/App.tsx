@@ -12,6 +12,7 @@ import Login from './pages/Login';
 import Pending from './pages/Pending';
 import RecordForm from './pages/RecordForm';
 import Requests from './pages/Requests';
+import Settings from './pages/Settings';
 import Techs from './pages/Techs';
 import Work, { useMyWork } from './pages/Work';
 
@@ -98,9 +99,9 @@ function Shell() {
   let view = parts[0] ?? '';
   if (!view) view = admin ? 'requests' : 'work';
   if (admin && (view === 'work' || view === 'new')) view = 'requests';
-  if (!admin && view === 'techs') view = 'requests';
+  if (!admin && (view === 'techs' || view === 'settings')) view = 'requests';
   if (view === 'new' && !task) view = 'work';     // 시공 결과 입력은 "진행 중" 탭의 신청 건에서만
-  if (!['work', 'new', 'requests', 'techs'].includes(view)) view = admin ? 'requests' : 'work';   // 옛 주소(#/records 등)
+  if (!['work', 'new', 'requests', 'techs', 'settings'].includes(view)) view = admin ? 'requests' : 'work';   // 옛 주소(#/records 등)
   const newCount = requests.filter(r => r.status === '신규').length;
 
   const startWork = (r: Request) => { setTask(r); setTaskSeq(s => s + 1); go('/new'); };
@@ -118,6 +119,7 @@ function Shell() {
           {!admin && tab('work', '진행 중', view === 'new' || view === 'work', mine.length, 'work')}
           {tab('requests', '신청 목록', view === 'requests', newCount)}
           {admin && tab('techs', '기사 관리', view === 'techs', waiting)}
+          {admin && tab('settings', '설정', view === 'settings')}
         </nav>
       </Header>
       <main>
@@ -127,6 +129,7 @@ function Shell() {
         {view === 'work' && <Work onStart={startWork} />}
         {view === 'requests' && <Requests />}
         {view === 'techs' && <Techs />}
+        {view === 'settings' && <Settings />}
       </main>
     </>
   );

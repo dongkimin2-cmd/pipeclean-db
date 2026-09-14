@@ -67,9 +67,11 @@ create table if not exists public.requests (
   created_by    uuid references public.profiles(id) on delete set null,
   deleted_at    timestamptz,                       -- 소프트 삭제
   updated_at    timestamptz not null default now(),
-  report_url    text                               -- 완료 시 구글 드라이브 리포트 폴더 링크
+  report_url    text,                              -- 완료 시 구글 드라이브 리포트 폴더 링크
+  record        jsonb                              -- 시공 완료 결과값(관리자 수정·PDF 재생성용, v6)
 );
 alter table public.requests add column if not exists report_url text;
+alter table public.requests add column if not exists record jsonb;
 alter table public.requests drop constraint if exists requests_source_check;
 alter table public.requests add constraint requests_source_check check (source in ('form','manual','web'));
 create index if not exists requests_status_idx on public.requests (status, submitted_at desc);
@@ -186,8 +188,33 @@ end $$;
 revoke all on function public.public_slot_status(date) from public;
 grant execute on function public.public_slot_status(date) to anon, authenticated;
 
--- 로그인 없는 방문자(anon key)가 호출하는 접수 함수.
--- 테이블에는 직접 쓸 수 없고(RLS) 이 함수만 허용 — 안에서 값 검사·도배 방지를 한 뒤 저장한다.
+-- 1. 단지 목록 — 신청 페이지에서 고르는 아파트. 관리자 "설정" 탭에서 추가·사용 중지
+create table if not exists public.apartments (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null unique,
+  active     boolean not null default true,
+  sort       int not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.apartments enable row level security;
+drop policy if exists "apartments_admin" on public.apartments;
+create policy "apartments_admin" on public.apartments for all using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "apartments_read" on public.apartments;
+create policy "apartments_read" on public.apartments for select using (public.is_approved());
+insert into public.apartments (name, sort) values ('인덕원센트럴자이아파트', 0) on conflict (name) do nothing;
+
+-- 로그인 없는 신청 페이지용: 사용 중인 단지 이름만
+create or replace function public.public_apartments()
+returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(name order by sort, name), '{}') from public.apartments where active
+$$;
+revoke all on function public.public_apartments() from public;
+grant execute on function public.public_apartments() to anon, authenticated;
+
+-- 2. 시공 완료 기록 — 리포트 저장 때 결과값을 함께 보관해 관리자가 나중에 수정(시트·PDF 재생성)할 수 있게
+alter table public.requests add column if not exists record jsonb;
+
+-- 로그인 없는 방문자(anon key)가 호출하는 접수 함수. 테이블에는 직접 쓸 수 없고(RLS) 이 함수만 허용 — 값 검사·도배 방지·단지 확인·정원 확인 후 저장
 create or replace function public.submit_public_request(payload jsonb)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare
@@ -208,6 +235,9 @@ begin
   if v_addr = '' or v_addr !~ '\d+\s*동' then
     raise exception '동·호수를 입력하세요' using errcode = '22023';
   end if;
+  if not exists (select 1 from public.apartments a where a.active and v_addr like a.name || ' %') then
+    raise exception '신청할 수 있는 단지가 아닙니다' using errcode = '22023';
+  end if;
   if v_wish !~ '^\d{4}-\d{2}-\d{2} (9:00~11:00|11:00~13:00|13:00~15:00|15:00~17:00)$' then
     raise exception '받으실 날짜·시간을 확인하세요' using errcode = '22023';
   end if;
@@ -218,7 +248,6 @@ begin
   v_reason := public.day_closed_reason(v_day);
   if v_reason is not null then raise exception '%', v_reason using errcode = '22023'; end if;
 
-  -- 도배 방지: 전체 1시간 30건, 같은 연락처 하루 5건
   if (select count(*) from public.requests where source = 'web' and submitted_at > now() - interval '1 hour') >= 30 then
     raise exception '접수가 몰려 잠시 후 다시 시도해 주세요' using errcode = '22023';
   end if;
@@ -226,14 +255,12 @@ begin
         and regexp_replace(phone, '\D', '', 'g') = v_digits and submitted_at > now() - interval '1 day') >= 5 then
     raise exception '같은 연락처로 하루에 접수할 수 있는 횟수를 넘었습니다. 전화로 문의해 주세요' using errcode = '22023';
   end if;
-  -- 같은 내용을 10분 안에 두 번 보내면(중복 클릭) 새로 만들지 않고 기존 건을 돌려줌
   select id into rid from public.requests
    where source = 'web' and deleted_at is null and addr = v_addr and wish = v_wish
      and regexp_replace(phone, '\D', '', 'g') = v_digits and submitted_at > now() - interval '10 minutes'
    order by submitted_at desc limit 1;
   if rid is not null then return rid; end if;
 
-  -- 시간대 정원: 같은 시간대 동시 접수가 겹쳐도 정원을 넘지 않도록 잠금 후 세기
   perform pg_advisory_xact_lock(hashtext('slot:' || v_wish));
   if public.slot_count(v_day, v_time) >= public.slot_capacity() then
     raise exception '% %는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요', to_char(v_day, 'YYYY-MM-DD'), v_time using errcode = '22023';

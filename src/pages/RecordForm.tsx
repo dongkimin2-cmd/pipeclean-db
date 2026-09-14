@@ -6,7 +6,7 @@ import { systemResults } from '../lib/domain';
 import { num, today } from '../lib/format';
 import { googleEnabled, submitReport } from '../lib/google';
 import { compressPhoto } from '../lib/photo';
-import type { PhotoSlot, RecordInput, Request } from '../lib/types';
+import type { PhotoSlot, RecordData, RecordInput, Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 interface Photo { blob: Blob | null; url: string | null }
@@ -91,8 +91,13 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
         s_dirty: useS ? photos.s_dirty.blob : null, s_clean: useS ? photos.s_clean.blob : null,
         h_dirty: useH ? photos.h_dirty.blob : null, h_clean: useH ? photos.h_clean.blob : null,
       });
-      // 2) 신청을 완료 처리하고 리포트 폴더 링크를 남김
-      await api.completeRequest(linkReq.id, res.folderUrl); await reload();
+      // 2) 신청을 완료 처리하고 리포트 폴더 링크·결과값을 남김 (관리자가 나중에 수정할 수 있게)
+      const rec: RecordData = {
+        work_date: input.work_date, completion_year: input.completion_year, pipe_material: input.pipe_material,
+        worker_name: input.worker_name, worker_phone: me.phone, client_phone: input.client_phone,
+        s_dirty: input.s_dirty, s_clean: input.s_clean, h_dirty: input.h_dirty, h_clean: input.h_clean, memo: input.memo, pdf_url: res.pdfUrl,
+      };
+      await api.completeRequest(linkReq.id, res.folderUrl, rec); await reload();
       toast('리포트가 저장되었습니다 — 신청이 완료 처리됩니다');
       reset(); onDone('saved');
     } catch (e) { toast('리포트 저장 실패: ' + (e as Error).message + ' — 입력은 유지되니 다시 저장을 눌러 주세요'); }
