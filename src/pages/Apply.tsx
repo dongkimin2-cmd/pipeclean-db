@@ -121,12 +121,11 @@ export default function Apply() {
         <label>동*호수 <span className="req-mark">*</span></label>
         <div className="prefix-line">{ADDR_PREFIX}</div>
         <div className="unitwrap">
-          <input className="dong" inputMode="numeric" pattern="[0-9]*" value={dong} onChange={e => setDong(onlyDigits(e.target.value, 4))} placeholder="103" autoComplete="off" autoFocus aria-label="동" />
+          <input className="dong" inputMode="numeric" pattern="[0-9]*" value={dong} onChange={e => setDong(onlyDigits(e.target.value, 4))} autoComplete="off" autoFocus aria-label="동" />
           <span className="unit">동</span>
-          <input className="ho" inputMode="numeric" pattern="[0-9]*" value={ho} onChange={e => setHo(onlyDigits(e.target.value, 4))} placeholder="804" autoComplete="off" aria-label="호" />
+          <input className="ho" inputMode="numeric" pattern="[0-9]*" value={ho} onChange={e => setHo(onlyDigits(e.target.value, 4))} autoComplete="off" aria-label="호" />
           <span className="unit">호</span>
         </div>
-        <p className="note">숫자만 입력하면 "{dong || '103'}동 {ho || '804'}호" 로 접수됩니다.</p>
       </div>
       <div className="field">
         <label>연락처 <span className="req-mark">*</span></label>
@@ -147,7 +146,6 @@ export default function Apply() {
           <input ref={dateRef} type="date" value={date} min={today()} onChange={e => setDate(e.target.value)}
             onKeyDown={e => { if (!['Tab', 'Escape', 'Enter', ' '].includes(e.key)) e.preventDefault(); if (e.key === 'Enter' || e.key === ' ') openPicker(); }}
             onPaste={e => e.preventDefault()} onClick={openPicker} />
-          <button type="button" className="btn sm ghost" onClick={openPicker}>달력에서 선택</button>
         </div>
         {status?.closed
           ? <div className="slot-closed">{status.closed}</div>
