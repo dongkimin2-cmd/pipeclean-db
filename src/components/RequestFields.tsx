@@ -73,11 +73,18 @@ export function validateFields(f: ReqFields): string | null {
   return null;
 }
 
+/** 홍보 꼬리표(QR 의 ?src=…) 정리 — 영문·숫자·한글·_-. 만 20자, 없으면 '' */
+export function cleanPromo(v: string | undefined | null): string {
+  return (v ?? '').trim().replace(/[^\w가-힣.\-]/g, '').slice(0, 20);
+}
+
 /** 입력 칸 값 → 저장 형식 */
-export function toInput(f: ReqFields, extra?: { keepExtras?: string }): RequestInput {
+export function toInput(f: ReqFields, extra?: { keepExtras?: string; promo?: string }): RequestInput {
   const parts = ['평형·가격: ' + f.size];
-  // 기존 항목 중 평형·메모가 아닌 것(옛 폼의 문의사항 등)은 그대로 유지
+  // 기존 항목 중 평형·메모가 아닌 것(옛 폼의 문의사항, 홍보 꼬리표 등)은 그대로 유지
   (extra?.keepExtras ?? '').split(' · ').map(s => s.trim()).filter(s => s && !/^(평형·가격|메모):/.test(s)).forEach(s => parts.push(s));
+  const promo = cleanPromo(extra?.promo);
+  if (promo) parts.push('홍보: ' + promo);   // 홍보물 QR 의 ?src=… 꼬리표 — 어떤 홍보물에서 왔는지
   const memo = f.memo.replace(/\s+/g, ' ').trim().slice(0, MEMO_MAX);
   if (memo) parts.push('메모: ' + memo);   // 기타 불편·문의사항 (맨 뒤)
   return { name: '', phone: f.phone, addr: `${f.apt} ${f.dong}동 ${f.ho}호`, wish: `${f.date} ${f.time}`, extras: parts.join(' · ') };

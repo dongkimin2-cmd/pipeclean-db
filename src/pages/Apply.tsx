@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { api, isMock } from '../api';
-import RequestFields, { EMPTY_FIELDS, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
+import RequestFields, { EMPTY_FIELDS, cleanPromo, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { today } from '../lib/format';
+import { useHash } from '../lib/router';
 import { syncRequests } from '../lib/google';
 
 /**
@@ -12,6 +13,8 @@ const FORM_TITLE = '수도난방배관청소 접수';
 const COMPANY = '(주)홈케어 깨끗한집';
 
 export default function Apply() {
+  const { query } = useHash();
+  const promo = cleanPromo(query.src);   // 홍보물 QR: #/apply?src=elevator → 항목에 "홍보: elevator"
   const [f, setF] = useState<ReqFields>(EMPTY_FIELDS);
   const [trap, setTrap] = useState('');       // 봇 방지용 숨은 칸 — 사람은 비워 둠
   const [err, setErr] = useState<string | null>(null);
@@ -27,7 +30,7 @@ export default function Apply() {
     if (f.date < today()) return setErr('오늘 이후 날짜를 선택하세요');
     if (status?.closed) return setErr(status.closed);
     if (slotFull(f.time)) return setErr(`${f.time}는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요`);
-    const input = toInput(f);
+    const input = toInput(f, { promo });
     setBusy(true);
     try {
       const id = await api.submitPublicRequest(input);

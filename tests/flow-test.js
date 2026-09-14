@@ -206,6 +206,18 @@ const base = process.argv[2];
   out.pagerAlways = { count: await page.locator('.pager').count(), on: await page.textContent('.pager button.on'), prevDisabled: await page.locator('.pager button:has-text("‹")').isDisabled(), nextDisabled: await page.locator('.pager button:has-text("›")').isDisabled(), info: await page.textContent('.pager .pinfo') };
   await page.fill('.toolbar input.search', '없는검색어zzz'); await page.waitForTimeout(200);
   out.pagerEmpty = await page.textContent('.pager .pinfo'); await page.fill('.toolbar input.search', '');
+  // 9-2. 홍보물 QR 꼬리표: #/apply?src=elevator 로 접수하면 항목에 "홍보: elevator"
+  await page.goto(base + '/#/apply?src=elevator!'); await page.waitForTimeout(600);
+  out.promoPage = await page.textContent('.applyform h2');
+  await page.fill('.unitwrap input.dong', '105'); await page.fill('.unitwrap input.ho', '301'); await page.type('.phonewrap input', '77776666');
+  await page.selectOption('select.aptsel', '인덕원센트럴자이아파트').catch(() => null); await page.waitForTimeout(200);
+  await page.click('.opt:has-text("25평형")'); await page.fill('input[type=date]', ymd); await page.waitForTimeout(400);
+  await page.click('.opt:has-text("15:00~17:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(400);
+  out.promoDone = await page.textContent('.apply-done h2').catch(() => null);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
+  await page.fill('.toolbar input.search', '홍보: elevator'); await page.waitForTimeout(200);
+  out.promoCard = { cards: await page.locator('.req').count(), extras: await page.locator('.req .rmeta:has-text("홍보")').first().textContent().catch(() => null) };
+  await page.fill('.toolbar input.search', '');
   // 10. 기사 가입 화면: Gmail 고정
   await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(300);
   await page.click('.home-login'); await page.waitForTimeout(300);
