@@ -109,7 +109,7 @@ function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void
       {rows.map((r, i) => (
         <div key={i} className="size-row">
           <input inputMode="numeric" value={r.size} onChange={e => set(i, 'size', e.target.value)} placeholder="25" aria-label="평형" />
-          <input inputMode="numeric" value={r.price} onChange={e => set(i, 'price', e.target.value)} placeholder="300000" aria-label="가격" />
+          <input inputMode="numeric" value={r.price ? Number(r.price).toLocaleString('ko-KR') : ''} onChange={e => set(i, 'price', e.target.value)} placeholder="300,000" aria-label="가격" />
           <button type="button" className="btn sm ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label="위로">↑</button>
           <button type="button" className="btn sm ghost" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="아래로">↓</button>
           <button type="button" className="btn sm danger" onClick={() => del(i)} aria-label="삭제">✕</button>
