@@ -10,9 +10,8 @@ import { sizeLabel, type ApartmentPublic, type Request, type RequestInput, type 
  */
 /** 단지 목록을 못 받았을 때의 기본 단지 */
 export const ADDR_PREFIX = (import.meta.env.VITE_ADDR_PREFIX as string | undefined)?.trim() || '인덕원센트럴자이아파트';
-/** 단지에 평형·가격 목록이 없을 때의 기본 목록 (설정 탭에서 단지별로 따로 작성 가능) */
-export const SIZES = ['17평형(268,000원)', '21평형(284,000원)', '25평형(300,000원)', '30평형(320,000원)', '35평형(340,000원)', '40평형(360,000원)', '45평형(380,000원)'];
-export const sizesOf = (a?: ApartmentPublic | null) => a && a.sizes.length ? a.sizes.map(sizeLabel) : SIZES;
+/** 단지별 평형·가격 라벨 목록 — 기본값 없음(설정 탭에서 단지마다 입력). 비어 있으면 그 단지는 접수 불가 */
+export const sizesOf = (a?: ApartmentPublic | null) => a ? a.sizes.map(sizeLabel) : [];
 export const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
 
 export interface ReqFields { apt: string; dong: string; ho: string; phone: string; size: string; date: string; time: string }
@@ -46,7 +45,7 @@ export function validateFields(f: ReqFields): string | null {
   if (!f.dong || !f.ho) return '동·호수를 입력하세요';
   const digits = f.phone.replace(/\D/g, '');
   if (digits.length !== 11 || !/^01/.test(digits)) return '연락처를 010-0000-0000 형식으로 입력하세요';
-  if (!f.size) return '평형을 선택하세요';
+  if (!f.size) return '평형을 선택하세요 (목록이 없으면 관리자가 설정 탭에서 그 단지의 평형·가격을 등록해야 합니다)';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return '받으실 날짜를 선택하세요';
   if (!f.time) return '받으실 시간을 선택하세요';
   return null;
@@ -138,7 +137,8 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
       <fieldset className="field opts">
         <legend>수도난방배관청소 평형대별 가격 <span className="req-mark">*</span></legend>
         {!f.apt && apts && apts.length > 1 && <p className="note" style={{ marginTop: 0 }}>아파트를 먼저 선택하면 그 단지의 평형·가격이 표시됩니다</p>}
-        {(f.apt || (apts && apts.length <= 1) ? sizes : []).map(s => (
+        {f.apt && apts && !sizes.length && <p className="note" style={{ marginTop: 0 }}>이 단지의 평형·가격이 아직 등록되지 않았습니다. {enforce ? '전화로 문의해 주세요.' : '설정 탭에서 등록하세요.'}</p>}
+        {(f.apt ? sizes : []).map(s => (
           <label key={s} className={'opt' + (f.size === s ? ' on' : '')}>
             <input type="radio" name="size" value={s} checked={f.size === s} onChange={() => set('size', s)} /><span>{s}</span>
           </label>

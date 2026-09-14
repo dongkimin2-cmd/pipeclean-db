@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, isMock } from '../api';
 import { fmtPhone } from '../lib/format';
+import { maskPhone } from '../components/RequestFields';
 
 /** 로그인 — 기본은 이메일+비밀번호(가입 시 Gmail 권장: 출동 일정이 그 주소의 구글 캘린더로 초대됨).
  *  Google OAuth 버튼은 Netlify 환경변수 VITE_GOOGLE_LOGIN=1 일 때만 표시 (Google Cloud OAuth 설정을 마친 뒤 켜기) */
@@ -61,7 +62,7 @@ export default function Login() {
         <form onSubmit={submit} noValidate>
           {mode === 'up' && <>
             <div className="field"><label>이름 (시공기사 칸에 표시됩니다)</label><input value={name} onChange={e => setName(e.target.value)} autoComplete="name" /></div>
-            <div className="field"><label>연락처 (완료 리포트에 기사 연락처로 표시됩니다)</label><input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="010-0000-0000" autoComplete="tel" inputMode="tel" /></div>
+            <div className="field"><label>연락처 (완료 리포트에 기사 연락처로 표시됩니다)</label><input type="tel" value={phone} onChange={e => setPhone(maskPhone(e.target.value))} placeholder="010-0000-0000" autoComplete="tel" inputMode="numeric" maxLength={13} /></div>
           </>}
           <div className="field"><label>{mode === 'up' ? '이메일 (Gmail 권장 — 출동 일정이 이 주소의 구글 캘린더로 초대됩니다)' : '이메일'}</label><input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" inputMode="email" placeholder={mode === 'up' ? 'name@gmail.com' : ''} /></div>
           <div className="field"><label>비밀번호{mode === 'up' && <span style={{ fontWeight: 400 }}> (6자 이상)</span>}</label>

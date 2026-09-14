@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import RequestCard, { MapLink } from '../components/RequestCard';
-import RequestFields, { EMPTY_FIELDS, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
+import RequestFields, { EMPTY_FIELDS, maskPhone, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
 import { addDispatchEvent, googleEnabled, syncRequests, toRow, updateReport } from '../lib/google';
 import { num } from '../lib/format';
@@ -181,7 +181,7 @@ function RecordEditForm({ r, onClose, onSaved }: { r: Request; onClose: () => vo
         <div><label>배관 재질</label><select value={f.pipe_material} onChange={set('pipe_material')}>{MATERIALS.map(m => <option key={m} value={m}>{m || '선택'}</option>)}</select></div>
         <div><label>시공기사</label><input value={f.worker_name} onChange={set('worker_name')} /></div>
       </div>
-      <div className="field"><label>기사 연락처</label><input inputMode="tel" value={f.worker_phone} onChange={set('worker_phone')} placeholder="010-0000-0000" /></div>
+      <div className="field"><label>기사 연락처</label><input inputMode="numeric" value={f.worker_phone} onChange={e => setF({ ...f, worker_phone: maskPhone(e.target.value) })} placeholder="010-0000-0000" maxLength={13} /></div>
       <div className="field"><label>수도배관 (급수) — 청소 중 녹물 / 세정 후 NTU</label>
         <div className="two"><input inputMode="decimal" value={f.s_dirty} onChange={set('s_dirty')} placeholder="녹물" /><input inputMode="decimal" value={f.s_clean} onChange={set('s_clean')} placeholder="세정 후" /></div>
         <p className="note">둘 다 비우면 수도배관은 시공 안 한 것으로 저장됩니다</p></div>

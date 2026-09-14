@@ -6,11 +6,7 @@
 -- [{ "size": "17평형", "price": 268000 }, …]  — 신청 페이지에는 "17평형(268,000원)" 로 표시
 alter table public.apartments add column if not exists sizes jsonb not null default '[]'::jsonb;
 
--- 기존 단지에 지금까지 쓰던 기본 목록을 채움 (비어 있는 단지만)
-update public.apartments set sizes = '[
-  {"size":"17평형","price":268000}, {"size":"21평형","price":284000}, {"size":"25평형","price":300000},
-  {"size":"30평형","price":320000}, {"size":"35평형","price":340000}, {"size":"40평형","price":360000}, {"size":"45평형","price":380000}
-]'::jsonb where sizes = '[]'::jsonb;
+-- 기본 목록은 없음 — 관리자 "설정" 탭에서 단지마다 직접 입력 (비어 있으면 그 단지는 접수 불가)
 
 -- 표시용 라벨 "25평형(300,000원)" (앱 sizeLabel 과 동일 형식)
 create or replace function public.size_label(o jsonb)
@@ -28,7 +24,7 @@ $$;
 revoke all on function public.public_apartments() from public;
 grant execute on function public.public_apartments() to anon, authenticated;
 
--- 접수 함수: 평형이 그 단지의 목록에 있는지도 확인 (목록이 비어 있으면 검사하지 않음)
+-- 접수 함수: 평형이 그 단지의 목록에 있는지 확인 (목록이 비어 있으면 접수 불가)
 create or replace function public.submit_public_request(payload jsonb)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare
@@ -56,7 +52,10 @@ begin
     raise exception '신청할 수 있는 단지가 아닙니다' using errcode = '22023';
   end if;
   v_size := btrim(substring(v_extras from '평형·가격:\s*([^·]+)'));
-  if jsonb_array_length(v_sizes) > 0 and not exists (select 1 from jsonb_array_elements(v_sizes) o where public.size_label(o) = v_size) then
+  if jsonb_array_length(v_sizes) = 0 then
+    raise exception '이 단지의 평형·가격이 아직 등록되지 않았습니다. 관리자에게 문의해 주세요' using errcode = '22023';
+  end if;
+  if not exists (select 1 from jsonb_array_elements(v_sizes) o where public.size_label(o) = v_size) then
     raise exception '평형을 다시 선택하세요' using errcode = '22023';
   end if;
   if v_wish !~ '^\d{4}-\d{2}-\d{2} (9:00~11:00|11:00~13:00|13:00~15:00|15:00~17:00)$' then

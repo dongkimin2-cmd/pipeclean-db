@@ -3,6 +3,7 @@ import { api, isMock } from './api';
 import { useAuth } from './lib/auth';
 import { DataProvider, useRequests } from './lib/data';
 import { fmtPhone } from './lib/format';
+import { maskPhone } from './components/RequestFields';
 import { go, useHash } from './lib/router';
 import type { Request } from './lib/types';
 import { useUi } from './lib/ui';
@@ -70,7 +71,7 @@ function PhonePrompt() {
         <div className="bk">연락처 등록 필요</div>
         <div className="bs">완료 리포트와 알림 메일에 기사 연락처로 표시됩니다.</div>
         <div className="row" style={{ marginTop: 6 }}>
-          <input type="tel" inputMode="tel" placeholder="010-0000-0000" value={phone} onChange={e => setPhone(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') save(); }} />
+          <input type="tel" inputMode="numeric" placeholder="010-0000-0000" maxLength={13} value={phone} onChange={e => setPhone(maskPhone(e.target.value))} onKeyDown={e => { if (e.key === 'Enter') save(); }} />
           <button className="btn sm" onClick={save} disabled={busy}>{busy ? '…' : '등록'}</button>
         </div>
       </div>
