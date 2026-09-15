@@ -4,6 +4,7 @@ import { useAuth } from './lib/auth';
 import { DataProvider, useRequests } from './lib/data';
 import { fmtPhone } from './lib/format';
 import { PhoneInput } from './components/RequestFields';
+import { LogoMark } from './components/Logo';
 import { go, useHash } from './lib/router';
 import type { Request } from './lib/types';
 import { useUi } from './lib/ui';
@@ -56,7 +57,7 @@ function Header({ children }: { children?: React.ReactNode }) {
   return (
     <header>
       <div className="hrow">
-        <h1><span className="dot" />배청고{me?.approved && <span className="rolechip">{me.role === 'admin' ? '관리자' : '기사'}</span>}</h1>
+        <h1><LogoMark size={28} />배청고{me?.approved && <span className="rolechip">{me.role === 'admin' ? '관리자' : '기사'}</span>}</h1>
         {me && <div className="userchip"><span>{me.role === 'admin' && me.name !== '관리자' ? '관리자 ' : ''}{me.name}</span>{me.approved && <button onClick={() => go('/me')}>내 정보</button>}<button onClick={signOut}>로그아웃</button></div>}
       </div>
       {children}
