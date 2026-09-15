@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, isMock } from '../api';
 import RequestFields, { EMPTY_FIELDS, cleanPromo, toInput, useApartments, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { today } from '../lib/format';
+import { CheckIcon } from '../components/Logo';
 import { go, useHash } from '../lib/router';
 import { syncRequests } from '../lib/google';
 
@@ -85,7 +86,7 @@ export default function Apply() {
     return (
       <div className="card applyform">
         <div className="apply-done">
-          <div className="ok">✓</div>
+          <div className="ok"><CheckIcon size={30} stroke="#fff" width={3} /></div>
           <h2>접수되었습니다</h2>
           <p>담당 기사가 확인 후 연락드립니다.</p>
         </div>
@@ -114,7 +115,7 @@ export default function Apply() {
         {STEPS.map((s, i) => (
           <span key={s} style={{ display: 'contents' }}>
             {i > 0 && <span className="stepline" />}
-            <span className={'step' + (i === step ? ' on' : i < step ? ' done' : '')}><span className="n">{i < step ? '✓' : i + 1}</span>{s}</span>
+            <span className={'step' + (i === step ? ' on' : i < step ? ' done' : '')}><span className="n">{i < step ? <CheckIcon size={13} stroke="#fff" width={3} /> : i + 1}</span>{s}</span>
           </span>
         ))}
       </div>
@@ -128,7 +129,7 @@ export default function Apply() {
       {step === 1 && (
         <>
           <div className="card aptlock" style={{ display: 'block' }}>
-            <div className="kicker">세대 정보 ✓</div>
+            <div className="kicker" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>세대 정보 <CheckIcon size={12} stroke="#12A04A" width={3} /></div>
             <div className="name" style={{ fontSize: 16 }}>{f.apt} {f.dong}동 {f.ho}호</div>
             <div className="sub">{f.phone} · {f.size}</div>
           </div>

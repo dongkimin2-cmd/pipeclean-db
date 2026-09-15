@@ -16,3 +16,12 @@ export function LogoMark({ size = 26, plain }: { size?: number; plain?: boolean 
     </svg>
   );
 }
+
+/** 체크 아이콘 — 탭바 아이콘과 같은 선형 스타일(둥근 끝, 굵기 2.2). 텍스트 ✓ 대신 씀 */
+export function CheckIcon({ size = 14, stroke = 'currentColor', width = 2.6 }: { size?: number; stroke?: string; width?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block', flex: 'none' }}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  );
+}

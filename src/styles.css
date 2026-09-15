@@ -6,7 +6,7 @@
   --soft:#DCEBFF; --danger:#D9483B;
   --rust:#E8620A; --rust-bg:#FFE3CC; --rust-line:#F5B989; --rust-ink:#D4500A;   /* 녹물(세정 전) */
   --ok:#0E8A3E;   --ok-bg:#CDF2DA;   --ok-line:#8FD9A9;   --ok-ink:#0B7A36;     /* 기준 충족 */
-  --new:#F26B12; --go:#1F6FE0; --live:#12A04A;                                  /* 상태 알약(채움) */
+  --new:#F26B12; --go:#12A04A; --live:#12A04A;                                  /* 상태 알약(채움) — 출동중은 초록(2026-09-15 사용자 요청, 파랑→초록) */
   --r:20px; --r2:14px;
   --shadow:0 1px 2px rgba(20,40,70,.04),0 8px 24px rgba(20,40,70,.06);
   --mono:var(--sans);
@@ -256,7 +256,7 @@ fieldset.opts legend{display:block;font-size:13px;color:var(--ink2);margin-botto
 .opt .slot-tag.full{background:#5C6B7A}
 .trap{position:absolute;left:-9999px;top:-9999px;height:0;overflow:hidden}
 .apply-done{text-align:center;padding:6px 0 14px}
-.apply-done .ok{width:56px;height:56px;line-height:56px;border-radius:50%;background:var(--live);color:#fff;font-size:26px;font-weight:800;margin:0 auto 10px}
+.apply-done .ok{width:56px;height:56px;border-radius:50%;background:var(--live);color:#fff;margin:0 auto 10px;display:flex;align-items:center;justify-content:center}
 .apply-done h2{margin:0;font-size:22px;color:var(--ink);font-weight:800}
 .apply-done p{margin:4px 0 0;color:var(--ink2);font-size:14px}
 .apply-sum{display:grid;grid-template-columns:82px 1fr;gap:8px 10px;margin:0;padding:14px 16px;background:var(--bg);border-radius:14px;font-size:14px}
