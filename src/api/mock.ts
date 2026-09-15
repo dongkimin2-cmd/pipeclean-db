@@ -3,7 +3,7 @@
  *  - 이메일에 'admin' 이 들어가면 관리자, 'pending' 이 들어가면 승인 대기 상태로 로그인됨. Google 버튼은 기사(김성동)
  *  - 데이터는 메모리에만 있으며 새로고침하면 초기화됨
  */
-import type { Apartment, Api, Profile, Request, SizeOption } from '../lib/types';
+import { EMPTY_APT_INFO, type Apartment, type Api, type Profile, type Request, type SizeOption } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 const HOLIDAYS: Record<string, string> = { '2026-10-03': '개천절', '2026-10-05': '개천절 대체공휴일', '2026-10-09': '한글날', '2026-12-25': '성탄절', '2027-01-01': '신정' };
@@ -25,7 +25,7 @@ export function createMockApi(): Api {
   ];
   // 목업 데이터 (실제 모드는 관리자가 설정 탭에서 단지별로 입력 — 기본값 없음)
   const MOCK_SIZES: SizeOption[] = [{ size: '25평형', price: 300000 }, { size: '30평형', price: 320000 }];
-  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, created_at: '2026-09-01T00:00:00Z' }];
+  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000 }];
   let me: Profile | null = null;
   const listeners = new Set<(p: Profile | null) => void>();
   const reqListeners = new Set<() => void>();
@@ -97,9 +97,9 @@ export function createMockApi(): Api {
 
     async listApartments() { return delay(apartments.filter(a => a.active).map(a => ({ name: a.name, sizes: a.sizes }))); },
     async adminListApartments() { return delay([...apartments]); },
-    async addApartment(name) {
+    async addApartment(name, info) {
       if (apartments.some(a => a.name === name)) throw new Error('이미 있는 단지입니다');
-      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, sizes: [], created_at: now() });
+      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, sizes: [], created_at: now(), ...EMPTY_APT_INFO, ...(info ?? {}) });
     },
     async setApartment(id, patch) { const a = apartments.find(x => x.id === id); if (a) Object.assign(a, patch); },
     async deleteApartment(id) { const i = apartments.findIndex(x => x.id === id && !x.active); if (i >= 0) apartments.splice(i, 1); },

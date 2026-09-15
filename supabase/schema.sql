@@ -210,9 +210,19 @@ create table if not exists public.apartments (
   active     boolean not null default true,
   sort       int not null default 0,
   sizes      jsonb not null default '[]'::jsonb,   -- 단지별 평형·가격 [{ "size": "17평형", "price": 268000 }, …] (v7)
+  address    text not null default '',   -- 단지 정보(v10): 주소 · 세대 수 · 준공연도 · 난방방식 · 누적 광고비(원) — 현황 탭 단지 카드
+  households int,
+  built_year int,
+  heating    text not null default '',
+  ad_cost    bigint not null default 0,
   created_at timestamptz not null default now()
 );
 alter table public.apartments add column if not exists sizes jsonb not null default '[]'::jsonb;
+alter table public.apartments add column if not exists address text not null default '';
+alter table public.apartments add column if not exists households int;
+alter table public.apartments add column if not exists built_year int;
+alter table public.apartments add column if not exists heating text not null default '';
+alter table public.apartments add column if not exists ad_cost bigint not null default 0;
 alter table public.apartments enable row level security;
 drop policy if exists "apartments_admin" on public.apartments;
 create policy "apartments_admin" on public.apartments for all using (public.is_admin()) with check (public.is_admin());

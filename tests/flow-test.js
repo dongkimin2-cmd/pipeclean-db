@@ -192,22 +192,22 @@ const base = process.argv[2];
   out.meHash = page.url().split('#')[1]; out.meEmailType = await page.locator('.acctform input[type=email]').count();
   await page.fill('.acctform input[autocomplete=name]', '관리자B'); await page.click('.acctform button[type=submit]'); await page.waitForTimeout(400);
   out.chipAfterMe = await page.textContent('.userchip span');
-  // 8-3. 현황 탭(대시보드): 원형 그래프 5개 + 범례 건수. 기간 '이번 달' 로 바꾸면 8월 접수 건이 빠짐
-  await page.click('nav button:has-text("현황")'); await page.waitForTimeout(400);
+  // 8-3. 현황 탭(대시보드): 전체 지표 4개(매출·광고비·예약·시공) + 단지 카드(정보 + 지표)
+  await page.click('nav button:has-text("현황")'); await page.waitForTimeout(500);
   out.statsHash = page.url().split('#')[1];
-  out.statsTitles = await page.locator('.donut h3').evaluateAll(hs => hs.map(h => h.firstChild.textContent));
-  out.statsTotal = await page.textContent('.stats .stat div:first-child b');
-  const legend = async (title) => page.locator(`.donut[data-title="${title}"] .legend li`).evaluateAll(ls => ls.map(l => l.querySelector('.lab').textContent + ':' + l.querySelector('b').textContent));
-  out.statsApt = await legend('단지별 신청'); out.statsSize = await legend('평형별 신청'); out.statsDow = await legend('요일별 신청'); out.statsTime = await legend('시간대별 신청'); out.statsSource = await legend('신청 유입');
-  out.statsArcs = await page.locator('.donut[data-title="신청 유입"] svg circle').count();
-  await page.click('.stats .filters button:has-text("이번 달")'); await page.waitForTimeout(200);
-  out.statsTotalMonth = await page.textContent('.stats .stat div:first-child b');
+  out.statsKpis = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('small').textContent + ':' + k.querySelector('b').textContent));
+  out.statsAptCards = await page.locator('.aptcard').evaluateAll(cs => cs.map(c => ({ name: c.dataset.apt, info: [...c.querySelectorAll('.aptinfo-list dd')].map(d => d.textContent), kpi: [...c.querySelectorAll('.aptkpi b')].map(b => b.textContent) })));
   await shot('12-stats');
-  await page.click('.stats .filters button:has-text("전체")'); await page.waitForTimeout(200);
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();
-  await page.fill('.card input[placeholder^="새 단지"]', '테스트아파트'); await page.click('.card button:has-text("추가")'); await page.waitForTimeout(400);
+  await page.fill('.card input[placeholder^="새 단지"]', '테스트아파트'); await page.fill('.aptform input[aria-label="세대 수"]', '500'); await page.selectOption('.aptform select[aria-label="난방방식"]', '개별난방'); await page.fill('.aptform input[aria-label="광고비"]', '20000');
+  await page.click('.aptform button:has-text("단지 추가")'); await page.waitForTimeout(400);
+  out.aptMeta = await page.locator('.tech:has-text("테스트아파트") .aptmeta').textContent();
+  // 단지 정보 수정: 준공연도 입력 → 요약 줄에 반영
+  await page.click('.tech:has-text("테스트아파트") button:has-text("단지 정보")'); await page.waitForTimeout(200);
+  await page.fill('.sizes-editor input[aria-label="준공연도"]', '2010'); await page.click('.sizes-editor button:has-text("단지 정보 저장")'); await page.waitForTimeout(400);
+  out.aptMetaAfter = await page.locator('.tech:has-text("테스트아파트") .aptmeta').textContent();
   out.settingsAptsAfter = await page.locator('.tech .tname').allTextContents();
   out.syncBtn = await page.textContent('button:has-text("시트 동기화")').catch(() => null);
   // 단지별 평형·가격: 테스트아파트에 30평형 350,000원 하나만
@@ -225,7 +225,7 @@ const base = process.argv[2];
   out.delBtnOff = await page.locator('.tech:has-text("테스트아파트") button:has-text("삭제")').count();
   await page.click('.tech:has-text("테스트아파트") button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("삭제")'); await page.waitForTimeout(300);
   out.aptsAfterDelete = await page.locator('.tech .tname').allTextContents();
-  await page.fill('.card input[placeholder="새 단지 이름"]', '테스트아파트'); await page.click('.card button:has-text("추가")'); await page.waitForTimeout(300);
+  await page.fill('.card input[placeholder="새 단지 이름"]', '테스트아파트'); await page.click('.aptform button:has-text("단지 추가")'); await page.waitForTimeout(300);
   await page.click('.tech:has-text("테스트아파트") button:has-text("평형·가격")'); await page.waitForTimeout(200);
   await page.click('.sizes-editor button:has-text("평형 추가")'); await page.fill('.size-row input[aria-label="평형"]', '30'); await page.fill('.size-row input[aria-label="가격"]', '350000');
   await page.click('.sizes-editor button:has-text("평형·가격 저장")'); await page.waitForTimeout(300);

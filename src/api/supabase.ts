@@ -108,7 +108,7 @@ export function createSupabaseApi(): Api {
     async adminListApartments() {
       const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];
     },
-    async addApartment(name) { const { error } = await sb.from('apartments').insert({ name }); fail(error); },
+    async addApartment(name, info) { const { error } = await sb.from('apartments').insert({ name, ...(info ?? {}) }); fail(error); },
     async setApartment(id, patch) { const { error } = await sb.from('apartments').update(patch).eq('id', id); fail(error); },
     async deleteApartment(id) { const { error } = await sb.from('apartments').delete().eq('id', id).eq('active', false); fail(error); },
 

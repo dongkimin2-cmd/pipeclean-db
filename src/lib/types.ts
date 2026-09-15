@@ -51,7 +51,11 @@ export interface SizeOption { size: string; price: number }
 export const sizeLabel = (o: SizeOption) => `${o.size}(${Number(o.price || 0).toLocaleString('ko-KR')}원)`;
 
 /** 단지(아파트) — 신청 페이지 목록 + 단지별 평형·가격 */
-export interface Apartment { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string }
+/** 단지 기본 정보(설정 탭에서 입력) — address·households·built_year·heating 은 현황 탭 단지 카드에 표시, ad_cost 는 누적 광고비(원) */
+export interface ApartmentInfo { address: string; households: number | null; built_year: number | null; heating: string; ad_cost: number }
+export const HEATINGS = ['개별난방', '지역난방', '중앙난방'];
+export const EMPTY_APT_INFO: ApartmentInfo = { address: '', households: null, built_year: null, heating: '', ad_cost: 0 };
+export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string }
 export interface ApartmentPublic { name: string; sizes: SizeOption[] }
 
 /** 사진 슬롯: 계통(s=수도, h=난방) × 녹물(dirty)/깨끗한 물(clean) */
@@ -122,8 +126,8 @@ export interface Api {
   // 단지 목록
   listApartments(): Promise<ApartmentPublic[]>;        // 사용 중인 단지 + 평형·가격 (로그인 없이)
   adminListApartments(): Promise<Apartment[]>;
-  addApartment(name: string): Promise<void>;
-  setApartment(id: string, patch: { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;
+  addApartment(name: string, info?: Partial<ApartmentInfo>): Promise<void>;
+  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;
   deleteApartment(id: string): Promise<void>;   // 접수 중지 상태에서만 (화면에서 막음)
 
   // admin

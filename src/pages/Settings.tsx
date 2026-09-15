@@ -3,7 +3,7 @@ import { api } from '../api';
 import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { googleEnabled, syncRequests, toRow } from '../lib/google';
-import { sizeLabel, type Apartment, type SizeOption } from '../lib/types';
+import { EMPTY_APT_INFO, HEATINGS, sizeLabel, type Apartment, type ApartmentInfo, type SizeOption } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 구글 신청 목록 시트 동기화 */
@@ -12,6 +12,8 @@ export default function Settings() {
   const { requests } = useRequests();
   const [list, setList] = useState<Apartment[] | null>(null);
   const [name, setName] = useState('');
+  const [info, setInfo] = useState<ApartmentInfo>(EMPTY_APT_INFO);   // 새 단지 정보(주소·세대 수·준공연도·난방·광고비)
+  const [infoId, setInfoId] = useState<string | null>(null);   // 단지 정보 편집 중인 단지
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);   // 평형·가격 편집 중인 단지
@@ -33,7 +35,7 @@ export default function Settings() {
     const n = name.replace(/\s+/g, ' ').trim();
     if (n.length < 2) return toast('단지 이름을 입력하세요');
     setBusy(true);
-    try { await api.addApartment(n); setName(''); toast('단지를 추가했습니다'); await load(); }
+    try { await api.addApartment(n, info); setName(''); setInfo(EMPTY_APT_INFO); toast('단지를 추가했습니다'); await load(); }
     catch (ex) { toast('추가 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -63,9 +65,10 @@ export default function Settings() {
       <div className="card">
         <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>단지(아파트) 목록</h3>
         <p className="note" style={{ margin: '0 0 12px' }}>신청 페이지에서 고객이 고르는 아파트입니다. 단지가 하나면 자동으로 선택됩니다. 삭제는 접수를 중지한 단지만 할 수 있습니다. 이름은 주소 앞에 그대로 붙고 지도 검색어로도 쓰이니 정확한 단지명을 적어 주세요.</p>
-        <form className="row" onSubmit={add} style={{ marginBottom: 12 }}>
-          <input value={name} onChange={e => setName(e.target.value)} placeholder="새 단지 이름" />
-          <button className="btn sm" type="submit" disabled={busy}>추가</button>
+        <form className="aptform" onSubmit={add} style={{ marginBottom: 12 }}>
+          <input value={name} onChange={e => setName(e.target.value)} placeholder="새 단지 이름" aria-label="새 단지 이름" />
+          <AptInfoFields v={info} onChange={setInfo} />
+          <div className="row"><span style={{ flex: 1 }} /><button className="btn sm" type="submit" disabled={busy}>단지 추가</button></div>
         </form>
         {list && list.length > 0 && (
           <div className="toolbar">
@@ -85,12 +88,15 @@ export default function Settings() {
               <div className="tinfo">
                 <div className="tname">{a.name}</div>
                 <div className="note" style={{ marginTop: 2 }}>{a.active ? '접수 중' : '접수 중지'}{!a.sizes.length && ' · 평형·가격 미등록(접수 불가)'}</div>
+                <div className="note aptmeta">{aptMeta(a)}</div>
               </div>
-              <button className={'btn sm ' + (a.sizes.length ? 'ghost' : '')} onClick={() => setOpenId(openId === a.id ? null : a.id)}>{openId === a.id ? '닫기' : a.sizes.length ? `평형·가격 (${a.sizes.length})` : '평형·가격 등록'}</button>
+              <button className="btn sm ghost" onClick={() => { setInfoId(infoId === a.id ? null : a.id); setOpenId(null); }}>{infoId === a.id ? '닫기' : '단지 정보'}</button>
+              <button className={'btn sm ' + (a.sizes.length ? 'ghost' : '')} onClick={() => { setOpenId(openId === a.id ? null : a.id); setInfoId(null); }}>{openId === a.id ? '닫기' : a.sizes.length ? `평형·가격 (${a.sizes.length})` : '평형·가격 등록'}</button>
               <button className={'btn sm ' + (a.active ? 'ghost' : '')} onClick={() => toggle(a)}>{a.active ? '중지' : '다시 받기'}</button>
               {!a.active && <button className="btn sm danger" onClick={() => remove(a)} aria-label="삭제">삭제</button>}
             </div>
-          )).flatMap((el, i) => pg.items[i].id === openId ? [el, <SizesEditor key={'s' + pg.items[i].id} a={pg.items[i]} onSaved={async () => { await load(); }} />] : [el])}
+          )).flatMap((el, i) => pg.items[i].id === openId ? [el, <SizesEditor key={'s' + pg.items[i].id} a={pg.items[i]} onSaved={async () => { await load(); }} />]
+            : pg.items[i].id === infoId ? [el, <AptInfoEditor key={'i' + pg.items[i].id} a={pg.items[i]} onSaved={async () => { setInfoId(null); await load(); }} />] : [el])}
         {list && <Pager t={pg} />}
       </div>
 
@@ -101,6 +107,52 @@ export default function Settings() {
         {!googleEnabled && <p className="note">구글 연동(VITE_CAL_WEBHOOK_URL)이 설정되지 않았습니다.</p>}
       </div>
     </section>
+  );
+}
+
+/** 단지 정보 한 줄 요약(목록 행) — 입력된 것만 */
+function aptMeta(a: Apartment) {
+  const parts = [a.address, a.households ? `${a.households.toLocaleString('ko-KR')}세대` : '', a.built_year ? `${a.built_year}년 준공` : '', a.heating, a.ad_cost ? `광고비 ${a.ad_cost.toLocaleString('ko-KR')}원` : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '단지 정보 미입력 (주소·세대 수·준공연도·난방·광고비)';
+}
+
+/** 단지 정보 입력 칸(추가·수정 공용): 주소 · 세대 수 · 준공연도 · 난방방식 · 누적 광고비 */
+function AptInfoFields({ v, onChange }: { v: ApartmentInfo; onChange: (v: ApartmentInfo) => void }) {
+  const num = (s: string) => { const d = s.replace(/\D/g, ''); return d ? Number(d) : null; };
+  return (
+    <div className="aptinfo">
+      <label className="field"><span>주소</span><input value={v.address} onChange={e => onChange({ ...v, address: e.target.value })} placeholder="예: 경기 안양시 동안구 관양동" aria-label="주소" /></label>
+      <div className="grid2">
+        <label className="field"><span>세대 수</span><input inputMode="numeric" value={v.households ?? ''} onChange={e => onChange({ ...v, households: num(e.target.value) })} placeholder="예: 1300" aria-label="세대 수" /></label>
+        <label className="field"><span>준공연도</span><input inputMode="numeric" value={v.built_year ?? ''} onChange={e => onChange({ ...v, built_year: num(e.target.value.slice(0, 4)) })} placeholder="예: 2004" aria-label="준공연도" /></label>
+        <label className="field"><span>난방방식</span>
+          <select value={v.heating} onChange={e => onChange({ ...v, heating: e.target.value })} aria-label="난방방식">
+            <option value="">선택</option>{HEATINGS.map(h => <option key={h} value={h}>{h}</option>)}
+          </select></label>
+        <label className="field"><span>광고비 누적 (원)</span><input inputMode="numeric" value={v.ad_cost ? v.ad_cost.toLocaleString('ko-KR') : ''} onChange={e => onChange({ ...v, ad_cost: num(e.target.value) ?? 0 })} placeholder="0" aria-label="광고비" /></label>
+      </div>
+    </div>
+  );
+}
+
+/** 기존 단지의 정보 수정 */
+function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void> }) {
+  const { toast } = useUi();
+  const [v, setV] = useState<ApartmentInfo>({ address: a.address ?? '', households: a.households ?? null, built_year: a.built_year ?? null, heating: a.heating ?? '', ad_cost: a.ad_cost ?? 0 });
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (v.built_year && (v.built_year < 1950 || v.built_year > 2100)) return toast('준공연도를 확인하세요 (예: 2004)');
+    setBusy(true);
+    try { await api.setApartment(a.id, v); toast(`${a.name} 단지 정보 저장`); await onSaved(); }
+    catch (ex) { toast('저장 실패: ' + (ex as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="sizes-editor">
+      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 현황 탭의 단지 카드에 표시됩니다. 광고비는 이 단지에 쓴 누적 금액을 적습니다.</div>
+      <AptInfoFields v={v} onChange={setV} />
+      <div className="row" style={{ marginTop: 8 }}><span style={{ flex: 1 }} /><button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '단지 정보 저장'}</button></div>
+    </div>
   );
 }
 

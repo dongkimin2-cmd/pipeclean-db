@@ -349,25 +349,34 @@ fieldset.opts legend{display:block;font-size:13px;color:var(--ink2);margin-botto
 .acctform .field{margin-bottom:10px}
 .acctedit{margin:-4px 0 10px}
 
-/* ---- 신청 현황 대시보드(#/stats, 관리자) — 원형 그래프 카드 ---- */
-.stats .stat{grid-template-columns:repeat(4,1fr)}
-.stats .stat b{font-size:22px}
+/* ---- 현황 대시보드(#/stats, 관리자): 전체 지표 + 단지별 카드 ---- */
+.stats .sec{margin:4px 2px 10px;font-size:16px;font-weight:800;color:var(--deep)}
+.stats .sec:not(:first-child){margin-top:20px}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px}
+.kpi{background:var(--surface);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow);min-width:0}
+.kpi small{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px}
+.kpi b{display:block;font-size:20px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
+.kpi b em{font-style:normal;font-size:14px;margin-left:2px}
+.kpi span{display:block;font-size:11.5px;color:var(--muted);margin-top:4px}
 .stats p.muted{font-size:13px;color:var(--muted);margin:6px 2px}
-.stats p.small{font-size:12px;margin-top:4px}
-.donuts{display:grid;grid-template-columns:1fr;gap:12px}
-.donut{background:var(--surface);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow)}
-.donut h3{margin:0 0 10px;font-size:15px;font-weight:800;display:flex;align-items:baseline;gap:8px}
-.donut h3 .total{font-size:12.5px;font-weight:700;color:var(--muted)}
-.donut .empty{padding:24px 10px;box-shadow:none;font-size:13.5px}
-.donut-body{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.donut svg{flex:none}
-.donut-n{font-size:22px;font-weight:800;fill:var(--ink);font-variant-numeric:tabular-nums}
-.donut-l{font-size:9.5px;font-weight:700;fill:var(--muted)}
-.donut .legend{list-style:none;margin:0;padding:0;flex:1 1 180px;min-width:0;display:flex;flex-direction:column;gap:4px}
-.donut .legend li{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:3px 6px;border-radius:8px;cursor:default}
-.donut .legend li.hot{background:var(--bg)}
-.donut .legend i{width:11px;height:11px;border-radius:4px;flex:none}
-.donut .legend .lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
-.donut .legend b{font-weight:800;font-variant-numeric:tabular-nums}
-.donut .legend small{width:36px;text-align:right;color:var(--muted);font-weight:700;font-variant-numeric:tabular-nums}
-@media (min-width:720px){.donuts{grid-template-columns:1fr 1fr}}
+.stats p.small{font-size:12px;margin-top:10px}
+.aptcards{display:grid;grid-template-columns:1fr;gap:12px}
+.aptcard{background:var(--surface);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow);min-width:0}
+.aptcard .aptname{font-size:16px;font-weight:800;margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.aptcard .tag{font-size:11.5px;font-weight:700;color:var(--ink2);background:#E8EEF5;border-radius:999px;padding:2px 9px}
+.aptinfo-list{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 12px;font-size:13.5px}
+.aptinfo-list dt{color:var(--muted);font-weight:700}
+.aptinfo-list dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.aptkpi{display:grid;grid-template-columns:1fr 1fr;gap:8px 6px;background:var(--bg);border-radius:14px;padding:10px 8px}
+.aptkpi div{text-align:center;min-width:0}
+.aptkpi small{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:2px}
+.aptkpi b{display:block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.aptcard .note{margin:0 0 10px}
+/* 설정 탭 단지 정보 입력 */
+.aptform>input{margin-bottom:8px}
+.aptinfo .field{margin-bottom:8px}
+.aptinfo .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.aptinfo .field span{display:block;font-size:12.5px;color:var(--ink2);font-weight:700;margin-bottom:4px}
+.aptmeta{overflow-wrap:anywhere}
+@media (min-width:480px){.aptkpi{grid-template-columns:repeat(4,1fr)}}
+@media (min-width:720px){.kpis{grid-template-columns:repeat(4,1fr)} .aptcards{grid-template-columns:1fr 1fr} .kpi b{font-size:22px}}
