@@ -189,7 +189,7 @@ input.ro:focus{box-shadow:none;border-color:var(--line)}
 .tech .btn.sm{white-space:nowrap;padding:0 12px}
 .tech>.note{flex:1 1 100%;margin:0}
 @media (min-width:600px){.tech{flex-wrap:wrap}.tech .tinfo{flex:1 1 220px}.tech .trole{margin-right:0}}
-@media (max-width:420px){ .userchip{gap:5px} .userchip span{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .userchip button{padding:5px 9px} header h1 .applogo{height:32px} header h1{gap:6px} }
+@media (max-width:420px){ .hrow{gap:6px} .userchip{gap:5px} .userchip span{max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .userchip button{padding:5px 9px} header h1 .applogo{height:32px} header h1{gap:6px} }
 .card>h3{margin:0 0 6px;font-size:17px;font-weight:800;color:var(--ink)}
 
 /* ── PC ── */
@@ -348,3 +348,26 @@ fieldset.opts legend{display:block;font-size:13px;color:var(--ink2);margin-botto
 .gmailwrap .suffix{display:flex;align-items:center;padding:0 14px 0 2px;color:var(--ink2);font-size:15px;font-weight:700;white-space:nowrap}
 .acctform .field{margin-bottom:10px}
 .acctedit{margin:-4px 0 10px}
+
+/* ---- 신청 현황 대시보드(#/stats, 관리자) — 원형 그래프 카드 ---- */
+.stats .stat{grid-template-columns:repeat(4,1fr)}
+.stats .stat b{font-size:22px}
+.stats p.muted{font-size:13px;color:var(--muted);margin:6px 2px}
+.stats p.small{font-size:12px;margin-top:4px}
+.donuts{display:grid;grid-template-columns:1fr;gap:12px}
+.donut{background:var(--surface);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow)}
+.donut h3{margin:0 0 10px;font-size:15px;font-weight:800;display:flex;align-items:baseline;gap:8px}
+.donut h3 .total{font-size:12.5px;font-weight:700;color:var(--muted)}
+.donut .empty{padding:24px 10px;box-shadow:none;font-size:13.5px}
+.donut-body{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.donut svg{flex:none}
+.donut-n{font-size:22px;font-weight:800;fill:var(--ink);font-variant-numeric:tabular-nums}
+.donut-l{font-size:9.5px;font-weight:700;fill:var(--muted)}
+.donut .legend{list-style:none;margin:0;padding:0;flex:1 1 180px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.donut .legend li{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:3px 6px;border-radius:8px;cursor:default}
+.donut .legend li.hot{background:var(--bg)}
+.donut .legend i{width:11px;height:11px;border-radius:4px;flex:none}
+.donut .legend .lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.donut .legend b{font-weight:800;font-variant-numeric:tabular-nums}
+.donut .legend small{width:36px;text-align:right;color:var(--muted);font-weight:700;font-variant-numeric:tabular-nums}
+@media (min-width:720px){.donuts{grid-template-columns:1fr 1fr}}

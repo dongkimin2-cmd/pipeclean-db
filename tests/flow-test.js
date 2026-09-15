@@ -192,6 +192,18 @@ const base = process.argv[2];
   out.meHash = page.url().split('#')[1]; out.meEmailType = await page.locator('.acctform input[type=email]').count();
   await page.fill('.acctform input[autocomplete=name]', '관리자B'); await page.click('.acctform button[type=submit]'); await page.waitForTimeout(400);
   out.chipAfterMe = await page.textContent('.userchip span');
+  // 8-3. 현황 탭(대시보드): 원형 그래프 5개 + 범례 건수. 기간 '이번 달' 로 바꾸면 8월 접수 건이 빠짐
+  await page.click('nav button:has-text("현황")'); await page.waitForTimeout(400);
+  out.statsHash = page.url().split('#')[1];
+  out.statsTitles = await page.locator('.donut h3').evaluateAll(hs => hs.map(h => h.firstChild.textContent));
+  out.statsTotal = await page.textContent('.stats .stat div:first-child b');
+  const legend = async (title) => page.locator(`.donut[data-title="${title}"] .legend li`).evaluateAll(ls => ls.map(l => l.querySelector('.lab').textContent + ':' + l.querySelector('b').textContent));
+  out.statsApt = await legend('단지별 신청'); out.statsSize = await legend('평형별 신청'); out.statsDow = await legend('요일별 신청'); out.statsTime = await legend('시간대별 신청'); out.statsSource = await legend('신청 유입');
+  out.statsArcs = await page.locator('.donut[data-title="신청 유입"] svg circle').count();
+  await page.click('.stats .filters button:has-text("이번 달")'); await page.waitForTimeout(200);
+  out.statsTotalMonth = await page.textContent('.stats .stat div:first-child b');
+  await shot('12-stats');
+  await page.click('.stats .filters button:has-text("전체")'); await page.waitForTimeout(200);
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();

@@ -16,6 +16,7 @@ import Pending from './pages/Pending';
 import RecordForm from './pages/RecordForm';
 import Requests from './pages/Requests';
 import Settings from './pages/Settings';
+import Stats from './pages/Stats';
 import Techs from './pages/Techs';
 import Work, { useMyWork } from './pages/Work';
 
@@ -42,6 +43,7 @@ function TabIcon({ k }: { k: string }) {
     case 'work': return <svg viewBox="0 0 24 24" {...p}><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>;   // 시계 = 진행 중
     case 'requests': return <svg viewBox="0 0 24 24" {...p}><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>;
     case 'techs': return <svg viewBox="0 0 24 24" {...p}><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5a5 5 0 0 1 6 4.5"/></svg>;
+    case 'stats': return <svg viewBox="0 0 24 24" {...p}><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>;   // 원형 그래프 = 현황
     case 'settings': return <svg viewBox="0 0 24 24" {...p}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>;
     default: return <svg viewBox="0 0 24 24" {...p}><circle cx="12" cy="12" r="9"/></svg>;
   }
@@ -114,9 +116,9 @@ function Shell() {
   let view = parts[0] ?? '';
   if (!view) view = admin ? 'requests' : 'work';
   if (admin && (view === 'work' || view === 'new')) view = 'requests';
-  if (!admin && (view === 'techs' || view === 'settings')) view = 'requests';
+  if (!admin && (view === 'techs' || view === 'settings' || view === 'stats')) view = 'requests';
   if (view === 'new' && !task) view = 'work';     // 시공 결과 입력은 "진행 중" 탭의 신청 건에서만
-  if (!['work', 'new', 'requests', 'techs', 'settings', 'me'].includes(view)) view = admin ? 'requests' : 'work';   // 옛 주소(#/records 등)
+  if (!['work', 'new', 'requests', 'techs', 'settings', 'stats', 'me'].includes(view)) view = admin ? 'requests' : 'work';   // 옛 주소(#/records 등)
   const newCount = requests.filter(r => r.status === '신규').length;
 
   const startWork = (r: Request) => { setTask(r); setTaskSeq(s => s + 1); go('/new'); };
@@ -135,6 +137,7 @@ function Shell() {
           {!admin && tab('work', '진행 중', view === 'new' || view === 'work', mine.length, 'work')}
           {tab('requests', '신청 목록', view === 'requests', newCount)}
           {admin && tab('techs', '기사 관리', view === 'techs', waiting)}
+          {admin && tab('stats', '현황', view === 'stats')}
           {admin && tab('settings', '설정', view === 'settings')}
       </nav>
       <main>
@@ -144,6 +147,7 @@ function Shell() {
         {view === 'work' && <Work onStart={startWork} />}
         {view === 'requests' && <Requests />}
         {view === 'techs' && <Techs />}
+        {view === 'stats' && <Stats />}
         {view === 'settings' && <Settings />}
         {view === 'me' && <Account />}
       </main>
