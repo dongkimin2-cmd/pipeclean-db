@@ -13,7 +13,7 @@ export default function Home() {
   return (
     <div className="home">
       <div className="home-bar">
-        <div className="logo"><LogoMark size={30} />배청고</div>
+        <div className="logo"><LogoMark size={30} />KEP</div>
         <button type="button" className="home-login" onClick={() => go('/login')}>기사 로그인</button>
       </div>
       <div className="hero">

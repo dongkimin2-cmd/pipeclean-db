@@ -57,7 +57,7 @@ function Header({ children }: { children?: React.ReactNode }) {
   return (
     <header>
       <div className="hrow">
-        <h1><LogoMark size={28} />배청고{me?.approved && <span className="rolechip">{me.role === 'admin' ? '관리자' : '기사'}</span>}</h1>
+        <h1><LogoMark size={28} />KEP{me?.approved && <span className="rolechip">{me.role === 'admin' ? '관리자' : '기사'}</span>}</h1>
         {me && <div className="userchip"><span>{me.role === 'admin' && me.name !== '관리자' ? '관리자 ' : ''}{me.name}</span>{me.approved && <button onClick={() => go('/me')}>내 정보</button>}<button onClick={signOut}>로그아웃</button></div>}
       </div>
       {children}

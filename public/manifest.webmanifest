@@ -1,6 +1,6 @@
 {
-  "name": "배청고",
-  "short_name": "배청고",
+  "name": "KEP",
+  "short_name": "KEP",
   "description": "수도·난방배관 세정 신청",
   "start_url": "/",
   "display": "standalone",
