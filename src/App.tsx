@@ -25,13 +25,25 @@ export default function App() {
   return (
     <>
       {isMock && <div className="mockbar">목업 모드 — 서버에 저장되지 않습니다 (.env 에 Supabase 정보를 넣으면 실제 모드로 동작)</div>}
-      {publicApply ? <><Header /><main><Apply /><HomeLink /></main></>
+      {publicApply ? <main className="bare"><Apply /></main>   // 신청 페이지는 자체 머리글(‹ 이전)
         : loading ? <main><div className="loading">불러오는 중…</div></main>
-        : !me ? (parts[0] === 'login' ? <><Header /><main><Login /><HomeLink /></main></> : <main><Home /></main>)   // 첫 화면은 헤더 없이
+        : !me ? (parts[0] === 'login' ? <><Header /><main className="bare"><Login /><HomeLink /></main></> : <main className="bare"><Home /></main>)   // 첫 화면은 헤더 없이
         : !me.approved ? <><Header /><main><Pending /></main></>
         : <DataProvider><Shell /></DataProvider>}
     </>
   );
+}
+
+/** 하단 탭바 아이콘 (선형) */
+function TabIcon({ k }: { k: string }) {
+  const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  switch (k) {
+    case 'work': return <svg viewBox="0 0 24 24" {...p}><path d="M14.7 6.3a4 4 0 0 0 5 5L13 18a3 3 0 0 1-4.2 0L4.3 13.5a3 3 0 0 1 0-4.2L11 2.6a4 4 0 0 0 3.7 3.7z"/><path d="m8 15 1 1"/></svg>;
+    case 'requests': return <svg viewBox="0 0 24 24" {...p}><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>;
+    case 'techs': return <svg viewBox="0 0 24 24" {...p}><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5a5 5 0 0 1 6 4.5"/></svg>;
+    case 'settings': return <svg viewBox="0 0 24 24" {...p}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>;
+    default: return <svg viewBox="0 0 24 24" {...p}><circle cx="12" cy="12" r="9"/></svg>;
+  }
 }
 
 /** 신청·로그인 페이지 하단 — 첫 화면으로 */
@@ -44,7 +56,7 @@ function Header({ children }: { children?: React.ReactNode }) {
   return (
     <header>
       <div className="hrow">
-        <h1>배청고</h1>
+        <h1><span className="dot" />배청고{me?.approved && <span className="rolechip">{me.role === 'admin' ? '관리자' : '기사'}</span>}</h1>
         {me && <div className="userchip"><span>{me.role === 'admin' && me.name !== '관리자' ? '관리자 ' : ''}{me.name}</span>{me.approved && <button onClick={() => go('/me')}>내 정보</button>}<button onClick={signOut}>로그아웃</button></div>}
       </div>
       {children}
@@ -110,20 +122,20 @@ function Shell() {
   const onFormDone = () => { setTask(null); go('/work'); };
   const tab = (v: string, label: string, on: boolean, badge?: number, badgeCls = '') => (
     <button className={on ? 'on' : ''} onClick={() => go('/' + v)}>
-      {label}{badge ? <> <span className={'badge ' + badgeCls}>{badge}</span></> : null}
+      <span className="icowrap"><TabIcon k={v} />{badge ? <span className={'badge ' + badgeCls}>{badge}</span> : null}</span>
+      <span>{label}</span>
     </button>
   );
 
   return (
     <>
-      <Header>
-        <nav>
+      <Header />
+      <nav className="tabbar">
           {!admin && tab('work', '진행 중', view === 'new' || view === 'work', mine.length, 'work')}
           {tab('requests', '신청 목록', view === 'requests', newCount)}
           {admin && tab('techs', '기사 관리', view === 'techs', waiting)}
           {admin && tab('settings', '설정', view === 'settings')}
-        </nav>
-      </Header>
+      </nav>
       <main>
         {!me!.phone && <PhonePrompt />}
         {/* 입력 폼은 항상 마운트 — 탭을 옮겨도 입력 중인 내용이 유지됨 */}

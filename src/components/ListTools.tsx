@@ -87,12 +87,12 @@ export function Pager({ t }: { t: { all: unknown[]; page: number; pages: number;
     else if (nums[nums.length - 1] !== '…') nums.push('…');
   }
   return (
-    <nav className="pager" aria-label="페이지">
+    <div className="pager" role="navigation" aria-label="페이지">
       <button type="button" onClick={() => go(t.page - 1)} disabled={t.page === 1}>‹</button>
       {nums.map((n, i) => n === '…' ? <span key={'e' + i} className="ell">…</span>
         : <button key={n} type="button" className={n === t.page ? 'on' : ''} onClick={() => go(n)}>{n}</button>)}
       <button type="button" onClick={() => go(t.page + 1)} disabled={t.page === t.pages}>›</button>
       <span className="pinfo">{t.all.length === 0 ? '0건' : `${(t.page - 1) * PAGE_SIZE + 1}–${Math.min(t.page * PAGE_SIZE, t.all.length)} / ${t.all.length}건`}</span>
-    </nav>
+    </div>
   );
 }

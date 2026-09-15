@@ -1,31 +1,66 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, isMock } from '../api';
-import RequestFields, { EMPTY_FIELDS, cleanPromo, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
+import RequestFields, { EMPTY_FIELDS, cleanPromo, toInput, useApartments, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { today } from '../lib/format';
-import { useHash } from '../lib/router';
+import { go, useHash } from '../lib/router';
 import { syncRequests } from '../lib/google';
 
 /**
  * 공개 신청 페이지 (#/apply) — 로그인 없이 누구나 접수. 입력 칸은 components/RequestFields (관리자 추가/수정과 공용)
+ * 3단계: 1 세대(단지·동호·연락처·평형·메모) → 2 일정(날짜·시간) → 3 확인 → 접수
  * 접수 규칙: 주말·공휴일 제외(서버 holidays 표) · 시간대별 최대 2건 — 날짜를 고르면 서버에서 현황을 받아 꽉 찬 시간대는 비활성화
+ * 주소 꼬리표: ?apt=단지명 (홈 단지 카드에서 옴 — 단지 고정) · ?src=홍보물 (QR — 항목에 "홍보: …")
  */
-const FORM_TITLE = '수도난방배관청소 접수';
+const FORM_TITLE = '세정 신청';
 const COMPANY = '(주)홈케어 깨끗한집';
+const STEPS = ['세대', '일정', '확인'];
+
+/** 1단계 검사(세대 정보만) */
+function validateUnit(f: ReqFields): string | null {
+  if (!f.apt) return '단지(아파트)를 선택하세요';
+  if (!f.dong || !f.ho) return '동·호수를 입력하세요';
+  const digits = f.phone.replace(/\D/g, '');
+  if (digits.length !== 11 || !/^010/.test(digits)) return '연락처 8자리를 모두 입력하세요 (010-0000-0000)';
+  if (!f.size) return '평형을 선택하세요 (목록이 없으면 관리자가 설정 탭에서 그 단지의 평형·가격을 등록해야 합니다)';
+  return null;
+}
 
 export default function Apply() {
   const { query } = useHash();
   const promo = cleanPromo(query.src);   // 홍보물 QR: #/apply?src=elevator → 항목에 "홍보: elevator"
-  const [f, setF] = useState<ReqFields>(EMPTY_FIELDS);
+  const aptFromHome = (query.apt ?? '').trim();
+  const apts = useApartments();
+  const [f, setF] = useState<ReqFields>({ ...EMPTY_FIELDS, apt: aptFromHome });
+  const [aptLocked, setAptLocked] = useState(!!aptFromHome);
+  const [step, setStep] = useState(0);
   const [trap, setTrap] = useState('');       // 봇 방지용 숨은 칸 — 사람은 비워 둠
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ addr: string; phone: string; wish: string; size: string } | null>(null);
   const { status, busy: statusBusy, refresh } = useSlotStatus(f.date);
   const slotFull = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
+  useEffect(() => { setErr(null); }, [f]);   // 입력을 고치면 안내문은 지움
+  // 홈에서 넘어온 단지가 목록에 없으면(중지·오타) 고정 해제하고 직접 고르게
+  useEffect(() => { if (apts && aptFromHome && !apts.some(a => a.name === aptFromHome)) { setAptLocked(false); setF(x => ({ ...x, apt: '' })); } }, [apts, aptFromHome]);
+
+  function next() {
+    setErr(null);
+    if (step === 0) { const v = validateUnit(f); if (v) return setErr(v); }
+    if (step === 1) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return setErr('받으실 날짜를 선택하세요');
+      if (f.date < today()) return setErr('오늘 이후 날짜를 선택하세요');
+      if (status?.closed) return setErr(status.closed);
+      if (!f.time) return setErr('받으실 시간을 선택하세요');
+      if (slotFull(f.time)) return setErr(`${f.time}는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요`);
+    }
+    setStep(s => s + 1); window.scrollTo(0, 0);
+  }
+  function back() { setErr(null); if (step === 0) go('/'); else { setStep(s => s - 1); window.scrollTo(0, 0); } }
 
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(null);
     if (trap) return;
+    if (step < 2) return next();
     const v = validateFields(f); if (v) return setErr(v);
     if (f.date < today()) return setErr('오늘 이후 날짜를 선택하세요');
     if (status?.closed) return setErr(status.closed);
@@ -41,10 +76,10 @@ export default function Apply() {
     } catch (ex) {
       const m = (ex as Error).message;
       setErr(/fetch|network/i.test(m) ? '연결에 실패했습니다. 잠시 후 다시 시도해 주세요' : m);
-      if (/마감|접수할 수 없/.test(m)) refresh();   // 마감·휴일 오류면 현황을 다시 받아 화면에 반영
+      if (/마감|접수할 수 없/.test(m)) { refresh(); setStep(1); }   // 마감·휴일 오류면 현황을 다시 받아 일정 단계로
     } finally { setBusy(false); }
   }
-  function reset() { setF(EMPTY_FIELDS); setErr(null); setDone(null); }
+  function reset() { setF({ ...EMPTY_FIELDS, apt: f.apt }); setErr(null); setDone(null); setStep(0); }
 
   if (done) {
     return (
@@ -65,21 +100,61 @@ export default function Apply() {
     );
   }
 
+  const wishLabel = f.date ? `${Number(f.date.slice(5, 7))}월 ${Number(f.date.slice(8, 10))}일 ${f.time}` : '';
   return (
-    <form className="card applyform" onSubmit={submit} noValidate>
+    <form className="applyform" onSubmit={submit} noValidate>
       <div className="apply-head">
-        <h2>{FORM_TITLE}</h2>
-        <div className="co">{COMPANY}</div>
-        <p className="note">국가에너지효율복원사업 프로젝트 선정 · 용인시장 표창 · 특허기술 보유 · 영업배상책임보험 1억원 가입</p>
+        <div className="row" style={{ gap: 8 }}><button type="button" className="linkbtn" onClick={back} aria-label="이전" style={{ textDecoration: 'none', fontSize: 22, lineHeight: 1 }}>‹</button><h2>{FORM_TITLE}</h2></div>
+        <span className="co">{COMPANY}</span>
+      </div>
+      <div className="stepper">
+        {STEPS.map((s, i) => (
+          <span key={s} style={{ display: 'contents' }}>
+            {i > 0 && <span className="stepline" />}
+            <span className={'step' + (i === step ? ' on' : i < step ? ' done' : '')}><span className="n">{i < step ? '✓' : i + 1}</span>{s}</span>
+          </span>
+        ))}
       </div>
       {isMock && <p className="note" style={{ margin: '0 0 12px' }}>목업 모드 — 서버에 저장되지 않습니다</p>}
 
-      <RequestFields f={f} setF={setF} status={status} statusBusy={statusBusy} enforce autoFocus />
+      {step === 0 && (
+        <div className="card">
+          <RequestFields f={f} setF={setF} status={status} statusBusy={statusBusy} enforce autoFocus section="unit" aptLocked={aptLocked} onUnlockApt={() => setAptLocked(false)} />
+        </div>
+      )}
+      {step === 1 && (
+        <>
+          <div className="card aptlock" style={{ display: 'block' }}>
+            <div className="kicker">세대 정보 ✓</div>
+            <div className="name" style={{ fontSize: 16 }}>{f.apt} {f.dong}동 {f.ho}호</div>
+            <div className="sub">{f.phone} · {f.size}</div>
+          </div>
+          <div className="card">
+            <RequestFields f={f} setF={setF} status={status} statusBusy={statusBusy} enforce section="schedule" />
+          </div>
+        </>
+      )}
+      {step === 2 && (
+        <div className="card">
+          <h3>신청 내용 확인</h3>
+          <dl className="confirm-list">
+            <dt>단지</dt><dd>{f.apt}</dd>
+            <dt>동·호수</dt><dd>{f.dong}동 {f.ho}호</dd>
+            <dt>연락처</dt><dd>{f.phone}</dd>
+            <dt>평형·가격</dt><dd>{f.size}</dd>
+            <dt>희망 일시</dt><dd>{f.date} {f.time}</dd>
+            {f.memo && <><dt>추가 요청</dt><dd>{f.memo}</dd></>}
+          </dl>
+          <p className="note" style={{ marginTop: 12 }}>접수 후 담당 기사가 연락드립니다. 내용을 고치려면 ‹ 로 돌아가세요.</p>
+        </div>
+      )}
       <div className="trap" aria-hidden="true"><input tabIndex={-1} autoComplete="off" value={trap} onChange={e => setTrap(e.target.value)} /></div>
 
-      {err && <div className="err">{err}</div>}
-      <button className="btn" type="submit" disabled={busy}>{busy ? '접수 중…' : '접수하기'}</button>
-      <p className="note" style={{ textAlign: 'center' }}>* 표시는 필수 항목입니다. 접수 후 담당 기사가 연락드립니다.</p>
+      <div className="bottombar">
+        {err && <div className="err">{err}</div>}
+        {step === 1 && f.date && f.time && <div className="sumbox"><b>{f.dong}동 {f.ho}호 · {f.size}</b><br />{wishLabel}</div>}
+        <button className="btn" type="submit" disabled={busy}>{step === 0 ? '다음 · 날짜와 시간 선택 ›' : step === 1 ? '다음 · 내용 확인 ›' : busy ? '접수 중…' : '접수하기'}</button>
+      </div>
     </form>
   );
 }

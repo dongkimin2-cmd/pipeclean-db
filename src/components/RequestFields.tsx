@@ -115,12 +115,44 @@ export function useSlotStatus(date: string) {
   return { status, busy, refresh };
 }
 
+/** 앞으로 N일의 날짜 목록 (YYYY-MM-DD, 로컬) */
+function nextDays(n: number): string[] {
+  const out: string[] = []; const d = new Date(); d.setHours(0, 0, 0, 0);
+  for (let i = 0; i < n; i++) { const x = new Date(d); x.setDate(d.getDate() + i); out.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`); }
+  return out;
+}
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 날짜 칩 스트립 — 오늘부터 4주, 주말은 흐리게(고객 화면은 선택 불가). 아래 달력 입력과 같은 값을 씀 */
+export function DateStrip({ value, onChange, enforce }: { value: string; onChange: (d: string) => void; enforce: boolean }) {
+  const days = nextDays(28);
+  return (
+    <div className="datestrip" role="listbox" aria-label="받으실 날짜">
+      {days.map((d, i) => {
+        const dt = new Date(d + 'T00:00:00'); const wk = isWeekend(d);
+        const first = i === 0 || dt.getDate() === 1;
+        return (
+          <button key={d} type="button" className={'day' + (value === d ? ' on' : '') + (wk ? ' wk' : '')} disabled={enforce && wk}
+            onClick={() => onChange(d)} role="option" aria-selected={value === d} aria-label={d}>
+            <span className="wd">{WD[dt.getDay()]}</span>
+            <span className="dn">{dt.getDate()}</span>
+            <span className="mo">{first ? `${dt.getMonth() + 1}월` : ''}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * 입력 칸 묶음. enforce=true(고객 신청) 면 주말·마감 시간대를 고를 수 없고,
  * false(관리자) 면 현황만 보여 주고 선택은 막지 않음(예외 처리는 관리자 몫)
+ * section: 'unit' = 단지·동호·연락처·평형·메모 / 'schedule' = 날짜·시간 / 생략 = 전부(관리자 폼)
+ * aptLocked: 홈에서 고른 단지를 카드로 고정 표시(변경 버튼으로 해제)
  */
-export default function RequestFields({ f, setF, status, statusBusy, enforce, autoFocus }: {
+export default function RequestFields({ f, setF, status, statusBusy, enforce, autoFocus, section, aptLocked, onUnlockApt }: {
   f: ReqFields; setF: (f: ReqFields) => void; status: SlotStatus | null; statusBusy: boolean; enforce: boolean; autoFocus?: boolean;
+  section?: 'unit' | 'schedule'; aptLocked?: boolean; onUnlockApt?: () => void;
 }) {
   const dateRef = useRef<HTMLInputElement>(null);
   const set = (k: keyof ReqFields, v: string) => setF({ ...f, [k]: v });
@@ -130,7 +162,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
   const names = (apts ?? []).map(a => a.name);
   const sizes = sizesOf(apts?.find(a => a.name === f.apt));
   // 고른 단지의 목록에 없는 평형이 선택돼 있으면(단지 변경·옛 건) 해제. 목록이 아직 없으면 그대로 둠
-  useEffect(() => { if (apts && f.size && !sizes.includes(f.size)) set('size', ''); }, [apts, f.apt]);   // eslint-disable-line react-hooks/exhaustive-deps   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (apts && f.size && !sizes.includes(f.size)) set('size', ''); }, [apts, f.apt]);   // eslint-disable-line react-hooks/exhaustive-deps
   const full = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
   const left = (t: string) => status && !status.closed ? Math.max(0, status.capacity - (status.slots[t] ?? 0)) : null;
   const blocked = (t: string) => enforce && (!!status?.closed || full(t));
@@ -141,22 +173,33 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
     const el = dateRef.current; if (!el) return;
     try { (el as HTMLInputElement & { showPicker?: () => void }).showPicker?.(); } catch { /* 지원 안 하는 브라우저는 기본 달력 아이콘 사용 */ }
   }
+  const sizeChip = (s: string) => { const m = /^(.*?)\((.+)\)$/.exec(s); return m ? <><span>{m[1]}</span><small>{m[2]}</small></> : <span>{s}</span>; };
 
-  return (
+  const unit = (
     <>
       <div className="field">
-        <label>아파트 · 동*호수 <span className="req-mark">*</span></label>
-        {!apts ? <div className="prefix-line">단지 목록 불러오는 중…</div>
-          : apts.length > 1 || (f.apt && !names.includes(f.apt))
-            ? <select className="aptsel" value={f.apt} onChange={e => set('apt', e.target.value)} aria-label="아파트">
-                <option value="">아파트를 선택하세요</option>
-                {(f.apt && !names.includes(f.apt) ? [f.apt, ...names] : names).map(a => <option key={a} value={a}>{a}</option>)}
-              </select>
-            : <div className="prefix-line">{apts[0].name}</div>}
+        {aptLocked && f.apt
+          ? <div className="card aptlock">
+              <div><div className="kicker">선택한 단지</div><div className="name">{f.apt}</div><div className="sub">{sizes.length ? '접수 중' : '평형·가격 등록 전'}</div></div>
+              {onUnlockApt && names.length > 1 && <button type="button" className="btn sm ghost" onClick={onUnlockApt}>변경</button>}
+            </div>
+          : <>
+              <label>아파트 <span className="req-mark">*</span></label>
+              {!apts ? <div className="prefix-line">단지 목록 불러오는 중…</div>
+                : apts.length > 1 || (f.apt && !names.includes(f.apt))
+                  ? <select className="aptsel" value={f.apt} onChange={e => set('apt', e.target.value)} aria-label="아파트">
+                      <option value="">아파트를 선택하세요</option>
+                      {(f.apt && !names.includes(f.apt) ? [f.apt, ...names] : names).map(a => <option key={a} value={a}>{a}</option>)}
+                    </select>
+                  : <div className="prefix-line">{apts[0].name}</div>}
+            </>}
+      </div>
+      <div className="field">
+        <label>동·호수 <span className="req-mark">*</span></label>
         <div className="unitwrap">
-          <input className="dong" inputMode="numeric" pattern="[0-9]*" value={f.dong} onChange={e => set('dong', onlyDigits(e.target.value, 4))} autoComplete="off" autoFocus={autoFocus} aria-label="동" />
+          <input className="dong" inputMode="numeric" pattern="[0-9]*" value={f.dong} onChange={e => set('dong', onlyDigits(e.target.value, 4))} autoComplete="off" autoFocus={autoFocus} aria-label="동" placeholder="103" />
           <span className="unit">동</span>
-          <input className="ho" inputMode="numeric" pattern="[0-9]*" value={f.ho} onChange={e => set('ho', onlyDigits(e.target.value, 4))} autoComplete="off" aria-label="호" />
+          <input className="ho" inputMode="numeric" pattern="[0-9]*" value={f.ho} onChange={e => set('ho', onlyDigits(e.target.value, 4))} autoComplete="off" aria-label="호" placeholder="804" />
           <span className="unit">호</span>
         </div>
       </div>
@@ -165,44 +208,61 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
         <PhoneInput value={f.phone} onChange={v => set('phone', v)} />
       </div>
       <fieldset className="field opts">
-        <legend>수도난방배관청소 평형대별 가격 <span className="req-mark">*</span></legend>
+        <legend>평형 · 가격 <span className="req-mark">*</span></legend>
         {!f.apt && apts && apts.length > 1 && <p className="note" style={{ marginTop: 0 }}>아파트를 먼저 선택하면 그 단지의 평형·가격이 표시됩니다</p>}
         {f.apt && apts && !sizes.length && <p className="note" style={{ marginTop: 0 }}>이 단지의 평형·가격이 아직 등록되지 않았습니다. {enforce ? '전화로 문의해 주세요.' : '설정 탭에서 등록하세요.'}</p>}
-        {(f.apt ? sizes : []).map(s => (
-          <label key={s} className={'opt' + (f.size === s ? ' on' : '')}>
-            <input type="radio" name="size" value={s} checked={f.size === s} onChange={() => set('size', s)} /><span>{s}</span>
-          </label>
-        ))}
+        <div className="optgrid">
+          {(f.apt ? sizes : []).map(s => (
+            <label key={s} className={'opt' + (f.size === s ? ' on' : '')}>
+              <input type="radio" name="size" value={s} checked={f.size === s} onChange={() => set('size', s)} />{sizeChip(s)}
+            </label>
+          ))}
+        </div>
+        {f.apt && sizes.length > 0 && <p className="note">이 단지에 등록된 평형·가격만 표시됩니다</p>}
       </fieldset>
+    </>
+  );
+  const memo = (
+    <div className="field">
+      <label>추가 요청 및 문의사항 <span className="note" style={{ display: 'inline', fontWeight: 500 }}>(선택, {MEMO_MAX}자 이내)</span></label>
+      <textarea value={f.memo} onChange={e => set('memo', e.target.value.slice(0, MEMO_MAX))} rows={3} maxLength={MEMO_MAX} placeholder="예: 온수가 잘 안 나와요, 오전 방문 희망" />
+    </div>
+  );
+  const schedule = (
+    <>
       <div className="field">
-        <label>수도난방배관 청소 받으실 요일 <span className="req-mark">*</span></label>
+        <label>받으실 날짜 <span className="req-mark">*</span></label>
+        <DateStrip value={f.date} onChange={d => set('date', d)} enforce={enforce} />
         {/* 달력에서만 고르게: 키보드 입력·붙여넣기 차단, 칸을 누르면 달력 열기 */}
         <div className="datewrap">
-          <input ref={dateRef} type="date" value={f.date} min={enforce ? today() : undefined} onChange={e => set('date', e.target.value)}
+          <span className="lbl">다른 날짜</span>
+          <input ref={dateRef} type="date" value={f.date} min={enforce ? today() : undefined} onChange={e => set('date', e.target.value)} aria-label="날짜 직접 선택"
             onKeyDown={e => { if (!['Tab', 'Escape', 'Enter', ' '].includes(e.key)) e.preventDefault(); if (e.key === 'Enter' || e.key === ' ') openPicker(); }}
             onPaste={e => e.preventDefault()} onClick={openPicker} />
         </div>
         {status?.closed
           ? <div className="slot-closed">{status.closed}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
-          : <p className="note">주말·공휴일은 접수할 수 없습니다. 시간대마다 최대 {status?.capacity ?? 2}건까지 접수됩니다.</p>}
+          : <p className="note">주말·공휴일은 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 2}세대</p>}
       </div>
       <fieldset className="field opts">
-        <legend>수도난방배관 청소 받으실 시간 <span className="req-mark">*</span>{statusBusy && <span className="note" style={{ display: 'inline', marginLeft: 6 }}>현황 확인 중…</span>}</legend>
-        {TIMES.map(t => {
-          const off = blocked(t); const isFull = !!status?.closed || full(t);
-          return (
-            <label key={t} className={'opt' + (f.time === t ? ' on' : '') + (off ? ' off' : '')}>
-              <input type="radio" name="time" value={t} checked={f.time === t} disabled={off} onChange={() => set('time', t)} />
-              <span>{t}</span>
-              {status && !status.closed && <span className={'slot-tag' + (isFull ? ' full' : '')}>{isFull ? '마감' : `잔여 ${left(t)}건`}</span>}
-            </label>
-          );
-        })}
+        <legend>받으실 시간 <span className="req-mark">*</span>{statusBusy && <span className="note" style={{ display: 'inline', marginLeft: 6 }}>현황 확인 중…</span>}</legend>
+        <div className="optgrid two">
+          {TIMES.map(t => {
+            const off = blocked(t); const isFull = !!status?.closed || full(t);
+            return (
+              <label key={t} className={'opt' + (f.time === t ? ' on' : '') + (off ? ' off' : '')}>
+                <input type="radio" name="time" value={t} checked={f.time === t} disabled={off} onChange={() => set('time', t)} />
+                <span>{t}</span>
+                {status && !status.closed && <span className={'slot-tag' + (isFull ? ' full' : '')}>{isFull ? '마감' : `잔여 ${left(t)}`}</span>}
+              </label>
+            );
+          })}
+        </div>
       </fieldset>
-      <div className="field">
-        <label>추가 요청 및 문의사항 <span className="note" style={{ display: 'inline', fontWeight: 400 }}>(선택, {MEMO_MAX}자 이내)</span></label>
-        <textarea value={f.memo} onChange={e => set('memo', e.target.value.slice(0, MEMO_MAX))} rows={3} maxLength={MEMO_MAX} />
-      </div>
     </>
   );
+
+  if (section === 'unit') return <>{unit}{memo}</>;
+  if (section === 'schedule') return schedule;
+  return <>{unit}{schedule}{memo}</>;
 }

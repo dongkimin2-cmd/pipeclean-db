@@ -129,10 +129,10 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
               <select value={mat} onChange={e => setMat(e.target.value)}>{MATERIALS.map(m => <option key={m} value={m}>{m || '선택 안 함'}</option>)}</select></div>
           </div>
         </div>
-        <SystemInput name="수도배관 (급수)" on={useS} setOn={setUseS} d={sd} setD={setSd} c={sc} setC={setSc}
+        <SystemInput name="수도배관" limit="기준 0.5 NTU" on={useS} setOn={setUseS} d={sd} setD={setSd} c={sc} setC={setSc}
           pd={photos.s_dirty} pc={photos.s_clean} pickD={f => pick('s_dirty', f)} pickC={f => pick('s_clean', f)}
           rmD={() => setPhotos(p => ({ ...p, s_dirty: EMPTY }))} rmC={() => setPhotos(p => ({ ...p, s_clean: EMPTY }))} sys="s" />
-        <SystemInput name="난방배관" on={useH} setOn={setUseH} d={hd} setD={setHd} c={hc} setC={setHc}
+        <SystemInput name="난방배관" limit="기준 10 NTU" on={useH} setOn={setUseH} d={hd} setD={setHd} c={hc} setC={setHc}
           pd={photos.h_dirty} pc={photos.h_clean} pickD={f => pick('h_dirty', f)} pickC={f => pick('h_clean', f)}
           rmD={() => setPhotos(p => ({ ...p, h_dirty: EMPTY }))} rmC={() => setPhotos(p => ({ ...p, h_clean: EMPTY }))} sys="h" />
         <div className="field wide" style={{ marginTop: 8 }}><label>비고 <span style={{ fontWeight: 400 }}>(선택)</span></label><input value={memo} onChange={e => setMemo(e.target.value)} placeholder="특이사항" /></div>
@@ -143,8 +143,8 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
 }
 
 /* ── 계통 하나(수도/난방)의 입력 블록 ── */
-function SystemInput({ name, on, setOn, d, setD, c, setC, pd, pc, pickD, pickC, rmD, rmC, sys }: {
-  name: string; on: boolean; setOn: (v: boolean) => void;
+function SystemInput({ name, limit, on, setOn, d, setD, c, setC, pd, pc, pickD, pickC, rmD, rmC, sys }: {
+  name: string; limit: string; on: boolean; setOn: (v: boolean) => void;
   d: string; setD: (v: string) => void; c: string; setC: (v: string) => void;
   pd: Photo; pc: Photo; pickD: (f: File | undefined) => void; pickC: (f: File | undefined) => void;
   rmD: () => void; rmC: () => void; sys: 's' | 'h';
@@ -156,13 +156,13 @@ function SystemInput({ name, on, setOn, d, setD, c, setC, pd, pc, pickD, pickC, 
   return (
     <div className={'sys' + (on ? '' : ' off')}>
       <div className="syshead">
-        <b>{name}</b><span className="sp" />
+        <b>{name}<small>{limit}</small></b><span className="sp" />
         <label><input type="checkbox" checked={on} onChange={e => setOn(e.target.checked)} />시공함</label>
       </div>
       {on && <>
         <div className="ntu">
-          <div className="d"><label>청소 중 녹물 탁도 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={d} onChange={e => setD(e.target.value)} /></div>
-          <div className="c"><label>세정 후 탁도 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={c} onChange={e => setC(e.target.value)} /></div>
+          <div className="d"><label>세정 전 · 녹물 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={d} onChange={e => setD(e.target.value)} /></div>
+          <div className="c"><label>세정 후 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={c} onChange={e => setC(e.target.value)} /></div>
         </div>
         {res && (
           <div className="sysline">

@@ -6,6 +6,7 @@ import RequestFields, { EMPTY_FIELDS, parseRequest, toInput, useSlotStatus, vali
 import { useMe } from '../lib/auth';
 import { addDispatchEvent, googleEnabled, syncRequests, toRow } from '../lib/google';
 import { useRequests } from '../lib/data';
+import { today } from '../lib/format';
 import type { ReqStatus, Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
@@ -24,6 +25,7 @@ export default function Requests() {
   const t = useListTools(base, { withAssignee: admin, keepNewFirst: admin && filter === '진행' });
   const L = t.items;
   const count = (st: '신규' | '출동중') => requests.filter(r => r.status === st).length;
+  const todayCount = requests.filter(r => r.status !== '완료' && r.wish.startsWith(today())).length;   // 오늘 방문 예정
 
   async function dispatch(r: Request) {
     try {
@@ -46,10 +48,17 @@ export default function Requests() {
   return (
     <section>
       {admin && (
+        <div className="stat">
+          <div className="new"><b>{count('신규')}</b><small>신규</small></div>
+          <div className="go"><b>{count('출동중')}</b><small>출동 중</small></div>
+          <div><b>{todayCount}</b><small>오늘 방문</small></div>
+        </div>
+      )}
+      {admin && (
         <div className="filters">
           {([['진행', '진행 중'], ['신규', '신규'], ['출동중', '출동중']] as const).map(([k, label]) => (
             <button key={k} className={filter === k ? 'on' : ''} onClick={() => changeFilter(k)}>
-              {label}{k === '진행' ? '' : <span className="n">{count(k)}</span>}
+              {label}
             </button>
           ))}
         </div>
@@ -114,7 +123,7 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
 
   return (
     <form className="card narrow" onSubmit={submit} noValidate>
-      <h3 style={{ margin: '0 0 10px', fontSize: 15, color: 'var(--deep)' }}>{isNew ? '신청 수동 추가' : '신청 수정'}</h3>
+      <h3>{isNew ? '신청 수동 추가' : '신청 수정'}</h3>
       {legacy && <div className="warn">기존 주소 "{r!.addr}" 는 동·호수 형식으로 읽지 못했습니다. 아래에 다시 입력하면 새 형식으로 저장됩니다.</div>}
       <RequestFields f={f} setF={setF} status={slot.status} statusBusy={slot.busy} enforce={false} autoFocus={isNew} />
       {!isNew && (
