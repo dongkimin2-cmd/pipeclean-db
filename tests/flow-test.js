@@ -90,7 +90,8 @@ const base = process.argv[2];
   // 2. 신청 목록 → 출동 시작 (첫 카드 = 방금 #/apply 로 접수한 건)
   await page.click('nav button >> nth=1'); await page.waitForTimeout(300);
   out.newCardsBefore = await page.locator('.req.st-신규').count();
-  out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')) }));
+  out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')), wish: c.querySelector('.pill.wish')?.textContent ?? '' }));
+  out.cardWishHasDow = /^희망 \d{4}-\d{2}-\d{2}\([일월화수목금토]\) \d{1,2}:\d{2}~\d{1,2}:\d{2}$/.test(out.webCard.wish);   // 카드 희망 일시에 요일 표시
   await page.click('.req.st-신규 >> text=출동 시작'); await page.waitForTimeout(400);
   out.newCardsAfter = await page.locator('.req.st-신규').count();
   // 3. 진행 중 → 시공 결과 입력

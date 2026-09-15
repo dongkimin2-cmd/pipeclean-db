@@ -10,6 +10,21 @@ export const fmtTs = (iso: string | null | undefined) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+/** "YYYY-MM-DD" → 요일 한 글자("수"), 형식이 아니면 '' */
+export const dow = (day: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day); if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return isNaN(d.getTime()) ? '' : DOW[d.getDay()];
+};
+/** 희망 일시 "2026-09-17 11:00~13:00" → "2026-09-17(목) 11:00~13:00" (날짜만이면 날짜+요일, 형식이 아니면 그대로) */
+export const fmtWish = (wish: string | null | undefined) => {
+  if (!wish) return '';
+  const m = /^(\d{4}-\d{2}-\d{2})(.*)$/.exec(wish.trim()); if (!m) return wish;
+  const w = dow(m[1]);
+  return w ? `${m[1]}(${w})${m[2]}` : wish;
+};
+
 /** 소수 1자리, 없으면 — */
 export const f1 = (v: number | string | null | undefined) => (v === null || v === undefined || v === '') ? '—' : Number(v).toFixed(1);
 export const f0 = (v: number | string | null | undefined) => (v === null || v === undefined || v === '') ? '—' : Number(v).toFixed(0);

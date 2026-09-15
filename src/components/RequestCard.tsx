@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Request } from '../lib/types';
-import { fmtTs, mapHref, telHref } from '../lib/format';
+import { fmtTs, fmtWish, mapHref, telHref } from '../lib/format';
 
 export function MapLink({ addr }: { addr: string }) {
   return <a className="btn sm ghost" style={{ textDecoration: 'none' }} href={mapHref(addr)} target="_blank" rel="noreferrer">지도</a>;
@@ -25,7 +25,7 @@ export default function RequestCard({ r, showAssignee, actions }: { r: Request; 
         {items.map((s, i) => <span key={i}><span className="sep">· </span>{s}</span>)}
       </div>
       <div className="rbot">
-        {r.wish ? <span className="pill wish">희망 {r.wish}</span> : <span />}
+        {r.wish ? <span className="pill wish">희망 {fmtWish(r.wish)}</span> : <span />}
         <div className="racts">{actions}</div>
       </div>
     </div>
