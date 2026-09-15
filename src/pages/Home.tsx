@@ -1,5 +1,5 @@
 import { useApartments } from '../components/RequestFields';
-import { LogoMark } from '../components/Logo';
+import { Logo, APP_NAME } from '../components/Logo';
 import { go } from '../lib/router';
 import type { ApartmentPublic } from '../lib/types';
 
@@ -13,7 +13,7 @@ export default function Home() {
   return (
     <div className="home">
       <div className="home-bar">
-        <div className="logo"><LogoMark size={30} />KEP</div>
+        <div className="logo"><Logo height={40} /><span className="sr">{APP_NAME}</span></div>
         <button type="button" className="home-login" onClick={() => go('/login')}>기사 로그인</button>
       </div>
       <div className="hero">

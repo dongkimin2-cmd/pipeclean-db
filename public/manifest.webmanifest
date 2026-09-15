@@ -1,6 +1,6 @@
 {
-  "name": "KEP",
-  "short_name": "KEP",
+  "name": "홈케어 깨끗한집",
+  "short_name": "깨끗한집",
   "description": "수도·난방배관 세정 신청",
   "start_url": "/",
   "display": "standalone",

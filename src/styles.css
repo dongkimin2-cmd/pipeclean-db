@@ -21,10 +21,12 @@ header{position:sticky;top:0;z-index:10;background:color-mix(in srgb, var(--bg) 
 .hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:38px}
 header h1{margin:0;font-size:18px;font-weight:800;color:var(--ink);letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
 header h1 .dot{width:26px;height:26px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--deep));display:inline-block;flex:none}
+header h1 .applogo{height:36px;width:auto}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 header h1 .rolechip{font-size:12px;font-weight:700;color:var(--ink2);background:#E8EEF5;border-radius:999px;padding:2px 9px;height:22px;line-height:18px}
 .userchip{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink2)}
 .userchip span{font-weight:700;color:var(--ink)}
-.userchip button{background:var(--surface);border:1.5px solid var(--line);color:var(--ink2);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.userchip button{background:var(--surface);border:1.5px solid var(--line);color:var(--ink2);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;flex:none}
 /* 탭: 모바일은 하단 고정 탭바, PC 는 헤더 아래 가로 탭 */
 nav.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:12;display:flex;justify-content:space-around;background:var(--surface);border-top:1px solid var(--line);
   padding:8px 8px calc(8px + env(safe-area-inset-bottom));margin:0}
@@ -187,7 +189,7 @@ input.ro:focus{box-shadow:none;border-color:var(--line)}
 .tech .btn.sm{white-space:nowrap;padding:0 12px}
 .tech>.note{flex:1 1 100%;margin:0}
 @media (min-width:600px){.tech{flex-wrap:wrap}.tech .tinfo{flex:1 1 220px}.tech .trole{margin-right:0}}
-@media (max-width:420px){ .userchip span{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
+@media (max-width:420px){ .userchip{gap:5px} .userchip span{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .userchip button{padding:5px 9px} header h1 .applogo{height:32px} header h1{gap:6px} }
 .card>h3{margin:0 0 6px;font-size:17px;font-weight:800;color:var(--ink)}
 
 /* ── PC ── */
