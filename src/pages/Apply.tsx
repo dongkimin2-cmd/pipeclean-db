@@ -95,7 +95,10 @@ export default function Apply() {
           <dt>평형·가격</dt><dd>{done.size}</dd>
           <dt>희망 일시</dt><dd>{done.wish}</dd>
         </dl>
-        <button className="btn ghost" type="button" onClick={reset} style={{ marginTop: 14 }}>다른 세대 추가 접수</button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
+          <button className="btn" type="button" onClick={() => go('/')}>처음 화면으로</button>
+          <button className="btn ghost" type="button" onClick={reset}>다른 세대 추가 접수</button>
+        </div>
       </div>
     );
   }
