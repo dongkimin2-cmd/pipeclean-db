@@ -174,16 +174,19 @@ input.ro:focus{box-shadow:none;border-color:var(--line)}
 .pending{max-width:480px;margin:8vh auto 0;text-align:center}
 .pending h2{color:var(--ink);font-size:20px;margin:0 0 8px;font-weight:800}
 .pending p{color:var(--ink2);margin:0 0 18px}
-.tech{display:flex;align-items:center;gap:10px;background:var(--surface);border-radius:16px;padding:14px 16px;margin-bottom:8px;box-shadow:var(--shadow);flex-wrap:wrap}
-.tech .tinfo{flex:1;min-width:0}
-.tech .tname{font-weight:800;color:var(--ink);font-size:16px}
-.tech .temail{font-size:13px;color:var(--muted);word-break:break-all}
-.tech .temail a{color:var(--ink2);text-decoration:none;font-weight:600}
+/* 기사·단지 카드: 모바일은 정보(이름·이메일·연락처·가입일)가 한 줄 전체를 쓰고 역할 알약·버튼은 아래 줄, PC 는 한 줄 */
+.tech{display:flex;align-items:center;gap:8px 8px;background:var(--surface);border-radius:16px;padding:14px 16px;margin-bottom:8px;box-shadow:var(--shadow);flex-wrap:wrap}
+.tech .tinfo{flex:1 1 100%;min-width:0}
+.tech .tname{font-weight:800;color:var(--ink);font-size:16px;line-height:1.3}
+.tech .temail{font-size:13px;color:var(--muted);word-break:break-all;line-height:1.5;margin-top:2px}
+.tech .temail a{color:var(--ink2);text-decoration:none;font-weight:600;white-space:nowrap}
 .tech .tdate{display:block;font-size:12px;color:var(--muted)}
-.tech .trole{font-size:12px;font-weight:800;padding:3px 10px;border-radius:99px;background:#EEF2F6;color:var(--ink2)}
+.tech .trole{font-size:12px;font-weight:800;padding:3px 10px;border-radius:99px;background:#EEF2F6;color:var(--ink2);margin-right:auto}
 .tech .trole.admin{background:var(--soft);color:var(--deep)}
 .tech.wait{box-shadow:var(--shadow),inset 0 0 0 1.5px var(--rust-line)}
-.tech .btn.sm{white-space:nowrap}
+.tech .btn.sm{white-space:nowrap;padding:0 12px}
+.tech>.note{flex:1 1 100%;margin:0}
+@media (min-width:600px){.tech{flex-wrap:wrap}.tech .tinfo{flex:1 1 220px}.tech .trole{margin-right:0}}
 @media (max-width:420px){ .userchip span{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
 .card>h3{margin:0 0 6px;font-size:17px;font-weight:800;color:var(--ink)}
 

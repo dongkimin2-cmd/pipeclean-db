@@ -82,7 +82,7 @@ export default function Settings() {
           : !shown.length ? <div className="empty"><b>조건에 맞는 단지가 없습니다</b>검색어나 필터를 바꿔 보세요.</div>
           : pg.items.map(a => (
             <div key={a.id} className={'tech' + (a.active ? '' : ' wait')}>
-              <div style={{ flex: 1 }}>
+              <div className="tinfo">
                 <div className="tname">{a.name}</div>
                 <div className="note" style={{ marginTop: 2 }}>{a.active ? '접수 중' : '접수 중지'}{!a.sizes.length && ' · 평형·가격 미등록(접수 불가)'}</div>
               </div>
