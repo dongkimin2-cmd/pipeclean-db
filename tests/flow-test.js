@@ -116,6 +116,7 @@ const base = process.argv[2];
   await page.click('.chk-foot .btn:not(.ghost)'); await page.waitForTimeout(400);
   out.addr = await page.inputValue('.form-card input[placeholder^="예:"]');
   out.addrPlaceholder = await page.getAttribute('.form-card input[placeholder^="예:"]', 'placeholder');
+  out.builtYearRo = await page.inputValue('.form-card input[title^="설정 탭"]'); out.yearInputs = await page.locator('.form-card input[type=number][placeholder^="예: 1"]').count();   // 준공연도 입력란 없음, 단지 정보로 채움
   await page.locator('.sys').nth(1).locator('input[type=checkbox]').uncheck();
   const inputs = page.locator('.sys').nth(0).locator('input[type=number]');
   await inputs.nth(0).fill('45'); await inputs.nth(1).fill('0.31');
@@ -221,6 +222,16 @@ const base = process.argv[2];
   await shot('12-stats');
   await page.click('.period button:has-text("주간")'); await page.waitForTimeout(400);
   out.statsKpisWeek = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent));
+  // 8-4. 완료 기록 탭: 완료 건 표(리포트 저장한 건 + 목업 완료 건) · 검색 · CSV 버튼
+  await page.click('nav button:has-text("완료 기록")'); await page.waitForTimeout(500);
+  out.doneHash = page.url().split('#')[1];
+  out.doneRows = await page.locator('table.donetbl tbody tr').count();
+  out.doneFirst = await page.locator('table.donetbl tbody tr').first().locator('td').allTextContents();
+  out.doneCsvBtn = await page.textContent('.done .stats-tools .btn');
+  await page.fill('.done input[aria-label="완료 검색"]', '104동'); await page.waitForTimeout(250);
+  out.doneSearch = await page.locator('table.donetbl tbody tr').count(); out.doneSum = await page.textContent('.done .reqsum');
+  await page.fill('.done input[aria-label="완료 검색"]', ''); await page.waitForTimeout(200);
+  await shot('13-done');
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();

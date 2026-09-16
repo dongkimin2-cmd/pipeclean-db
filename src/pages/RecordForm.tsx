@@ -6,7 +6,7 @@ import { systemResults } from '../lib/domain';
 import { num, today } from '../lib/format';
 import { googleEnabled, submitReport } from '../lib/google';
 import { compressPhoto } from '../lib/photo';
-import type { PhotoSlot, RecordData, RecordInput, Request } from '../lib/types';
+import type { Apartment, PhotoSlot, RecordData, RecordInput, Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 interface Photo { blob: Blob | null; url: string | null }
@@ -23,7 +23,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const { reload } = useRequests();
   const [date, setDate] = useState(today());
   const [addr, setAddr] = useState('');
-  const [year, setYear] = useState('');
+  const [apts, setApts] = useState<Apartment[]>([]);   // 준공연도는 설정 탭 단지 정보에서 가져옴(입력란 없음)
   const [mat, setMat] = useState('');
   const [useS, setUseS] = useState(true);    // 수도배관 시공 여부
   const [useH, setUseH] = useState(true);    // 난방배관 시공 여부
@@ -36,11 +36,14 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const [busy, setBusy] = useState(false);
 
   function reset() {
-    setDate(today()); setAddr(''); setYear(''); setMat('');
+    setDate(today()); setAddr(''); setMat('');
     setUseS(true); setUseH(true); setSd(''); setSc(''); setHd(''); setHc(''); setMemo('');
     setPhotos(EMPTY_SET); setClient({ name: '', phone: '' }); setLinkReq(null);
   }
 
+  useEffect(() => { api.adminListApartments().then(setApts).catch(() => {}); }, [taskSeq]);   // 단지 정보(준공연도)
+  // 주소가 속한 단지의 준공연도 (단지명이 주소 앞에 붙음)
+  const builtYear = apts.filter(a => addr === a.name || addr.startsWith(a.name + ' ')).sort((a, b) => b.name.length - a.name.length)[0]?.built_year ?? null;
   // 새 작업이 들어오면 폼을 비우고 채움 (이전 입력값 잔존 방지)
   useEffect(() => {
     if (!task) return;
@@ -78,7 +81,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     if (eH) return toast(eH);
     const input: RecordInput = {
       request_id: linkReq?.id ?? null, work_date: date, addr: addr.trim(),
-      completion_year: num(year) === null ? null : Math.round(num(year)!), pipe_material: mat,
+      completion_year: builtYear, pipe_material: mat,   // 준공연도 = 단지 정보(설정 탭)
       worker_name: me.name, client_name: client.name, client_phone: client.phone,
       s_dirty: useS ? num(sd) : null, s_clean: useS ? num(sc) : null,
       h_dirty: useH ? num(hd) : null, h_clean: useH ? num(hc) : null,
@@ -124,9 +127,10 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
           <input value={[me.name, me.phone].filter(Boolean).join(' · ')} readOnly tabIndex={-1} className="ro" title="로그인한 기사 계정으로 고정됩니다" /></div>
         <div className="field wide">
           <div className="two">
-            <div><label>준공연도 <span style={{ fontWeight: 400 }}>(선택)</span></label><input type="number" inputMode="numeric" placeholder="예: 1995" value={year} onChange={e => setYear(e.target.value)} /></div>
             <div><label>배관 재질 <span style={{ fontWeight: 400 }}>(선택)</span></label>
               <select value={mat} onChange={e => setMat(e.target.value)}>{MATERIALS.map(m => <option key={m} value={m}>{m || '선택 안 함'}</option>)}</select></div>
+            <div><label>준공연도 <span style={{ fontWeight: 400 }}>(단지 정보)</span></label>
+              <input value={builtYear ? builtYear + '년' : '미입력 — 설정 탭 단지 정보'} readOnly tabIndex={-1} className="ro" title="설정 탭의 단지 정보에서 가져옵니다" /></div>
           </div>
         </div>
         <SystemInput name="수도배관" limit="기준 0.5 NTU" on={useS} setOn={setUseS} d={sd} setD={setSd} c={sc} setC={setSc}

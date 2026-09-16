@@ -384,8 +384,8 @@ table.recent td.addr{white-space:normal;min-width:160px;font-weight:700}
 table.recent .num{text-align:right;font-variant-numeric:tabular-nums}
 table.recent .pill{font-size:11.5px;padding:2px 9px}
 table.recent td.empty{text-align:center;color:var(--muted);padding:22px;background:none;box-shadow:none}
-.stats p.muted{font-size:13px;color:var(--muted);margin:6px 2px}
-.stats p.small{font-size:12px;margin-top:10px}
+.stats p.muted,.done p.muted{font-size:13px;color:var(--muted);margin:6px 2px}
+.stats p.small,.done p.small{font-size:12px;margin-top:10px}
 .aptcards{display:grid;grid-template-columns:1fr;gap:12px}
 .aptcard{background:var(--surface);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow);min-width:0}
 .aptcard .aptname{font-size:16px;font-weight:800;margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -429,3 +429,13 @@ table.recent td.empty{text-align:center;color:var(--muted);padding:22px;backgrou
 .chk-foot{margin-top:10px}
 .chk-foot .btn{flex:1;height:48px}
 @media (min-width:900px){.chk-modal{align-items:center}}
+
+/* ---- 완료 기록(#/done, 관리자) 표 ---- */
+.done .toolbar{margin-bottom:6px}
+table.donetbl{min-width:1180px;font-size:12.5px}
+table.donetbl th small{display:block;font-weight:600;color:var(--muted);font-size:10.5px}
+table.donetbl td.memo{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+table.donetbl td.chk span{display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border-radius:6px;font-size:11px;font-weight:800;margin-right:3px}
+table.donetbl td.chk .ok{background:#E8F7EE;color:var(--go)} table.donetbl td.chk .no{background:#EEF1F5;color:var(--muted)}
+table.donetbl td.links a{margin-right:8px;font-weight:700}
+nav.tabbar button{font-size:10.5px}
