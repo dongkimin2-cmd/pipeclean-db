@@ -1,60 +1,190 @@
-/** 관리자 · 현황 대시보드(#/stats)
- *  전체: 총 매출 · 총 광고비 · 총 예약 건수 · 총 시공 건수
- *  단지별 카드: 단지명 · 주소 · 세대 수 · 준공연도 · 난방방식(설정 탭에서 입력) + 단지 매출 · 예약 · 시공 · 광고비
- *  매출 = 시공 완료 건의 평형 가격("25평형(300,000원)") 합계 · 예약 = 삭제되지 않은 모든 신청(신규·출동중·완료) · 시공 = 완료 건 · 광고비 = 설정 탭의 단지별 누적 광고비 */
+/** 관리자 · 현황 대시보드(#/stats) — 사용자 참고 시안(깨집앱/analytics.html, BI 대시보드) 구성을 앱 테마로 옮김
+ *  기간(주간·월간·분기·연간·전체, 신청일 기준) → 지표 카드(총 매출·총 예약·총 시공·완료율·평균 객단가·총 광고비, 이전 기간 대비 증감)
+ *  → 그래프(매출 추이 · 예약 추이 · 단지별 매출 · 평형별 예약 · 기사별 실적 · 요일별 예약) → 최근 예약 표 → 단지별 현황 카드(단지 정보 + 매출·예약·시공·광고비)
+ *  매출 = 시공 완료 건의 평형 가격("25평형(300,000원)") 합계 · 예약 = 삭제되지 않은 모든 신청 · 시공 = 완료 건 · 광고비 = 설정 탭 단지별 누적(기간 무관) */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import ChartBox, { GRID, SERIES } from '../components/ChartBox';
 import { useRequests } from '../lib/data';
-import { mapQuery } from '../lib/format';
+import { dow, fmtTs, fmtWish, mapQuery } from '../lib/format';
 import type { Apartment, Request } from '../lib/types';
 import { useUi } from '../lib/ui';
+
+type Period = 'week' | 'month' | 'quarter' | 'year' | 'all';
+const PERIODS: [Period, string, number][] = [['week', '주간', 7], ['month', '월간', 30], ['quarter', '분기', 91], ['year', '연간', 365], ['all', '전체', 0]];
+const DOWS = ['월', '화', '수', '목', '금', '토', '일'];
 
 /** 신청 항목에서 가격(원) — "평형·가격: 25평형(300,000원)" → 300000, 없으면 0 */
 export const priceOf = (r: Request) => { const m = /(\d[\d,]*)\s*원\)/.exec(r.extras); return m ? Number(m[1].replace(/,/g, '')) : 0; };
 /** 주소에서 단지명(동·호수 제거) */
-export const aptOf = (r: Request) => mapQuery(r.addr).trim();
+export const aptOf = (r: Request) => mapQuery(r.addr).trim() || '(단지 미상)';
+/** 평형대: "25평형" → "20평대" */
+export const sizeBandOf = (r: Request) => { const m = /(\d+)\s*평형/.exec(r.extras); return m ? `${Math.floor(Number(m[1]) / 10) * 10}평대` : '미지정'; };
 export const won = (n: number) => n.toLocaleString('ko-KR') + '원';
+const isDone = (r: Request) => r.status === '완료';
+const revenue = (list: Request[]) => list.filter(isDone).reduce((s, r) => s + priceOf(r), 0);
+const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
-interface Kpi { sales: number; booked: number; done: number }
-function kpi(list: Request[]): Kpi {
-  const done = list.filter(r => r.status === '완료');
-  return { sales: done.reduce((s, r) => s + priceOf(r), 0), booked: list.length, done: done.length };
+/** 기간 시작/끝(신청일 기준). 이전 기간 = 같은 길이만큼 앞 */
+function ranges(p: Period) {
+  const days = PERIODS.find(x => x[0] === p)![2];
+  if (!days) return null;
+  const end = addDays(startOfDay(new Date()), 1);   // 내일 0시 (오늘 포함)
+  const start = addDays(end, -days);
+  return { start, end, prevStart: addDays(start, -days), prevEnd: start };
+}
+const within = (r: Request, a: Date, b: Date) => { const t = new Date(r.submitted_at).getTime(); return t >= a.getTime() && t < b.getTime(); };
+
+/** 추이 그래프의 구간: 주간·월간 = 일별, 분기 = 주별, 연간·전체 = 월별 */
+function buckets(list: Request[], p: Period) {
+  const rg = ranges(p);
+  const out: { label: string; from: Date; to: Date }[] = [];
+  if (p === 'week' || p === 'month') {
+    for (let d = rg!.start; d < rg!.end; d = addDays(d, 1)) out.push({ label: `${d.getMonth() + 1}/${d.getDate()}`, from: d, to: addDays(d, 1) });
+  } else if (p === 'quarter') {
+    for (let d = rg!.start; d < rg!.end; d = addDays(d, 7)) out.push({ label: `${d.getMonth() + 1}/${d.getDate()}~`, from: d, to: addDays(d, 7) });
+  } else {
+    const first = p === 'year' ? rg!.start : (list.length ? new Date(Math.min(...list.map(r => new Date(r.submitted_at).getTime()))) : new Date());
+    let d = new Date(first.getFullYear(), first.getMonth(), 1); const end = new Date();
+    while (d <= end) { const n = new Date(d.getFullYear(), d.getMonth() + 1, 1); out.push({ label: `${String(d.getFullYear()).slice(2)}.${d.getMonth() + 1}`, from: d, to: n }); d = n; }
+  }
+  return out.map(b => { const rs = list.filter(r => within(r, b.from, b.to)); return { label: b.label, booked: rs.length, sales: revenue(rs) }; });
+}
+
+function groupCount(list: Request[], keyOf: (r: Request) => string, order?: string[]) {
+  const m = new Map<string, number>();
+  for (const r of list) { const k = keyOf(r); m.set(k, (m.get(k) ?? 0) + 1); }
+  const keys = order ? order.filter(k => m.has(k)) : [...m.keys()].sort((a, b) => (m.get(b)! - m.get(a)!) || a.localeCompare(b, 'ko'));
+  return { labels: keys, values: keys.map(k => m.get(k)!) };
+}
+
+/** 증감 표시: 이전 기간 대비 % (전체 기간이면 '누적') */
+function Change({ cur, prev, pct, all }: { cur: number; prev: number; pct?: boolean; all: boolean }) {
+  if (all) return <span className="kchg flat">누적 전체</span>;
+  if (!prev && !cur) return <span className="kchg flat">— 이전 기간 대비</span>;
+  const diff = pct ? cur - prev : prev ? (cur - prev) / prev * 100 : 100;
+  const cls = Math.abs(diff) < 0.5 ? 'flat' : diff > 0 ? 'up' : 'down';
+  const txt = Math.abs(diff) < 0.5 ? '변동 없음' : `${diff > 0 ? '▲' : '▼'} ${Math.abs(Math.round(diff))}${pct ? '%p' : '%'}`;
+  return <span className={'kchg ' + cls}>{txt} <em>이전 기간 대비</em></span>;
 }
 
 export default function Stats() {
-  const { requests, loading, error } = useRequests();
+  const { requests, loading, error, reload } = useRequests();
   const { toast } = useUi();
+  const [period, setPeriod] = useState<Period>('month');
   const [apts, setApts] = useState<Apartment[] | null>(null);
   useEffect(() => { api.adminListApartments().then(setApts).catch(e => toast('단지 목록 불러오기 실패: ' + e.message)); }, [requests.length]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const list = useMemo(() => requests.filter(r => !r.deleted_at), [requests]);
-  const all = kpi(list);
+  const all = useMemo(() => requests.filter(r => !r.deleted_at), [requests]);
+  const rg = ranges(period);
+  const list = useMemo(() => rg ? all.filter(r => within(r, rg.start, rg.end)) : all, [all, period]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const prev = useMemo(() => rg ? all.filter(r => within(r, rg.prevStart, rg.prevEnd)) : [], [all, period]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const isAll = period === 'all';
+
+  // 지표
+  const k = { sales: revenue(list), booked: list.length, done: list.filter(isDone).length };
+  const pk = { sales: revenue(prev), booked: prev.length, done: prev.filter(isDone).length };
+  const rate = (x: typeof k) => x.booked ? Math.round(x.done / x.booked * 100) : 0;
+  const avg = (x: typeof k) => x.done ? Math.round(x.sales / x.done) : 0;
   const adTotal = (apts ?? []).reduce((s, a) => s + (a.ad_cost || 0), 0);
-  // 단지별: 등록된 단지(설정 탭) 순서대로 + 등록되지 않은 단지명이 신청에 있으면 뒤에 '미등록' 카드로
+
+  // 그래프 데이터
+  const tr = useMemo(() => buckets(list, period), [list, period]);
+  const byApt = useMemo(() => { const m = new Map<string, number>(); for (const r of list.filter(isDone)) { const a = aptOf(r); m.set(a, (m.get(a) ?? 0) + priceOf(r)); } const keys = [...m.keys()].sort((a, b) => m.get(b)! - m.get(a)!); return { labels: keys, values: keys.map(x => m.get(x)!) }; }, [list]);
+  const bySize = useMemo(() => groupCount(list, sizeBandOf, [...new Set(list.map(sizeBandOf))].sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999))), [list]);
+  const byTech = useMemo(() => { const m = new Map<string, { done: number; sales: number }>(); for (const r of list.filter(isDone)) { const t = r.assignee_name || '(미지정)'; const c = m.get(t) ?? { done: 0, sales: 0 }; c.done++; c.sales += priceOf(r); m.set(t, c); } const keys = [...m.keys()].sort((a, b) => m.get(b)!.done - m.get(a)!.done); return { labels: keys, done: keys.map(x => m.get(x)!.done), sales: keys.map(x => m.get(x)!.sales) }; }, [list]);
+  const byDow = useMemo(() => groupCount(list, r => dow(r.wish.slice(0, 10)) || '미지정', DOWS), [list]);
+  const recent = useMemo(() => [...all].sort((a, b) => b.submitted_at.localeCompare(a.submitted_at)).slice(0, 10), [all]);
+
+  // 단지 카드(설정 탭 순서) + 미등록 단지
   const cards = useMemo(() => {
     const A = apts ?? [];
-    const byApt = (name: string) => list.filter(r => r.addr === name || r.addr.startsWith(name + ' '));
-    const known = A.map(a => ({ a, rs: byApt(a.name) }));
-    const seen = new Set(known.flatMap(k => k.rs.map(r => r.id)));
+    const of = (name: string) => list.filter(r => r.addr === name || r.addr.startsWith(name + ' '));
+    const known = A.map(a => ({ a, rs: of(a.name) }));
+    const seen = new Set(known.flatMap(x => x.rs.map(r => r.id)));
     const rest = new Map<string, Request[]>();
-    for (const r of list) if (!seen.has(r.id)) { const k = aptOf(r) || '(단지 미상)'; rest.set(k, [...(rest.get(k) ?? []), r]); }
-    return [...known.map(k => ({ key: k.a.id, name: k.a.name, a: k.a as Apartment | null, k: kpi(k.rs) })),
+    for (const r of list) if (!seen.has(r.id)) { const n = aptOf(r); rest.set(n, [...(rest.get(n) ?? []), r]); }
+    const kpi = (rs: Request[]) => ({ sales: revenue(rs), booked: rs.length, done: rs.filter(isDone).length });
+    return [...known.map(x => ({ key: x.a.id, name: x.a.name, a: x.a as Apartment | null, k: kpi(x.rs) })),
       ...[...rest.entries()].sort((x, y) => x[0].localeCompare(y[0], 'ko')).map(([name, rs]) => ({ key: 'x' + name, name, a: null, k: kpi(rs) }))];
   }, [apts, list]);
 
+  const pillCls = (s: Request['status']) => s === '신규' ? 'new' : s === '접수완료' ? 'acc' : s === '출동중' ? 'go' : 'done';
+  const legendOff = { plugins: { legend: { display: false } } };
+  const legendPos = (typeof window !== 'undefined' && window.innerWidth < 600 ? 'bottom' : 'right') as 'bottom' | 'right';   // 좁은 화면은 범례를 아래로
+  const yCount = { beginAtZero: true, ticks: { precision: 0 }, grid: { color: GRID } };
+
   return (
     <section className="stats">
-      <h2 className="sec">전체 현황</h2>
-      <div className="kpis">
-        <div className="kpi"><small>총 매출</small><b>{won(all.sales)}</b><span>시공 완료 건 가격 합계</span></div>
-        <div className="kpi"><small>총 광고비</small><b>{won(adTotal)}</b><span>단지별 누적 광고비 합계</span></div>
-        <div className="kpi"><small>총 예약 건수</small><b>{all.booked}<em>건</em></b><span>신규 · 출동 중 · 완료 포함</span></div>
-        <div className="kpi"><small>총 시공 건수</small><b>{all.done}<em>건</em></b><span>완료 처리된 건</span></div>
+      <div className="stats-head">
+        <div><h2>현황 대시보드</h2><p>매출 · 예약 분석 (신청일 기준)</p></div>
+        <div className="stats-tools">
+          <div className="period" role="tablist">{PERIODS.map(([p, label]) => <button key={p} role="tab" aria-selected={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)}>{label}</button>)}</div>
+          <button className="btn sm ghost" onClick={() => reload()} disabled={loading}>{loading ? '불러오는 중…' : '새로고침'}</button>
+        </div>
       </div>
       {error && <p className="err">{error}</p>}
-      {loading && !requests.length && <p className="muted">불러오는 중…</p>}
 
-      <h2 className="sec">단지별 현황</h2>
+      <div className="kpis">
+        <div className="kpi k-sales"><small>총 매출</small><b>{won(k.sales)}</b><Change cur={k.sales} prev={pk.sales} all={isAll} /></div>
+        <div className="kpi k-booked"><small>총 예약</small><b>{k.booked}<em>건</em></b><Change cur={k.booked} prev={pk.booked} all={isAll} /></div>
+        <div className="kpi k-done"><small>총 시공</small><b>{k.done}<em>건</em></b><Change cur={k.done} prev={pk.done} all={isAll} /></div>
+        <div className="kpi k-rate"><small>완료율</small><b>{rate(k)}<em>%</em></b><Change cur={rate(k)} prev={rate(pk)} pct all={isAll} /></div>
+        <div className="kpi k-avg"><small>평균 객단가</small><b>{won(avg(k))}</b><Change cur={avg(k)} prev={avg(pk)} all={isAll} /></div>
+        <div className="kpi k-ad"><small>총 광고비</small><b>{won(adTotal)}</b><span className="kchg flat">단지별 누적 (기간 무관)</span></div>
+      </div>
+
+      <div className="charts">
+        <div className="chart wide">
+          <h3>매출 추이 <small>시공 완료 기준 · 만원</small></h3>
+          <ChartBox ariaLabel="매출 추이" config={{ type: 'bar', data: { labels: tr.map(b => b.label), datasets: [{ label: '매출(만원)', data: tr.map(b => Math.round(b.sales / 10000)), backgroundColor: SERIES[0], borderRadius: 4, maxBarThickness: 28 }] }, options: { ...legendOff, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12 } }, y: { beginAtZero: true, grid: { color: GRID } } } } }} />
+        </div>
+        <div className="chart wide">
+          <h3>예약 추이 <small>신청 건수</small></h3>
+          <ChartBox ariaLabel="예약 추이" config={{ type: 'line', data: { labels: tr.map(b => b.label), datasets: [{ label: '예약', data: tr.map(b => b.booked), borderColor: SERIES[2], backgroundColor: 'rgba(27,175,122,.12)', fill: true, tension: .3, pointRadius: 3, borderWidth: 2 }] }, options: { ...legendOff, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12 } }, y: yCount } } }} />
+        </div>
+        <div className="chart">
+          <h3>단지별 매출 <small>시공 완료 기준</small></h3>
+          {byApt.labels.length ? <ChartBox ariaLabel="단지별 매출" config={{ type: 'doughnut', data: { labels: byApt.labels, datasets: [{ data: byApt.values, backgroundColor: byApt.labels.map((_, i) => SERIES[i % SERIES.length]), borderWidth: 2, borderColor: '#fff' }] }, options: { cutout: '62%', plugins: { legend: { position: legendPos, labels: { boxWidth: 10, usePointStyle: true } }, tooltip: { callbacks: { label: c => ` ${c.label}: ${won(Number(c.raw))}` } } } } }} /> : <p className="empty small">기간 안에 시공 완료 건이 없습니다</p>}
+        </div>
+        <div className="chart">
+          <h3>평형별 예약</h3>
+          {bySize.labels.length ? <ChartBox ariaLabel="평형별 예약" config={{ type: 'doughnut', data: { labels: bySize.labels, datasets: [{ data: bySize.values, backgroundColor: bySize.labels.map((_, i) => SERIES[i % SERIES.length]), borderWidth: 2, borderColor: '#fff' }] }, options: { cutout: '62%', plugins: { legend: { position: legendPos, labels: { boxWidth: 10, usePointStyle: true } }, tooltip: { callbacks: { label: c => ` ${c.label}: ${c.raw}건` } } } } }} /> : <p className="empty small">기간 안에 예약이 없습니다</p>}
+        </div>
+        <div className="chart">
+          <h3>기사별 실적 <small>시공 건수 · 매출은 툴팁</small></h3>
+          {byTech.labels.length ? <ChartBox ariaLabel="기사별 실적" config={{ type: 'bar', data: { labels: byTech.labels, datasets: [{ label: '시공', data: byTech.done, backgroundColor: SERIES[1], borderRadius: 4, maxBarThickness: 22 }] }, options: { indexAxis: 'y', ...legendOff, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` 시공 ${c.raw}건 · 매출 ${won(byTech.sales[c.dataIndex])}` } } }, scales: { x: yCount, y: { grid: { display: false } } } } }} /> : <p className="empty small">기간 안에 시공 완료 건이 없습니다</p>}
+        </div>
+        <div className="chart">
+          <h3>요일별 예약 <small>희망일 기준</small></h3>
+          <ChartBox ariaLabel="요일별 예약" config={{ type: 'bar', data: { labels: byDow.labels, datasets: [{ label: '예약', data: byDow.values, backgroundColor: SERIES[3], borderRadius: 4, maxBarThickness: 28 }] }, options: { ...legendOff, scales: { x: { grid: { display: false } }, y: yCount } } }} />
+        </div>
+      </div>
+
+      <div className="chart table-card">
+        <h3>최근 예약 현황 <small>최신 10건</small></h3>
+        <div className="tablewrap">
+          <table className="recent">
+            <thead><tr><th>신청</th><th>주소</th><th>평형</th><th>희망 일시</th><th className="num">금액</th><th>상태</th></tr></thead>
+            <tbody>
+              {!recent.length && <tr><td colSpan={6} className="empty small">예약이 없습니다</td></tr>}
+              {recent.map(r => (
+                <tr key={r.id}>
+                  <td>{fmtTs(r.submitted_at).slice(5, 16)}</td>
+                  <td className="addr">{r.addr}</td>
+                  <td>{(/(\d+\s*평형)/.exec(r.extras)?.[1]) ?? '—'}</td>
+                  <td>{fmtWish(r.wish) || '—'}</td>
+                  <td className="num">{priceOf(r) ? won(priceOf(r)) : '—'}</td>
+                  <td><span className={'pill ' + pillCls(r.status)}>{r.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <h2 className="sec">단지별 현황 <small>{isAll ? '누적' : PERIODS.find(x => x[0] === period)![1] + ' 기준'} · 광고비는 누적</small></h2>
       {apts && !cards.length && <div className="empty"><b>등록된 단지가 없습니다</b>설정 탭에서 단지를 추가하세요.</div>}
       <div className="aptcards">
         {cards.map(c => (
@@ -77,7 +207,7 @@ export default function Stats() {
           </div>
         ))}
       </div>
-      <p className="muted small">매출은 시공 완료 건의 평형 가격 합계 · 광고비는 설정 탭 단지 정보의 누적 금액 · 예약은 삭제되지 않은 모든 신청</p>
+      <p className="muted small">매출은 시공 완료 건의 평형 가격 합계 · 예약은 삭제되지 않은 모든 신청(신규·접수완료·출동중·완료) · 평균 객단가 = 매출 ÷ 시공 건수 · 광고비는 설정 탭 단지 정보의 누적 금액</p>
     </section>
   );
 }

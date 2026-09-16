@@ -205,12 +205,22 @@ const base = process.argv[2];
   out.meHash = page.url().split('#')[1]; out.meEmailType = await page.locator('.acctform input[type=email]').count();
   await page.fill('.acctform input[autocomplete=name]', '관리자B'); await page.click('.acctform button[type=submit]'); await page.waitForTimeout(400);
   out.chipAfterMe = await page.textContent('.userchip span');
-  // 8-3. 현황 탭(대시보드): 전체 지표 4개(매출·광고비·예약·시공) + 단지 카드(정보 + 지표)
-  await page.click('nav button:has-text("현황")'); await page.waitForTimeout(500);
+  // 8-3. 현황 탭(BI 대시보드): 기간 탭 · 지표 6개(이전 기간 대비) · 그래프 6개(canvas) · 최근 예약 표 · 단지 카드
+  await page.click('nav button:has-text("현황")'); await page.waitForTimeout(700);
   out.statsHash = page.url().split('#')[1];
-  out.statsKpis = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('small').textContent + ':' + k.querySelector('b').textContent));
+  out.statsPeriods = await page.locator('.period button').allTextContents();
+  out.statsPeriodOn = await page.textContent('.period button.on');
+  out.statsKpis = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('small').textContent + ':' + k.querySelector('b').textContent + ' (' + k.querySelector('.kchg').textContent.trim() + ')'));
+  out.statsCharts = await page.locator('.charts .chart h3').evaluateAll(hs => hs.map(h => h.firstChild.textContent.trim()));
+  out.statsCanvas = await page.locator('.charts canvas').count();
+  out.statsRecentRows = await page.locator('table.recent tbody tr').count();
+  out.statsRecentFirst = await page.locator('table.recent tbody tr').first().locator('td').allTextContents();
   out.statsAptCards = await page.locator('.aptcard').evaluateAll(cs => cs.map(c => ({ name: c.dataset.apt, info: [...c.querySelectorAll('.aptinfo-list dd')].map(d => d.textContent), kpi: [...c.querySelectorAll('.aptkpi b')].map(b => b.textContent) })));
+  await page.click('.period button:has-text("전체")'); await page.waitForTimeout(400);
+  out.statsKpisAll = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('small').textContent + ':' + k.querySelector('b').textContent));
   await shot('12-stats');
+  await page.click('.period button:has-text("주간")'); await page.waitForTimeout(400);
+  out.statsKpisWeek = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent));
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();
