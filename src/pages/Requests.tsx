@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { JobRow } from '../components/JobList';
+import { JobRow, MemoEditor } from '../components/JobList';
 import { ListToolbar, Pager, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import RequestFields, { EMPTY_FIELDS, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
@@ -18,6 +18,8 @@ export default function Requests() {
   const { toast, confirm } = useUi();
   const [editing, setEditing] = useState<Request | 'new' | null>(null);
   const [open, setOpen] = useState<string | null>(null);   // 세부 카드가 열린 건
+  const [memoOf, setMemoOf] = useState<string | null>(null);   // 메모 편집 중인 건
+  const [memoBusy, setMemoBusy] = useState(false);
   const [filter, setFilter] = useState<'진행' | '신규' | '접수완료' | '출동중'>('진행');   // 관리자용 상태 필터. 기본 = 신규+접수완료+출동중. 완료 건은 앱에 표시하지 않음(구글 워크스페이스에서 관리)
   const changeFilter = (k: typeof filter) => setFilter(k);
   let base = requests.filter(r => r.status !== '완료');   // 완료 건은 앱에서 안 보임 — 리포트·기록은 구글 시트·드라이브에서
@@ -43,6 +45,13 @@ export default function Requests() {
     if (!await confirm(`${r.addr} 신청을 삭제할까요?`)) return;
     try { await api.deleteRequest(r.id); await reload(); toast('삭제되었습니다'); void syncRequests([toRow(r, true)]); }
     catch (e) { toast('실패: ' + (e as Error).message); }
+  }
+  /** 기사 화면: 메모만 수정 → 항목의 "메모: …" 교체 + 시트 반영 (관리자는 '수정' 폼에 메모 칸이 있음) */
+  async function saveMemo(r: Request, extras: string) {
+    setMemoBusy(true);
+    try { await api.updateRequest(r.id, { extras }); await reload(); toast('메모를 저장했습니다'); setMemoOf(null); void syncOne(r.id); }
+    catch (e) { toast('실패: ' + (e as Error).message); }
+    finally { setMemoBusy(false); }
   }
   /** 저장·수정 뒤 최신 행을 구글 '신청 목록' 시트에 반영 (실패해도 무시) */
   async function syncOne(id: string) {
@@ -84,15 +93,17 @@ export default function Requests() {
           ? <div className="empty"><b>표시할 신청이 없습니다</b>신청 페이지·구글 폼으로 접수되면 여기에 표시됩니다. 완료된 건은 구글 시트·드라이브에서 확인하세요.</div>
           : <div className="empty"><b>새 신청이 없습니다</b>새로고침을 눌러 다시 확인하세요.</div>)}
         {L.map(r => (
-          <JobRow key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)}>
+          <JobRow key={r.id} r={r} open={open === r.id} onToggle={() => { setOpen(open === r.id ? null : r.id); setMemoOf(null); }}>
             <RequestCard r={r} showAssignee={admin} actions={admin ? <>
               <MapLink addr={r.addr} />
               {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
               <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
             </> : <>
               {r.status === '신규' && <button className="btn sm full" onClick={() => accept(r)}>접수</button>}
+              <button className="btn sm ghost" onClick={() => setMemoOf(memoOf === r.id ? null : r.id)}>{memoOf === r.id ? '메모 취소' : '메모 수정'}</button>
               <MapLink addr={r.addr} />
             </>} />
+            {memoOf === r.id && <MemoEditor r={r} busy={memoBusy} onSave={x => saveMemo(r, x)} onCancel={() => setMemoOf(null)} />}
           </JobRow>
         ))}
       </div>

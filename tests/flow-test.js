@@ -95,6 +95,10 @@ const base = process.argv[2];
   await page.click('.wjob.st-신규 >> nth=0 >> .wrow'); await page.waitForTimeout(250);   // 첫 신규 행 열기 → 세부 카드
   out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')), wish: c.querySelector('.pill.wish')?.textContent ?? '' }));
   out.cardWishHasDow = /^희망 \d{4}-\d{2}-\d{2}\([일월화수목금토]\) \d{1,2}:\d{2}~\d{1,2}:\d{2}$/.test(out.webCard.wish);   // 카드 희망 일시에 요일 표시
+  // 신청 목록 메모 수정(기사): 저장 → 카드 항목에 "메모: …"
+  await page.click('.req.st-신규 >> text=메모 수정'); await page.waitForTimeout(200);
+  await page.fill('.schedit textarea[aria-label="메모"]', '주차는 지하 2층'); await page.click('.schedit button:has-text("메모 저장")'); await page.waitForTimeout(400);
+  out.reqMemoAfterEdit = await page.locator('.req.st-신규 >> .rmeta').first().textContent().then(x => x.replace(/\s+/g, ' '));
   await page.click('.req.st-신규 >> text=접수'); await page.waitForTimeout(400);
   out.newCardsAfter = await page.locator('.wjob.st-신규').count();
   // 3. 진행 중: 접수완료 카드 → [출동 · 작업 전 체크] → 13개 모두 확인해야 버튼 활성 → 출동중 → [완료 · 작업 후 체크] 15개 → 작업 리포트 작성

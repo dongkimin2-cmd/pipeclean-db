@@ -1,5 +1,5 @@
 /** 신청 목록·진행 중 탭 공용 — 일정 순 목록 행(날짜 박스 · 주소 · 상태·연락처) + 누르면 세부 카드가 펼쳐짐 */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { dow, today } from '../lib/format';
 import type { Request } from '../lib/types';
 
@@ -25,6 +25,35 @@ export function JobRow({ r, open, onToggle, children }: { r: Request; open: bool
         <span className="wchev" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
       {open && children}
+    </div>
+  );
+}
+
+/** 항목(extras)에서 "메모: …" 조각을 떼어 냄 → { memo, rest } (조각 구분자 ' · '). 메모만 바꿔 다시 합칠 때 씀 */
+export function splitMemo(extras: string) {
+  const parts = extras.split(' · ').map(x => x.trim()).filter(Boolean);
+  const memo = parts.filter(x => x.startsWith('메모:')).map(x => x.replace(/^메모:\s*/, '')).join(' / ');
+  return { memo, rest: parts.filter(x => !x.startsWith('메모:')) };
+}
+/** 메모 → 항목 문자열(다른 항목·홍보 꼬리표는 보존, 메모는 맨 뒤 "메모: …") */
+export function withMemo(extras: string, memo: string) {
+  const mm = memo.replace(/\s+/g, ' ').trim().slice(0, 300);
+  return [...splitMemo(extras).rest, ...(mm ? ['메모: ' + mm] : [])].join(' · ');
+}
+
+/** 메모만 수정하는 작은 편집기(신청 목록 세부 카드) */
+export function MemoEditor({ r, busy, onSave, onCancel }: { r: Request; busy: boolean; onSave: (extras: string) => void; onCancel: () => void }) {
+  const [memo, setMemo] = useState(splitMemo(r.extras).memo);
+  const extras = withMemo(r.extras, memo);
+  return (
+    <div className="sizes-editor schedit">
+      <label>메모 <span style={{ fontWeight: 400 }}>(고객 요청·통화 내용·현장 특이사항, 300자)</span></label>
+      <textarea value={memo} onChange={e => setMemo(e.target.value)} rows={3} maxLength={300} placeholder="예: 방문 전 전화, 주차는 지하 2층" aria-label="메모" />
+      <div className="row" style={{ marginTop: 10 }}>
+        <button type="button" className="btn sm ghost" onClick={onCancel} disabled={busy}>취소</button>
+        <span style={{ flex: 1 }} />
+        <button type="button" className="btn sm" onClick={() => onSave(extras)} disabled={busy || extras === r.extras}>{busy ? '저장 중…' : '메모 저장'}</button>
+      </div>
     </div>
   );
 }

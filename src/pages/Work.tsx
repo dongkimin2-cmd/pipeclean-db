@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import Checklist from '../components/Checklist';
-import { JobRow } from '../components/JobList';
+import { JobRow, splitMemo, withMemo } from '../components/JobList';
 import { ListToolbar, Pager, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import { TIMES } from '../components/RequestFields';
@@ -95,13 +95,6 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   );
 }
 
-/** 항목(extras)에서 "메모: …" 조각을 떼어 냄 → { memo, rest } (조각 구분자 ' · ') */
-function splitMemo(extras: string) {
-  const parts = extras.split(' · ').map(x => x.trim()).filter(Boolean);
-  const memo = parts.filter(x => x.startsWith('메모:')).map(x => x.replace(/^메모:\s*/, '')).join(' / ');
-  return { memo, rest: parts.filter(x => !x.startsWith('메모:')) };
-}
-
 /** 시공 일정·메모 수정 — 고객과 통화 후 날짜·시간대를 바꾸고, 통화 내용·현장 메모를 남김(항목의 "메모: …" 로 저장돼 카드·시트에 보임) */
 function ScheduleEditor({ r, busy, onSave, onCancel }: { r: Request; busy: boolean; onSave: (wish: string, extras: string) => void; onCancel: () => void }) {
   const m = /^(\d{4}-\d{2}-\d{2})(?:\s+(.+))?$/.exec(r.wish.trim());
@@ -110,8 +103,7 @@ function ScheduleEditor({ r, busy, onSave, onCancel }: { r: Request; busy: boole
   const [time, setTime] = useState(m?.[2] ?? '');
   const [memo, setMemo] = useState(cur.memo);
   const wish = date ? (time ? `${date} ${time}` : date) : '';
-  const mm = memo.replace(/\s+/g, ' ').trim().slice(0, 300);
-  const extras = [...cur.rest, ...(mm ? ['메모: ' + mm] : [])].join(' · ');
+  const extras = withMemo(r.extras, memo);
   const changed = wish !== r.wish || extras !== r.extras;
   return (
     <div className="sizes-editor schedit">
