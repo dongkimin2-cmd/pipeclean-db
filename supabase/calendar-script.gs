@@ -31,7 +31,7 @@ var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 �
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
 var REQUEST_SHEET_NAME = '배관세정 신청 목록'; // 신청 목록 시트 이름 (리포트 폴더 안에 자동 생성)
 var REQUEST_SHEET_ID = '';
-var SCRIPT_VERSION = 'v15';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var SCRIPT_VERSION = 'v16';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 // v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
 var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
@@ -52,6 +52,7 @@ function doPost(e) {
       try { out.calendarRemoved = removeDispatchEvents(d); } catch (err2) { out.calendarError = String(err2); }
       return jsonOut(out);
     }
+    if (d.replace) { try { removeDispatchEvents(d); } catch (err3) { /* 무시 */ } }   // v16: 시공 일정 변경 → 기존 일정 삭제 후 재생성
     createDispatchEvent(d);
     return jsonOut({ ok: true });
   } catch (err) {
@@ -81,7 +82,7 @@ function createDispatchEvent(d) {
   var desc = [
     '주소: ' + (d.addr || '-'),
     '연락처: ' + (d.phone || '-'),
-    '희망 일시: ' + (d.wish || '-'),
+    '시공 일시: ' + (d.wish || '-'),
     '평형·가격: ' + (ex.size || '-'),
     ex.rest ? '메모/항목: ' + ex.rest : '',
     '담당 기사: ' + (d.tech || '-') + (d.techPhone ? ' (' + d.techPhone + ')' : ''),

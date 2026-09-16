@@ -96,11 +96,20 @@ const base = process.argv[2];
   out.newCardsAfter = await page.locator('.req.st-신규').count();
   // 3. 진행 중: 접수완료 카드 → [출동 · 작업 전 체크] → 13개 모두 확인해야 버튼 활성 → 출동중 → [완료 · 작업 후 체크] 15개 → 작업 리포트 작성
   await page.click('nav button >> nth=0'); await page.waitForTimeout(300);
-  out.workCards = await page.locator('.req').count(); out.workPill = await page.textContent('.req >> nth=0 >> .pill'); await shot('08-tech-work');
+  // 목록: 시공일 빠른순 행(날짜 · 주소), 누르면 세부 카드. 접수한 건(희망일 9/17~18)이 목업 출동중 건(9/21)보다 앞
+  out.workRows = await page.locator('.wrow').evaluateAll(rs => rs.map(r => r.querySelector('.wdate b').textContent + ' ' + r.querySelector('.wdate small').textContent + ' | ' + r.querySelector('.waddr').firstChild.textContent + ' | ' + r.querySelector('.pill').textContent));
+  out.workSortSel = await page.inputValue('.toolbar select[aria-label="정렬"]'); out.workCardsBeforeOpen = await page.locator('.req').count();
+  await page.click('.wrow:has(.pill.acc) >> nth=0'); await page.waitForTimeout(250);
+  out.workCards = await page.locator('.req').count(); out.workPill = await page.textContent('.req >> nth=0 >> .pill'); out.workWishLabel = await page.textContent('.req >> nth=0 >> .pill.wish'); await shot('08-tech-work');
+  // 시공 일정 수정 → 행 날짜·카드 알약 갱신
+  await page.click('.req >> nth=0 >> text=일정 수정'); await page.waitForTimeout(200);
+  await page.fill('.schedit input[aria-label="시공 날짜"]', '2026-09-24'); await page.selectOption('.schedit select[aria-label="시공 시간대"]', '15:00~17:00');
+  await page.click('.schedit button:has-text("일정 저장")'); await page.waitForTimeout(400);
+  out.workWishAfterEdit = await page.textContent('.req >> nth=0 >> .pill.wish'); out.workRowsAfterEdit = await page.locator('.wrow .wdate b').allTextContents();
   out.workToolbar = await page.locator('.toolbar').count(); out.workPlaceholder = await page.getAttribute('.toolbar input.search', 'placeholder');
-  await page.fill('.toolbar input.search', '없는동'); await page.waitForTimeout(200); out.workSearchNone = await page.locator('.req').count();
+  await page.fill('.toolbar input.search', '없는동'); await page.waitForTimeout(200); out.workSearchNone = await page.locator('.wrow').count();
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200);
-  await page.click('.req.st-접수완료 >> nth=0 >> text=출동 · 작업 전 체크'); await page.waitForTimeout(300);
+  await page.click('.req.st-접수완료 >> text=출동 · 작업 전 체크'); await page.waitForTimeout(300);
   out.chkPreTitle = await page.textContent('.chk-sheet .chk-head b'); out.chkPreItems = await page.locator('.chk-item').count();
   out.chkPreBtnBefore = await page.locator('.chk-foot .btn:not(.ghost)').evaluate(b => ({ text: b.textContent, disabled: b.disabled }));
   await shot('08-2-checklist-pre');
@@ -108,8 +117,8 @@ const base = process.argv[2];
   out.chkPreBtnAfter = await page.locator('.chk-foot .btn:not(.ghost)').evaluate(b => ({ text: b.textContent, disabled: b.disabled }));
   out.chkPreCount = await page.textContent('.chk-count');
   await page.click('.chk-foot .btn:not(.ghost)'); await page.waitForTimeout(400);
-  out.workPillAfterPre = await page.textContent('.req >> nth=0 >> .pill');
-  await page.click('.req.st-출동중 >> nth=0 >> text=완료 · 작업 후 체크'); await page.waitForTimeout(300);
+  out.workPillAfterPre = await page.textContent('.req.st-출동중 >> .pill');   // 열린 카드(방금 출동 시작한 건)
+  await page.click('.req.st-출동중 >> text=완료 · 작업 후 체크'); await page.waitForTimeout(300);
   out.chkPostTitle = await page.textContent('.chk-sheet .chk-head b'); out.chkPostItems = await page.locator('.chk-item').count();
   for (const it of await page.locator('.chk-item').all()) await it.click();
   out.chkPostBtn = await page.textContent('.chk-foot .btn:not(.ghost)');

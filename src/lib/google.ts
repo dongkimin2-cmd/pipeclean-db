@@ -28,7 +28,7 @@ async function post<T = { ok: boolean; error?: string }>(body: object, timeoutMs
 }
 
 /** 기사 접수 → 캘린더 일정 (기사 이메일로 초대). 실패해도 접수 처리에는 영향 없음 */
-export async function addDispatchEvent(r: Request, me: Profile): Promise<void> {
+export async function addDispatchEvent(r: Request, me: Profile, replace = false): Promise<void> {   // replace: 일정 변경 — 기존 일정을 지우고 다시 만듦(스크립트 v16)
   if (!URL) return;
   try {
     await fetch(URL, {
@@ -36,7 +36,7 @@ export async function addDispatchEvent(r: Request, me: Profile): Promise<void> {
       body: JSON.stringify({
         type: 'dispatch', token: TOKEN, reqId: r.id, name: r.name, phone: r.phone, addr: r.addr,
         wish: r.wish, extras: r.extras, tech: me.name, techPhone: me.phone, techEmail: me.email ?? '',
-        submittedAt: r.submitted_at,
+        submittedAt: r.submitted_at, replace,
       }),
     });
   } catch { /* 무시 */ }

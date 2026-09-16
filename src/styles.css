@@ -439,3 +439,21 @@ table.donetbl td.chk span{display:inline-block;width:20px;height:20px;line-heigh
 table.donetbl td.chk .ok{background:#E8F7EE;color:var(--go)} table.donetbl td.chk .no{background:#EEF1F5;color:var(--muted)}
 table.donetbl td.links a{margin-right:8px;font-weight:700}
 nav.tabbar button{font-size:10.5px}
+
+/* ---- 기사 진행 중 탭: 시공일 순 목록(날짜 · 주소) → 누르면 세부 카드 ---- */
+.worklist{display:flex;flex-direction:column;gap:10px}
+.wjob{background:var(--surface);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+.wjob .wrow{width:100%;display:flex;align-items:center;gap:12px;background:none;border:0;padding:12px 14px;font:inherit;text-align:left;cursor:pointer;color:var(--ink)}
+.wjob.open .wrow{border-bottom:1px solid var(--line)}
+.wrow .wdate{flex:none;width:76px;text-align:center;background:var(--soft);color:var(--deep);border-radius:12px;padding:7px 4px}
+.wrow.go .wdate{background:#E8F7EE;color:var(--go)}
+.wrow .wdate b{display:block;font-size:18px;font-weight:800;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.wrow .wdate small{display:block;font-size:10.5px;font-weight:700;margin-top:3px;line-height:1.25}
+.wrow .waddr{flex:1;min-width:0;font-size:15.5px;font-weight:800;letter-spacing:-.02em;line-height:1.3;overflow-wrap:anywhere}
+.wrow .waddr small{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink2);margin-top:3px}
+.wrow .waddr .pill{font-size:11px;padding:1px 8px}
+.wrow .wchev{flex:none;color:var(--muted);font-size:14px}
+.wjob .req{box-shadow:none;border-radius:0;margin:0;padding:14px}
+.wjob .schedit{margin:0 14px 14px}
+.schedit .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.schedit label{font-size:12.5px;margin-bottom:4px}

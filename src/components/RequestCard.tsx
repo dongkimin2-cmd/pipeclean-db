@@ -25,7 +25,7 @@ export default function RequestCard({ r, showAssignee, actions }: { r: Request; 
         {items.map((s, i) => <span key={i}><span className="sep">· </span>{s}</span>)}
       </div>
       <div className="rbot">
-        {r.wish ? <span className="pill wish">희망 {fmtWish(r.wish)}</span> : <span />}
+        {r.wish ? <span className="pill wish">{r.status === '신규' ? '희망' : '시공'} {fmtWish(r.wish)}</span> : <span />}   {/* 접수 뒤에는 확정된 시공 일시 */}
         <div className="racts">{actions}</div>
       </div>
     </div>

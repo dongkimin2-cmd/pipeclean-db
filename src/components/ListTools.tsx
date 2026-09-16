@@ -8,7 +8,7 @@ import type { Request } from '../lib/types';
 export type SortKey = 'sub_desc' | 'sub_asc' | 'wish_asc' | 'wish_desc';
 export const SORTS: { k: SortKey; label: string }[] = [
   { k: 'sub_desc', label: '신청일 최신순' }, { k: 'sub_asc', label: '신청일 오래된순' },
-  { k: 'wish_asc', label: '희망일 빠른순' }, { k: 'wish_desc', label: '희망일 늦은순' },
+  { k: 'wish_asc', label: '일정 빠른순' }, { k: 'wish_desc', label: '일정 늦은순' },
 ];
 export const PAGE_SIZE = 20;
 
@@ -35,10 +35,10 @@ export function matches(r: Request, q: string, withAssignee: boolean) {
 export interface ListState { q: string; apt: string; sort: SortKey; page: number }
 
 /** 목록 상태 + 걸러지고 정렬된 결과 + 현재 페이지 조각 */
-export function useListTools(source: Request[], opts: { withAssignee: boolean; keepNewFirst?: boolean }) {
+export function useListTools(source: Request[], opts: { withAssignee: boolean; keepNewFirst?: boolean; defaultSort?: SortKey }) {
   const [q, setQ] = useState('');
   const [apt, setApt] = useState('');
-  const [sort, setSort] = useState<SortKey>('sub_desc');
+  const [sort, setSort] = useState<SortKey>(opts.defaultSort ?? 'sub_desc');
   const [page, setPage] = useState(1);
   const apts = useMemo(() => Array.from(new Set(source.map(r => aptOf(r.addr)).filter(Boolean))).sort(), [source]);
   const all = useMemo(() => {
