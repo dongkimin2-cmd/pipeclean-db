@@ -1,10 +1,12 @@
 /** 관리자 · 완료 기록(#/done) — 완료 처리된 시공 건 전부를 표로(구글 '시공 기록' 시트와 같은 열 구성).
  *  검색(주소·연락처·기사) · 단지 · 완료 월 · 정렬 · 20건 페이지 · CSV 내려받기. 리포트 폴더/PDF 는 구글 드라이브 링크 */
 import { useMemo, useState } from 'react';
+import { api } from '../api';
 import { Pager, usePaging, aptOf } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { f1, fmtTs } from '../lib/format';
 import type { Request } from '../lib/types';
+import { useUi } from '../lib/ui';
 import { priceOf, won } from './Stats';
 
 type Sort = 'done_desc' | 'done_asc' | 'work_desc' | 'work_asc';
@@ -14,7 +16,8 @@ const ntu = (d: number | null | undefined, c: number | null | undefined) => (d =
 const monthOf = (r: Request) => (r.completed_at ?? r.updated_at).slice(0, 7);
 
 export default function Done() {
-  const { requests, loading } = useRequests();
+  const { requests, loading, reload } = useRequests();
+  const { toast, confirm } = useUi();
   const [q, setQ] = useState('');
   const [apt, setApt] = useState('');
   const [month, setMonth] = useState('');
@@ -33,6 +36,13 @@ export default function Done() {
   }, [done, q, apt, month, sort]);
   const pg = usePaging(shown, q + apt + month + sort);
   const sales = shown.reduce((s, r) => s + priceOf(r), 0);
+
+  /** 앱 목록에서만 삭제(소프트 삭제) — 구글 시공 기록 시트·드라이브 리포트는 그대로 남음 */
+  async function del(r: Request) {
+    if (!await confirm(`${r.addr} 완료 건을 앱 목록에서 삭제할까요?\n구글 시공 기록 시트와 드라이브 리포트는 그대로 남고, 현황 대시보드의 매출·시공 건수에서는 빠집니다.`, '삭제')) return;
+    try { await api.deleteRequest(r.id); await reload(); toast('완료 건을 삭제했습니다'); }
+    catch (e) { toast('삭제 실패: ' + (e as Error).message); }
+  }
 
   /** CSV 내려받기 — 지금 걸러진 목록 전체(엑셀용 BOM 포함) */
   function csv() {
@@ -64,11 +74,11 @@ export default function Done() {
           <table className="recent donetbl">
             <thead><tr>
               <th>완료일</th><th>시공일</th><th>주소</th><th>연락처</th><th>기사</th><th>평형</th><th className="num">가격</th>
-              <th>수도 NTU<br /><small>세정 전 → 후</small></th><th>난방 NTU<br /><small>세정 전 → 후</small></th><th>재질</th><th>준공</th><th>체크</th><th>비고</th><th>리포트</th>
+              <th>수도 NTU<br /><small>세정 전 → 후</small></th><th>난방 NTU<br /><small>세정 전 → 후</small></th><th>재질</th><th>준공</th><th>체크</th><th>비고</th><th>리포트</th><th></th>
             </tr></thead>
             <tbody>
-              {loading && !done.length && <tr><td colSpan={14} className="empty small">불러오는 중…</td></tr>}
-              {!loading && !shown.length && <tr><td colSpan={14} className="empty small">{done.length ? '조건에 맞는 완료 건이 없습니다' : '완료된 시공 건이 아직 없습니다'}</td></tr>}
+              {loading && !done.length && <tr><td colSpan={15} className="empty small">불러오는 중…</td></tr>}
+              {!loading && !shown.length && <tr><td colSpan={15} className="empty small">{done.length ? '조건에 맞는 완료 건이 없습니다' : '완료된 시공 건이 아직 없습니다'}</td></tr>}
               {pg.items.map(r => (
                 <tr key={r.id}>
                   <td>{fmtTs(r.completed_at ?? r.updated_at).slice(2, 16)}</td>
@@ -85,6 +95,7 @@ export default function Done() {
                   <td className="chk">{r.checklist?.pre ? <span className="ok" title={'작업 전 ' + fmtTs(r.checklist.pre.done_at)}>전</span> : <span className="no">전</span>}{r.checklist?.post ? <span className="ok" title={'작업 후 ' + fmtTs(r.checklist.post.done_at)}>후</span> : <span className="no">후</span>}</td>
                   <td className="memo" title={r.record?.memo ?? ''}>{r.record?.memo || '—'}</td>
                   <td className="links">{r.report_url && <a href={r.report_url} target="_blank" rel="noreferrer">폴더</a>}{r.record?.pdf_url && <a href={r.record.pdf_url} target="_blank" rel="noreferrer">PDF</a>}{!r.report_url && !r.record?.pdf_url && '—'}</td>
+                  <td><button type="button" className="btn sm danger" onClick={() => del(r)} aria-label="삭제">삭제</button></td>
                 </tr>
               ))}
             </tbody>
@@ -92,7 +103,7 @@ export default function Done() {
         </div>
       </div>
       <Pager t={pg} />
-      <p className="muted small">완료일 = 앱에서 완료 처리된 시각 · 시공일 = 리포트에 적은 날짜 · 사진·PDF 원본은 구글 드라이브 리포트 폴더에 있습니다. 기록 수정은 구글 시트에서</p>
+      <p className="muted small">완료일 = 앱에서 완료 처리된 시각 · 시공일 = 리포트에 적은 날짜 · 사진·PDF 원본은 구글 드라이브 리포트 폴더에 있습니다. 기록 수정은 구글 시트에서 · 삭제는 앱 목록에서만 빠지고 시트·드라이브 기록은 남습니다</p>
     </section>
   );
 }

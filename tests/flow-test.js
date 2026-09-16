@@ -232,6 +232,11 @@ const base = process.argv[2];
   out.doneSearch = await page.locator('table.donetbl tbody tr').count(); out.doneSum = await page.textContent('.done .reqsum');
   await page.fill('.done input[aria-label="완료 검색"]', ''); await page.waitForTimeout(200);
   await shot('13-done');
+  // 완료 건 삭제(소프트) → 행 감소, 취소하면 그대로
+  await page.click('table.donetbl tbody tr >> nth=0 >> button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("취소")'); await page.waitForTimeout(200);
+  out.doneRowsAfterCancel = await page.locator('table.donetbl tbody tr').count();
+  await page.click('table.donetbl tbody tr >> nth=0 >> button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("삭제")'); await page.waitForTimeout(400);
+  out.doneRowsAfterDelete = await page.locator('table.donetbl tbody tr').count(); out.doneDelToast = await page.textContent('.toast').catch(() => null);
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();
