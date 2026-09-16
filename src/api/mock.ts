@@ -100,7 +100,7 @@ export function createMockApi(): Api {
     async adminListApartments() { return delay([...apartments]); },
     async addApartment(name, info) {
       if (apartments.some(a => a.name === name)) throw new Error('이미 있는 단지입니다');
-      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, sizes: [], created_at: now(), ...EMPTY_APT_INFO, ...(info ?? {}) });
+      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, created_at: now(), ...EMPTY_APT_INFO, sizes: [], ...(info ?? {}) });
     },
     async setApartment(id, patch) { const a = apartments.find(x => x.id === id); if (a) Object.assign(a, patch); },
     async deleteApartment(id) { const i = apartments.findIndex(x => x.id === id && !x.active); if (i >= 0) apartments.splice(i, 1); },

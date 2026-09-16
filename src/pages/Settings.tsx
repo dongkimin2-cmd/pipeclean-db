@@ -13,6 +13,8 @@ export default function Settings() {
   const [list, setList] = useState<Apartment[] | null>(null);
   const [name, setName] = useState('');
   const [info, setInfo] = useState<ApartmentInfo>(EMPTY_APT_INFO);   // 새 단지 정보(주소·세대 수·준공연도·난방·광고비)
+  const [newRows, setNewRows] = useState<SizeRow[]>([{ size: '', price: '' }]);   // 새 단지 평형·가격
+  const [addOpen, setAddOpen] = useState(false);   // '단지 추가' 를 누르면 입력란이 펼쳐짐
   const [infoId, setInfoId] = useState<string | null>(null);   // 단지 정보 편집 중인 단지
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -34,8 +36,10 @@ export default function Settings() {
     e.preventDefault();
     const n = name.replace(/\s+/g, ' ').trim();
     if (n.length < 2) return toast('단지 이름을 입력하세요');
+    const sizes = rowsToSizes(newRows); if (typeof sizes === 'string') return toast(sizes);
+    if (!sizes.length) return toast('평형·가격을 하나 이상 입력하세요 (없으면 이 단지는 접수할 수 없습니다)');
     setBusy(true);
-    try { await api.addApartment(n, info); setName(''); setInfo(EMPTY_APT_INFO); toast('단지를 추가했습니다'); await load(); }
+    try { await api.addApartment(n, { ...info, sizes }); setName(''); setInfo(EMPTY_APT_INFO); setNewRows([{ size: '', price: '' }]); setAddOpen(false); toast(`단지를 추가했습니다 (평형·가격 ${sizes.length}개)`); await load(); }
     catch (ex) { toast('추가 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -65,11 +69,19 @@ export default function Settings() {
       <div className="card">
         <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>단지(아파트) 목록</h3>
         <p className="note" style={{ margin: '0 0 12px' }}>신청 페이지에서 고객이 고르는 아파트입니다. 단지가 하나면 자동으로 선택됩니다. 삭제는 접수를 중지한 단지만 할 수 있습니다. 이름은 주소 앞에 그대로 붙고 지도 검색어로도 쓰이니 정확한 단지명을 적어 주세요.</p>
-        <form className="aptform" onSubmit={add} style={{ marginBottom: 12 }}>
+        {!addOpen && <div className="row" style={{ marginBottom: 12 }}><button type="button" className="btn sm" onClick={() => setAddOpen(true)}>＋ 단지 추가</button></div>}
+        {addOpen && <form className="aptform sizes-editor" onSubmit={add} style={{ margin: '0 0 12px' }}>
+          <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>새 단지 — 이름·정보·평형·가격을 입력하고 저장하세요. 평형·가격이 있어야 신청 페이지에 나타납니다.</div>
           <input value={name} onChange={e => setName(e.target.value)} placeholder="새 단지 이름" aria-label="새 단지 이름" />
           <AptInfoFields v={info} onChange={setInfo} />
-          <div className="row"><span style={{ flex: 1 }} /><button className="btn sm" type="submit" disabled={busy}>단지 추가</button></div>
-        </form>
+          <div className="note" style={{ margin: '6px 0 6px' }}>평형·가격 — 숫자만 입력합니다. 신청 페이지에 "25평형(300,000원)" 형식으로 표시됩니다.</div>
+          <SizeRows rows={newRows} setRows={setNewRows} />
+          <div className="row" style={{ marginTop: 10 }}>
+            <button type="button" className="btn sm ghost" onClick={() => setAddOpen(false)} disabled={busy}>취소</button>
+            <span style={{ flex: 1 }} />
+            <button className="btn sm" type="submit" disabled={busy}>{busy ? '저장 중…' : '단지 저장'}</button>
+          </div>
+        </form>}
         {list && list.length > 0 && (
           <div className="toolbar">
             <input className="search" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="검색: 단지 이름" aria-label="단지 검색" />
@@ -156,36 +168,30 @@ function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<vo
   );
 }
 
-/** 단지 하나의 평형·가격 목록 편집 — 저장하면 신청 페이지의 선택지가 바로 바뀜 */
-function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void> }) {
-  const { toast, confirm } = useUi();
-  // 편집 칸에는 숫자만 (평형 "25", 가격 "300000"). 저장할 때 "25평형" + 숫자 가격으로
-  const [rows, setRows] = useState<{ size: string; price: string }[]>(a.sizes.map(o => ({ size: o.size.replace(/\D/g, ''), price: String(o.price) })));
-  const [busy, setBusy] = useState(false);
+type SizeRow = { size: string; price: string };
+/** 편집 줄 → 저장용 목록. 문제가 있으면 안내 문구(string) 반환. 편집 칸에는 숫자만(평형 "25", 가격 "300000"), 저장은 "25평형" + 숫자 */
+function rowsToSizes(rows: SizeRow[]): SizeOption[] | string {
+  const out: SizeOption[] = [];
+  for (const r of rows) {
+    const size = r.size ? r.size + '평형' : ''; const price = Number(r.price);
+    if (!r.size && !r.price) continue;   // 빈 줄은 무시
+    if (!size) return '평형을 입력하세요 (숫자만, 예: 25)';
+    if (!(price > 0)) return `"${size}" 의 가격을 숫자로 입력하세요`;
+    if (out.some(o => o.size === size)) return `"${size}" 이 두 번 있습니다`;
+    out.push({ size, price });
+  }
+  return out;
+}
+
+/** 평형·가격 편집 줄 목록(추가·삭제·순서) — 단지 추가 폼과 기존 단지 편집기가 같이 씀 */
+function SizeRows({ rows, setRows }: { rows: SizeRow[]; setRows: (r: SizeRow[]) => void }) {
+  const { confirm } = useUi();
   const set = (i: number, k: 'size' | 'price', v: string) => { const d = v.replace(/\D/g, ''); setRows(rows.map((r, j) => j === i ? { ...r, [k]: d } : r)); };
   const add = () => setRows([...rows, { size: '', price: '' }]);
   const del = async (i: number) => { if (rows[i].size || rows[i].price) { if (!await confirm(`"${rows[i].size || '이 줄'}" 을 지울까요?`, '삭제')) return; } setRows(rows.filter((_, j) => j !== i)); };
   const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= rows.length) return; const c = [...rows]; [c[i], c[j]] = [c[j], c[i]]; setRows(c); };
-
-  async function save() {
-    const out: SizeOption[] = [];
-    for (const r of rows) {
-      const size = r.size ? r.size + '평형' : ''; const price = Number(r.price);
-      if (!r.size && !r.price) continue;   // 빈 줄은 무시
-      if (!size) return toast('평형을 입력하세요 (숫자만, 예: 25)');
-      if (!(price > 0)) return toast(`"${size}" 의 가격을 숫자로 입력하세요`);
-      if (out.some(o => o.size === size)) return toast(`"${size}" 이 두 번 있습니다`);
-      out.push({ size, price });
-    }
-    setBusy(true);
-    try { await api.setApartment(a.id, { sizes: out }); toast(out.length ? `${a.name} 평형·가격 ${out.length}개 저장` : `${a.name} 목록 비움 — 등록 전까지 이 단지는 접수할 수 없습니다`); await onSaved(); }
-    catch (ex) { toast('저장 실패: ' + (ex as Error).message); }
-    finally { setBusy(false); }
-  }
-
   return (
-    <div className="sizes-editor">
-      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 평형·가격 모두 숫자만 입력합니다. 신청 페이지에는 "{rows[0]?.size ? sizeLabel({ size: rows[0].size + '평형', price: Number(rows[0].price) || 0 }) : '25평형(300,000원)'}" 형식으로 표시됩니다. 목록이 비어 있으면 이 단지는 접수할 수 없습니다.</div>
+    <>
       <div className="size-row size-head"><span>평형</span><span>가격 (원)</span><span /><span /><span /></div>
       {rows.map((r, i) => (
         <div key={i} className="size-row">
@@ -196,8 +202,30 @@ function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void
           <button type="button" className="btn sm danger" onClick={() => del(i)} aria-label="삭제">✕</button>
         </div>
       ))}
+      <div className="row" style={{ marginTop: 8 }}><button type="button" className="btn sm ghost" onClick={add}>＋ 평형 추가</button></div>
+    </>
+  );
+}
+
+/** 단지 하나의 평형·가격 목록 편집 — 저장하면 신청 페이지의 선택지가 바로 바뀜 */
+function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void> }) {
+  const { toast } = useUi();
+  const [rows, setRows] = useState<SizeRow[]>(a.sizes.map(o => ({ size: o.size.replace(/\D/g, ''), price: String(o.price) })));
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    const out = rowsToSizes(rows); if (typeof out === 'string') return toast(out);
+    setBusy(true);
+    try { await api.setApartment(a.id, { sizes: out }); toast(out.length ? `${a.name} 평형·가격 ${out.length}개 저장` : `${a.name} 목록 비움 — 등록 전까지 이 단지는 접수할 수 없습니다`); await onSaved(); }
+    catch (ex) { toast('저장 실패: ' + (ex as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="sizes-editor">
+      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 평형·가격 모두 숫자만 입력합니다. 신청 페이지에는 "{rows[0]?.size ? sizeLabel({ size: rows[0].size + '평형', price: Number(rows[0].price) || 0 }) : '25평형(300,000원)'}" 형식으로 표시됩니다. 목록이 비어 있으면 이 단지는 접수할 수 없습니다.</div>
+      <SizeRows rows={rows} setRows={setRows} />
       <div className="row" style={{ marginTop: 8 }}>
-        <button type="button" className="btn sm ghost" onClick={add}>＋ 평형 추가</button>
         <span style={{ flex: 1 }} />
         <button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '평형·가격 저장'}</button>
       </div>

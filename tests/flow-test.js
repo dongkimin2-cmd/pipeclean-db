@@ -266,8 +266,14 @@ const base = process.argv[2];
   // 9. 설정 탭: 단지 추가 → 신청 페이지에 선택 목록 생김
   await page.click('nav button:has-text("설정")'); await page.waitForTimeout(400);
   out.settingsApts = await page.locator('.tech .tname').allTextContents();
+  // '단지 추가' 를 누르면 입력란이 펼쳐짐 · 평형·가격 없이 저장하면 안내 · 평형 25/300000 입력 후 저장
+  out.addFormBefore = await page.locator('.aptform').count();
+  await page.click('.card button:has-text("단지 추가")'); await page.waitForTimeout(200); out.addFormAfter = await page.locator('.aptform').count();
   await page.fill('.card input[placeholder^="새 단지"]', '테스트아파트'); await page.fill('.aptform input[aria-label="세대 수"]', '500'); await page.selectOption('.aptform select[aria-label="난방방식"]', '개별난방'); await page.fill('.aptform input[aria-label="광고비"]', '20000');
-  await page.click('.aptform button:has-text("단지 추가")'); await page.waitForTimeout(400);
+  await page.click('.aptform button:has-text("단지 저장")'); await page.waitForTimeout(300); out.addNoSizeToast = await page.textContent('.toast').catch(() => null);
+  await page.fill('.aptform .size-row input[aria-label="평형"]', '25'); await page.fill('.aptform .size-row input[aria-label="가격"]', '300000');
+  await page.click('.aptform button:has-text("단지 저장")'); await page.waitForTimeout(400);
+  out.addFormClosed = await page.locator('.aptform').count(); out.addSizesBtn = await page.textContent('.tech:has-text("테스트아파트") button:has-text("평형·가격")');
   out.aptMeta = await page.locator('.tech:has-text("테스트아파트") .aptmeta').textContent();
   // 단지 정보 수정: 준공연도 입력 → 요약 줄에 반영
   await page.click('.tech:has-text("테스트아파트") button:has-text("단지 정보")'); await page.waitForTimeout(200);
@@ -275,9 +281,8 @@ const base = process.argv[2];
   out.aptMetaAfter = await page.locator('.tech:has-text("테스트아파트") .aptmeta').textContent();
   out.settingsAptsAfter = await page.locator('.tech .tname').allTextContents();
   out.syncBtn = await page.textContent('button:has-text("시트 동기화")').catch(() => null);
-  // 단지별 평형·가격: 테스트아파트에 30평형 350,000원 하나만
+  // 단지별 평형·가격: 테스트아파트의 25평형을 30평형 350,000원으로 바꿈
   await page.click('.tech:has-text("테스트아파트") button:has-text("평형·가격")'); await page.waitForTimeout(200);
-  await page.click('.sizes-editor button:has-text("평형 추가")');
   await page.fill('.size-row input[aria-label="평형"]', '30평형'); await page.fill('.size-row input[aria-label="가격"]', '350000');
   await page.click('.sizes-editor button:has-text("평형·가격 저장")'); await page.waitForTimeout(400);
   out.sizesSavedBtn = await page.textContent('.tech:has-text("테스트아파트") button:has-text("평형·가격")').catch(() => null);
@@ -290,10 +295,9 @@ const base = process.argv[2];
   out.delBtnOff = await page.locator('.tech:has-text("테스트아파트") button:has-text("삭제")').count();
   await page.click('.tech:has-text("테스트아파트") button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("삭제")'); await page.waitForTimeout(300);
   out.aptsAfterDelete = await page.locator('.tech .tname').allTextContents();
-  await page.fill('.card input[placeholder="새 단지 이름"]', '테스트아파트'); await page.click('.aptform button:has-text("단지 추가")'); await page.waitForTimeout(300);
-  await page.click('.tech:has-text("테스트아파트") button:has-text("평형·가격")'); await page.waitForTimeout(200);
-  await page.click('.sizes-editor button:has-text("평형 추가")'); await page.fill('.size-row input[aria-label="평형"]', '30'); await page.fill('.size-row input[aria-label="가격"]', '350000');
-  await page.click('.sizes-editor button:has-text("평형·가격 저장")'); await page.waitForTimeout(300);
+  await page.click('.card button:has-text("단지 추가")'); await page.waitForTimeout(200);
+  await page.fill('.card input[placeholder="새 단지 이름"]', '테스트아파트'); await page.fill('.aptform .size-row input[aria-label="평형"]', '30'); await page.fill('.aptform .size-row input[aria-label="가격"]', '350000');
+  await page.click('.aptform button:has-text("단지 저장")'); await page.waitForTimeout(300);
   await page.goto(base + '/#/apply'); await page.waitForTimeout(600);   // 홈을 거치지 않음 → 단지 select
   out.applyAptOptions = await page.locator('select.aptsel option').allTextContents().catch(() => null);
   out.applySizesBeforeApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();

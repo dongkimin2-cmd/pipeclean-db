@@ -131,7 +131,7 @@ export interface Api {
   // 단지 목록
   listApartments(): Promise<ApartmentPublic[]>;        // 사용 중인 단지 + 평형·가격 (로그인 없이)
   adminListApartments(): Promise<Apartment[]>;
-  addApartment(name: string, info?: Partial<ApartmentInfo>): Promise<void>;
+  addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
   setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;
   deleteApartment(id: string): Promise<void>;   // 접수 중지 상태에서만 (화면에서 막음)
 
