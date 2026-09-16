@@ -99,6 +99,11 @@ input.ro:focus{box-shadow:none;border-color:var(--line)}
 .stat small{font-size:11.5px;color:var(--muted);font-weight:700}
 .stat .new b{color:var(--new)} .stat .go b{color:var(--go)} .stat .acc b{color:var(--accent)}
 .stat.four{grid-template-columns:repeat(4,1fr);gap:6px} .stat.four b{font-size:22px} .stat.four small{font-size:11px}
+/* 요약 카드 = 필터 버튼(관리자 신청 목록) */
+.statfilter button{background:var(--surface);border:2px solid transparent;border-radius:16px;padding:12px 6px;text-align:center;box-shadow:var(--shadow);font:inherit;cursor:pointer;color:var(--ink)}
+.statfilter button.on{border-color:var(--deep);background:var(--soft)}
+.statfilter button.new.on{border-color:var(--new);background:#FDEBDD} .statfilter button.acc.on{border-color:var(--accent)} .statfilter button.go.on{border-color:var(--go);background:#E8F7EE}
+.statfilter button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* ── 시공 결과 입력 ── */
 .banner{display:flex;align-items:center;gap:10px;background:var(--surface);border-radius:var(--r);padding:14px 16px;margin-bottom:12px;box-shadow:var(--shadow)}

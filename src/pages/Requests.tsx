@@ -61,25 +61,18 @@ export default function Requests() {
   return (
     <section>
       {admin && (
-        <div className="stat four">
-          <div className="new"><b>{count('신규')}</b><small>신규</small></div>
-          <div className="acc"><b>{count('접수완료')}</b><small>접수완료</small></div>
-          <div className="go"><b>{count('출동중')}</b><small>출동 중</small></div>
-          <div><b>{todayCount}</b><small>오늘 방문</small></div>
-        </div>
-      )}
-      {admin && (
-        <div className="filters">
-          {([['진행', '진행 중'], ['신규', '신규'], ['접수완료', '접수완료'], ['출동중', '출동중']] as const).map(([k, label]) => (
-            <button key={k} className={filter === k ? 'on' : ''} onClick={() => changeFilter(k)}>
-              {label}
+        <div className="stat four statfilter" role="tablist" aria-label="상태 필터">
+          {/* 요약 숫자 카드가 곧 필터 — 누르면 그 상태만 표시(전체 = 신규+접수완료+출동중). 오늘 방문 건수는 검색창 옆 안내로 */}
+          {([['진행', '전체', count('신규') + count('접수완료') + count('출동중'), ''], ['신규', '신규', count('신규'), 'new'], ['접수완료', '접수완료', count('접수완료'), 'acc'], ['출동중', '출동 중', count('출동중'), 'go']] as const).map(([k, label, n, cls]) => (
+            <button key={k} type="button" role="tab" aria-selected={filter === k} className={cls + (filter === k ? ' on' : '')} onClick={() => changeFilter(k)}>
+              <b>{n}</b><small>{label}</small>
             </button>
           ))}
         </div>
       )}
       <ListToolbar t={t} placeholder={admin ? '검색: 동·호수, 연락처, 평형, 기사' : '검색: 동·호수, 연락처, 평형'} />
       <div className="reqsum">
-        <span className="note" style={{ margin: 0 }}>{t.filtered ? `${t.all.length}건 표시` : ''}</span>
+        <span className="note" style={{ margin: 0 }}>{t.filtered ? `${t.all.length}건 표시` : admin ? `오늘 방문 ${todayCount}건` : ''}</span>
         <span style={{ flex: 1 }} />
         <button className="btn sm ghost" onClick={async () => { await reload(); toast(`신청 ${requests.length}건`); }}>새로고침</button>
         {admin && <button className="btn sm" onClick={() => setEditing(editing === 'new' ? null : 'new')}>＋ 신청 추가</button>}

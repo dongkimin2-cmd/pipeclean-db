@@ -171,7 +171,7 @@ const base = process.argv[2];
   await page.click('.home-login'); await page.waitForTimeout(300);
   await page.fill('input[type=email]', 'admin@example.com'); await page.fill('input[type=password]', 'secret1');
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
-  out.adminFilters = await page.locator('.filters button').allTextContents();
+  out.adminFilters = await page.locator('.statfilter button').evaluateAll(bs => bs.map(b => b.querySelector('small').textContent + ':' + b.querySelector('b').textContent + (b.classList.contains('on') ? '*' : '')));   // 요약 카드 = 필터
   // 행 목록(상태) + 첫 행을 열어 세부 카드 버튼 확인
   const cardInfo = async () => page.locator('.wjob').evaluateAll(cs => cs.map(c => ({ st: [...c.classList].find(k => k.startsWith('st-')), edit: !!c.querySelector('.req button') && [...c.querySelectorAll('.req button,.req a')].map(b => b.textContent.trim()) })));
   if (await page.locator('.wjob').count()) { await page.click('.wjob >> nth=0 >> .wrow'); await page.waitForTimeout(250); }
@@ -189,7 +189,7 @@ const base = process.argv[2];
   out.sortOpts = await page.locator('.toolbar select[aria-label="정렬"] option').allTextContents();
   out.completedHidden = await page.locator('.wjob.st-완료').count();   // 완료 건은 앱에 표시 안 함
   
-  await page.click('.filters button:has-text("신규")'); await page.waitForTimeout(300);
+  await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300);
   if (await page.locator('.wjob').count()) { await page.click('.wjob >> nth=0 >> .wrow'); await page.waitForTimeout(250); }
   out.newCardsAdmin = await cardInfo();
   // 신규 건이 없으면 수동 추가 후 수정 버튼 확인
