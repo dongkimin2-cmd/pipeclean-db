@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
+import { JobRow } from '../components/JobList';
 import { ListToolbar, Pager, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import RequestFields, { EMPTY_FIELDS, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
@@ -16,13 +17,14 @@ export default function Requests() {
   const { requests, loading, error, reload } = useRequests();
   const { toast, confirm } = useUi();
   const [editing, setEditing] = useState<Request | 'new' | null>(null);
+  const [open, setOpen] = useState<string | null>(null);   // 세부 카드가 열린 건
   const [filter, setFilter] = useState<'진행' | '신규' | '접수완료' | '출동중'>('진행');   // 관리자용 상태 필터. 기본 = 신규+접수완료+출동중. 완료 건은 앱에 표시하지 않음(구글 워크스페이스에서 관리)
   const changeFilter = (k: typeof filter) => setFilter(k);
   let base = requests.filter(r => r.status !== '완료');   // 완료 건은 앱에서 안 보임 — 리포트·기록은 구글 시트·드라이브에서
   if (admin) base = base.filter(r => filter === '진행' || r.status === filter);
   else base = base.filter(r => r.status === '신규');   // 기사: 접수완료·출동중 건은 '진행 중' 탭에서
   // 검색 · 단지 · 정렬 · 페이지 (기사 화면 검색에는 담당 기사 제외)
-  const t = useListTools(base, { withAssignee: admin, keepNewFirst: admin && filter === '진행' });
+  const t = useListTools(base, { withAssignee: admin, keepNewFirst: admin && filter === '진행', defaultSort: 'wish_asc' });   // 기본 희망일(시공일) 빠른순
   const L = t.items;
   const count = (st: '신규' | '접수완료' | '출동중') => requests.filter(r => r.status === st).length;
   const todayCount = requests.filter(r => r.status !== '완료' && r.wish.startsWith(today())).length;   // 오늘 방문 예정
@@ -75,21 +77,23 @@ export default function Requests() {
       </div>
       {editing && <RequestForm target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />}
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
-      <div className="cardgrid">
+      <div className="worklist">
         {loading && !requests.length && <div className="loading">불러오는 중…</div>}
         {!loading && !L.length && t.filtered && <div className="empty"><b>조건에 맞는 신청이 없습니다</b>검색어나 단지를 바꿔 보세요.</div>}
         {!loading && !L.length && !t.filtered && (admin
           ? <div className="empty"><b>표시할 신청이 없습니다</b>신청 페이지·구글 폼으로 접수되면 여기에 표시됩니다. 완료된 건은 구글 시트·드라이브에서 확인하세요.</div>
           : <div className="empty"><b>새 신청이 없습니다</b>새로고침을 눌러 다시 확인하세요.</div>)}
         {L.map(r => (
-          <RequestCard key={r.id} r={r} showAssignee={admin} actions={admin ? <>
-            <MapLink addr={r.addr} />
-            {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
-            <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
-          </> : <>
-            {r.status === '신규' && <button className="btn sm" onClick={() => accept(r)}>접수</button>}
-            <MapLink addr={r.addr} />
-          </>} />
+          <JobRow key={r.id} r={r} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)}>
+            <RequestCard r={r} showAssignee={admin} actions={admin ? <>
+              <MapLink addr={r.addr} />
+              {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
+              <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
+            </> : <>
+              {r.status === '신규' && <button className="btn sm full" onClick={() => accept(r)}>접수</button>}
+              <MapLink addr={r.addr} />
+            </>} />
+          </JobRow>
         ))}
       </div>
       <Pager t={t} />

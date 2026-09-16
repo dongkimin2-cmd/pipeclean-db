@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { api } from '../api';
 import Checklist from '../components/Checklist';
+import { JobRow } from '../components/JobList';
 import { ListToolbar, Pager, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import { TIMES } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
-import { dow, today } from '../lib/format';
+import { today } from '../lib/format';
 import { addDispatchEvent, syncRequests, toRow } from '../lib/google';
 import type { ChecklistKind } from '../lib/checklist';
 import type { Request } from '../lib/types';
@@ -17,14 +18,6 @@ export function useMyWork() {
   const me = useMe();
   const { requests } = useRequests();
   return requests.filter(r => (r.status === '접수완료' || r.status === '출동중') && (r.assignee_id === me.id || (!r.assignee_id && r.assignee_name === me.name)));
-}
-
-/** "2026-09-17 11:00~13:00" → { d: '9/17', w: '목', t: '11:00~13:00' } */
-function splitWish(wish: string) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:\s+(.+))?$/.exec(wish.trim());
-  if (!m) return { d: wish || '일정 미정', w: '', t: '' };
-  const t = (m[4] ?? '').replace(/^(\d{1,2}):00~(\d{1,2}):00$/, '$1~$2시');   // 목록 칸이 좁아 "11:00~13:00" → "11~13시"
-  return { d: `${Number(m[2])}/${Number(m[3])}`, w: dow(`${m[1]}-${m[2]}-${m[3]}`), t };
 }
 
 /** 진행 중 탭 — 시공일 순 목록(날짜·주소) → 누르면 세부 카드. 접수완료: [출동] → 작업 전 체크 → 출동중 · 출동중: [완료] → 작업 후 체크 → 작업 리포트. 시공 일정 수정 가능 */
@@ -78,15 +71,9 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
         {!mine.length && <div className="empty"><b>진행 중인 건이 없습니다</b>신청 탭에서 "접수" 를 누르면 여기로 모입니다.</div>}
         {mine.length > 0 && !t.items.length && <div className="empty"><b>조건에 맞는 건이 없습니다</b>검색어나 단지를 바꿔 보세요.</div>}
         {t.items.map(r => {
-          const w = splitWish(r.wish); const isOpen = open === r.id;
+          const isOpen = open === r.id;
           return (
-            <div key={r.id} className={'wjob' + (isOpen ? ' open' : '')}>
-              <button type="button" className={'wrow' + (r.status === '출동중' ? ' go' : '')} onClick={() => { setOpen(isOpen ? null : r.id); setEditing(null); }} aria-expanded={isOpen}>
-                <span className="wdate"><b>{w.d}</b><small>{w.w ? `(${w.w}) ` : ''}{w.t || (w.w ? '시간 미정' : '')}</small></span>
-                <span className="waddr">{r.addr}<small><span className={'pill ' + (r.status === '출동중' ? 'go' : 'acc')}>{r.status}</span>{r.phone}</small></span>
-                <span className="wchev" aria-hidden="true">{isOpen ? '▴' : '▾'}</span>
-              </button>
-              {isOpen && (
+            <JobRow key={r.id} r={r} open={isOpen} onToggle={() => { setOpen(isOpen ? null : r.id); setEditing(null); }}>
                 <RequestCard r={r} actions={<>
                   {r.status === '접수완료' && <button className="btn sm full" onClick={() => setChk({ r, kind: 'pre' })}>출동 · 작업 전 체크</button>}
                   {r.status === '출동중' && (r.checklist?.post
@@ -96,9 +83,8 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
                   <MapLink addr={r.addr} />
                   <button className="btn sm ghost" onClick={() => hold(r)}>보류 · 신청 목록으로</button>
                 </>} />
-              )}
-              {isOpen && editing?.id === r.id && <ScheduleEditor r={r} busy={busy} onSave={w => saveSchedule(r, w)} onCancel={() => setEditing(null)} />}
-            </div>
+              {editing?.id === r.id && <ScheduleEditor r={r} busy={busy} onSave={w => saveSchedule(r, w)} onCancel={() => setEditing(null)} />}
+            </JobRow>
           );
         })}
       </div>

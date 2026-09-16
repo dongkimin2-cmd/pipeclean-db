@@ -89,11 +89,14 @@ const base = process.argv[2];
   
   // 2. 신청 목록 → 출동 시작 (첫 카드 = 방금 #/apply 로 접수한 건)
   await page.click('nav button >> nth=1'); await page.waitForTimeout(300);
-  out.newCardsBefore = await page.locator('.req.st-신규').count();
+  out.newCardsBefore = await page.locator('.wjob.st-신규').count();
+  out.reqRows = await page.locator('.wrow').evaluateAll(rs => rs.map(r => r.querySelector('.wdate b').textContent + ' | ' + r.querySelector('.pill').textContent));   // 희망일 빠른순
+  out.reqSortSel = await page.inputValue('.toolbar select[aria-label="정렬"]');
+  await page.click('.wjob.st-신규 >> nth=0 >> .wrow'); await page.waitForTimeout(250);   // 첫 신규 행 열기 → 세부 카드
   out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')), wish: c.querySelector('.pill.wish')?.textContent ?? '' }));
   out.cardWishHasDow = /^희망 \d{4}-\d{2}-\d{2}\([일월화수목금토]\) \d{1,2}:\d{2}~\d{1,2}:\d{2}$/.test(out.webCard.wish);   // 카드 희망 일시에 요일 표시
   await page.click('.req.st-신규 >> text=접수'); await page.waitForTimeout(400);
-  out.newCardsAfter = await page.locator('.req.st-신규').count();
+  out.newCardsAfter = await page.locator('.wjob.st-신규').count();
   // 3. 진행 중: 접수완료 카드 → [출동 · 작업 전 체크] → 13개 모두 확인해야 버튼 활성 → 출동중 → [완료 · 작업 후 체크] 15개 → 작업 리포트 작성
   await page.click('nav button >> nth=0'); await page.waitForTimeout(300);
   // 목록: 시공일 빠른순 행(날짜 · 주소), 누르면 세부 카드. 접수한 건(희망일 9/17~18)이 목업 출동중 건(9/21)보다 앞
@@ -106,6 +109,11 @@ const base = process.argv[2];
   await page.fill('.schedit input[aria-label="시공 날짜"]', '2026-09-24'); await page.selectOption('.schedit select[aria-label="시공 시간대"]', '15:00~17:00');
   await page.click('.schedit button:has-text("일정 저장")'); await page.waitForTimeout(400);
   out.workWishAfterEdit = await page.textContent('.req >> nth=0 >> .pill.wish'); out.workRowsAfterEdit = await page.locator('.wrow .wdate b').allTextContents();
+  // 오늘 건 강조: 일정을 오늘로 바꾸면 행에 today 클래스 + 날짜 박스 "오늘"
+  await page.click('.req >> nth=0 >> text=일정 수정'); await page.waitForTimeout(200);
+  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  await page.fill('.schedit input[aria-label="시공 날짜"]', todayStr); await page.click('.schedit button:has-text("일정 저장")'); await page.waitForTimeout(400);
+  out.workTodayRows = await page.locator('.wjob.today').count(); out.workTodayBox = await page.textContent('.wjob.today .wdate b'); await shot('08-3-work-today');
   out.workToolbar = await page.locator('.toolbar').count(); out.workPlaceholder = await page.getAttribute('.toolbar input.search', 'placeholder');
   await page.fill('.toolbar input.search', '없는동'); await page.waitForTimeout(200); out.workSearchNone = await page.locator('.wrow').count();
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200);
@@ -149,7 +157,7 @@ const base = process.argv[2];
   await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(800);
   out.toastSaved = await page.textContent('.toast').catch(() => null);
   out.hash = page.url().split('#')[1];
-  out.workCardsAfter = await page.locator('.req').count();
+  out.workCardsAfter = await page.locator('.wjob').count();
   // 3-1. 기사 내 정보: 출동 중인 건이 남아 있으면 수정 불가 안내
   await page.click('.userchip button:has-text("내 정보")'); await page.waitForTimeout(300);
   out.techMeBusy = await page.textContent('.acct-busy .bk').catch(() => null); out.techMeForm = await page.locator('.acctform').count();
@@ -159,21 +167,25 @@ const base = process.argv[2];
   await page.fill('input[type=email]', 'admin@example.com'); await page.fill('input[type=password]', 'secret1');
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
   out.adminFilters = await page.locator('.filters button').allTextContents();
-  const cardInfo = async () => page.locator('.req').evaluateAll(cs => cs.map(c => ({ st: [...c.classList].find(k => k.startsWith('st-')), edit: !!c.querySelector('button:not(.filters button)') && [...c.querySelectorAll('button,a')].map(b => b.textContent.trim()) })));
+  // 행 목록(상태) + 첫 행을 열어 세부 카드 버튼 확인
+  const cardInfo = async () => page.locator('.wjob').evaluateAll(cs => cs.map(c => ({ st: [...c.classList].find(k => k.startsWith('st-')), edit: !!c.querySelector('.req button') && [...c.querySelectorAll('.req button,.req a')].map(b => b.textContent.trim()) })));
+  if (await page.locator('.wjob').count()) { await page.click('.wjob >> nth=0 >> .wrow'); await page.waitForTimeout(250); }
   out.adminProgressCards = await cardInfo(); await shot('10-admin-requests');
+  if (await page.locator('.wjob.open').count()) { await page.click('.wjob.open >> .wrow'); await page.waitForTimeout(150); }
   // 검색 · 단지 · 정렬
   await page.fill('.toolbar input.search', '103동'); await page.waitForTimeout(200);
-  out.searchCount = await page.locator('.req').count(); out.searchFirst = await page.locator('.req .rname').first().textContent();
-  await page.fill('.toolbar input.search', '1234'); await page.waitForTimeout(200); out.searchPhone = await page.locator('.req').count();
+  out.searchCount = await page.locator('.wjob').count(); out.searchFirst = await page.locator('.wrow .waddr').first().evaluate(e => e.firstChild.textContent);
+  await page.fill('.toolbar input.search', '1234'); await page.waitForTimeout(200); out.searchPhone = await page.locator('.wjob').count();
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200);
   out.aptOptions = await page.locator('.toolbar select[aria-label="단지"] option').allTextContents();
   await page.selectOption('.toolbar select[aria-label="정렬"]', 'wish_asc'); await page.waitForTimeout(200);
-  out.sortWishAsc = await page.locator('.req .rmeta').evaluateAll(ms => ms.filter(m => /희망/.test(m.textContent)).map(m => m.textContent.match(/희망 (\S+)/)[1]));
+  out.sortWishAsc = await page.locator('.wrow .wdate b').allTextContents();
   await page.selectOption('.toolbar select[aria-label="정렬"]', 'sub_desc'); await page.waitForTimeout(200);
   out.sortOpts = await page.locator('.toolbar select[aria-label="정렬"] option').allTextContents();
-  out.completedHidden = await page.locator('.req.st-완료').count();   // 완료 건은 앱에 표시 안 함
+  out.completedHidden = await page.locator('.wjob.st-완료').count();   // 완료 건은 앱에 표시 안 함
   
   await page.click('.filters button:has-text("신규")'); await page.waitForTimeout(300);
+  if (await page.locator('.wjob').count()) { await page.click('.wjob >> nth=0 >> .wrow'); await page.waitForTimeout(250); }
   out.newCardsAdmin = await cardInfo();
   // 신규 건이 없으면 수동 추가 후 수정 버튼 확인
   if (out.newCardsAdmin.length === 0) {
@@ -188,7 +200,7 @@ const base = process.argv[2];
       size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
       tags: await page.locator('form.narrow .slot-tag').allTextContents(), disabled: await page.locator('form.narrow input[name=time]:disabled').count() };
     await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
-    out.editSavedTitle = await page.locator('.req .rname').first().textContent();
+    out.editSavedTitle = await page.locator('.wrow .waddr').first().evaluate(e => e.firstChild.textContent);
   }
   // 8. 기사 관리: 검색·필터·정렬
   await page.click('nav button:has-text("기사 관리")'); await page.waitForTimeout(400);
@@ -299,7 +311,8 @@ const base = process.argv[2];
   out.promoDone = await page.textContent('.apply-done h2').catch(() => null);
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
   await page.fill('.toolbar input.search', '홍보: elevator'); await page.waitForTimeout(200);
-  out.promoCard = { cards: await page.locator('.req').count(), extras: await page.locator('.req .rmeta:has-text("홍보")').first().textContent().catch(() => null) };
+  if (await page.locator('.wjob').count()) { await page.click('.wjob >> nth=0 >> .wrow'); await page.waitForTimeout(250); }
+  out.promoCard = { cards: await page.locator('.wjob').count(), extras: await page.locator('.req .rmeta:has-text("홍보")').first().textContent().catch(() => null) };
   await page.fill('.toolbar input.search', '');
   // 10. 로그아웃 → 홈 단지 카드(평형 등록된 단지만 활성) → 기사 가입 화면: Gmail 고정
   await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(400);
