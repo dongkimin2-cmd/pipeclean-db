@@ -105,14 +105,15 @@ const base = process.argv[2];
   await page.click('.wrow:has(.pill.acc) >> nth=0'); await page.waitForTimeout(250);
   out.workCards = await page.locator('.req').count(); out.workPill = await page.textContent('.req >> nth=0 >> .pill'); out.workWishLabel = await page.textContent('.req >> nth=0 >> .pill.wish'); await shot('08-tech-work');
   // 시공 일정 수정 → 행 날짜·카드 알약 갱신
-  await page.click('.req >> nth=0 >> text=일정 수정'); await page.waitForTimeout(200);
-  await page.fill('.schedit input[aria-label="시공 날짜"]', '2026-09-24'); await page.selectOption('.schedit select[aria-label="시공 시간대"]', '15:00~17:00');
-  await page.click('.schedit button:has-text("일정 저장")'); await page.waitForTimeout(400);
+  await page.click('.req >> nth=0 >> text=일정 · 메모 수정'); await page.waitForTimeout(200);
+  await page.fill('.schedit input[aria-label="시공 날짜"]', '2026-09-24'); await page.fill('.schedit textarea[aria-label="메모"]', '고객 요청으로 오후 변경'); await page.selectOption('.schedit select[aria-label="시공 시간대"]', '15:00~17:00');
+  await page.click('.schedit button:has-text("저장")'); await page.waitForTimeout(400);
   out.workWishAfterEdit = await page.textContent('.req >> nth=0 >> .pill.wish'); out.workRowsAfterEdit = await page.locator('.wrow .wdate b').allTextContents();
+  out.workMemoAfterEdit = await page.locator('.req >> nth=0 >> .rmeta').textContent().then(x => x.replace(/\s+/g, ' '));
   // 오늘 건 강조: 일정을 오늘로 바꾸면 행에 today 클래스 + 날짜 박스 "오늘"
-  await page.click('.req >> nth=0 >> text=일정 수정'); await page.waitForTimeout(200);
+  await page.click('.req >> nth=0 >> text=일정 · 메모 수정'); await page.waitForTimeout(200);
   const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  await page.fill('.schedit input[aria-label="시공 날짜"]', todayStr); await page.click('.schedit button:has-text("일정 저장")'); await page.waitForTimeout(400);
+  await page.fill('.schedit input[aria-label="시공 날짜"]', todayStr); await page.click('.schedit button:has-text("저장")'); await page.waitForTimeout(400);
   out.workTodayRows = await page.locator('.wjob.today').count(); out.workTodayBox = await page.textContent('.wjob.today .wdate b'); await shot('08-3-work-today');
   out.workToolbar = await page.locator('.toolbar').count(); out.workPlaceholder = await page.getAttribute('.toolbar input.search', 'placeholder');
   await page.fill('.toolbar input.search', '없는동'); await page.waitForTimeout(200); out.workSearchNone = await page.locator('.wrow').count();
