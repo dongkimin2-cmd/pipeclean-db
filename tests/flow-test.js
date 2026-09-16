@@ -92,15 +92,28 @@ const base = process.argv[2];
   out.newCardsBefore = await page.locator('.req.st-신규').count();
   out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')), wish: c.querySelector('.pill.wish')?.textContent ?? '' }));
   out.cardWishHasDow = /^희망 \d{4}-\d{2}-\d{2}\([일월화수목금토]\) \d{1,2}:\d{2}~\d{1,2}:\d{2}$/.test(out.webCard.wish);   // 카드 희망 일시에 요일 표시
-  await page.click('.req.st-신규 >> text=출동 시작'); await page.waitForTimeout(400);
+  await page.click('.req.st-신규 >> text=접수'); await page.waitForTimeout(400);
   out.newCardsAfter = await page.locator('.req.st-신규').count();
-  // 3. 진행 중 → 시공 결과 입력
+  // 3. 진행 중: 접수완료 카드 → [출동 · 작업 전 체크] → 13개 모두 확인해야 버튼 활성 → 출동중 → [완료 · 작업 후 체크] 15개 → 작업 리포트 작성
   await page.click('nav button >> nth=0'); await page.waitForTimeout(300);
-  out.workCards = await page.locator('.req').count(); await shot('08-tech-work');
+  out.workCards = await page.locator('.req').count(); out.workPill = await page.textContent('.req >> nth=0 >> .pill'); await shot('08-tech-work');
   out.workToolbar = await page.locator('.toolbar').count(); out.workPlaceholder = await page.getAttribute('.toolbar input.search', 'placeholder');
   await page.fill('.toolbar input.search', '없는동'); await page.waitForTimeout(200); out.workSearchNone = await page.locator('.req').count();
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200);
-  await page.click('.req >> nth=0 >> text=시공 결과 입력'); await page.waitForTimeout(400);
+  await page.click('.req.st-접수완료 >> nth=0 >> text=출동 · 작업 전 체크'); await page.waitForTimeout(300);
+  out.chkPreTitle = await page.textContent('.chk-sheet .chk-head b'); out.chkPreItems = await page.locator('.chk-item').count();
+  out.chkPreBtnBefore = await page.locator('.chk-foot .btn:not(.ghost)').evaluate(b => ({ text: b.textContent, disabled: b.disabled }));
+  await shot('08-2-checklist-pre');
+  for (const it of await page.locator('.chk-item').all()) await it.click();
+  out.chkPreBtnAfter = await page.locator('.chk-foot .btn:not(.ghost)').evaluate(b => ({ text: b.textContent, disabled: b.disabled }));
+  out.chkPreCount = await page.textContent('.chk-count');
+  await page.click('.chk-foot .btn:not(.ghost)'); await page.waitForTimeout(400);
+  out.workPillAfterPre = await page.textContent('.req >> nth=0 >> .pill');
+  await page.click('.req.st-출동중 >> nth=0 >> text=완료 · 작업 후 체크'); await page.waitForTimeout(300);
+  out.chkPostTitle = await page.textContent('.chk-sheet .chk-head b'); out.chkPostItems = await page.locator('.chk-item').count();
+  for (const it of await page.locator('.chk-item').all()) await it.click();
+  out.chkPostBtn = await page.textContent('.chk-foot .btn:not(.ghost)');
+  await page.click('.chk-foot .btn:not(.ghost)'); await page.waitForTimeout(400);
   out.addr = await page.inputValue('.form-card input[placeholder^="예:"]');
   out.addrPlaceholder = await page.getAttribute('.form-card input[placeholder^="예:"]', 'placeholder');
   await page.locator('.sys').nth(1).locator('input[type=checkbox]').uncheck();

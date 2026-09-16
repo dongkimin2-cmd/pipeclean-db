@@ -1,5 +1,5 @@
 /** 구글 워크스페이스 연동 (supabase/calendar-script.gs 웹 앱 호출)
- *   · 출동 시작 → 관리자 캘린더 일정 + 기사 초대 (fire-and-forget)
+ *   · 접수(접수완료) → 관리자 캘린더 일정 + 기사 초대 (fire-and-forget)
  *   · 시공 완료 → 드라이브(사진·PDF)·시트 저장 + 완료 메일 + 일정 삭제 (응답을 확인하고 실패하면 오류)
  *   · 신청 접수/수정/삭제 → '배관세정 신청 목록' 시트 행 추가·갱신 (syncRequests)
  *   · 완료 기록 수정 → 시공 기록 시트 행 갱신 + PDF 재생성 (updateReport)
@@ -27,7 +27,7 @@ async function post<T = { ok: boolean; error?: string }>(body: object, timeoutMs
   } finally { clearTimeout(t); }
 }
 
-/** 출동 시작 → 캘린더 일정 (기사 이메일로 초대). 실패해도 출동 처리에는 영향 없음 */
+/** 기사 접수 → 캘린더 일정 (기사 이메일로 초대). 실패해도 접수 처리에는 영향 없음 */
 export async function addDispatchEvent(r: Request, me: Profile): Promise<void> {
   if (!URL) return;
   try {

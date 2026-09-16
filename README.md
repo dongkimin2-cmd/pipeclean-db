@@ -147,6 +147,7 @@ supabase/
   migration-v8-completed-at.sql      완료 일시(completed_at) 고정 + 신청 일시 보호 트리거 — v7 다음에 한 번 실행
   migration-v9-admin-update-user.sql 관리자가 기사 이메일·비밀번호 변경하는 함수 admin_update_user — v8 다음에 한 번 실행
   migration-v10-apartment-info.sql   단지 정보(주소·세대 수·준공연도·난방·누적 광고비) 열 추가 — 현황 탭 단지 카드용, v9 다음에 한 번 실행
+  migration-v11-checklist.sql        상태 '접수완료' 추가 + 작업 전/후 체크리스트 기록(requests.checklist) — v10 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 신청 목록)
   calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일)
 ```

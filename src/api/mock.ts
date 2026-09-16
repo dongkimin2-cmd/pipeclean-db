@@ -64,12 +64,13 @@ export function createMockApi(): Api {
     async setRequestStatus(id, status, assignee) {
       requests = requests.map(r => r.id !== id ? r : {
         ...r, status,
-        assignee_id: status === '출동중' ? (assignee?.id ?? r.assignee_id) : status === '신규' ? null : r.assignee_id,
-        assignee_name: status === '출동중' ? (assignee?.name ?? r.assignee_name) : status === '신규' ? null : r.assignee_name,
+        assignee_id: (status === '출동중' || status === '접수완료') ? (assignee?.id ?? r.assignee_id) : status === '신규' ? null : r.assignee_id,
+        assignee_name: (status === '출동중' || status === '접수완료') ? (assignee?.name ?? r.assignee_name) : status === '신규' ? null : r.assignee_name,
         updated_at: now(),
       });
       emitReq();
     },
+    async saveChecklist(id, kind, done) { requests = requests.map(r => r.id === id ? { ...r, checklist: { ...(r.checklist ?? {}), [kind]: done }, updated_at: now() } : r); emitReq(); },
     async completeRequest(id, reportUrl, record) {
       requests = requests.map(r => r.id === id ? { ...r, status: '완료', report_url: reportUrl, record, completed_at: r.completed_at ?? now(), updated_at: now() } : r); emitReq();
     },

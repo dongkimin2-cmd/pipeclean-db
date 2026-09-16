@@ -1,5 +1,8 @@
 export type Role = 'tech' | 'admin';
-export type ReqStatus = '신규' | '출동중' | '완료';
+export type ReqStatus = '신규' | '접수완료' | '출동중' | '완료';   // 신규 → (기사 접수) 접수완료 → (작업 전 체크) 출동중 → (작업 후 체크 + 리포트) 완료
+/** 작업 전/후 체크리스트 완료 기록 — items 는 확인 당시의 항목 문구(나중에 목록이 바뀌어도 기록 보존) */
+export interface ChecklistDone { done_at: string; by: string; items: string[] }
+export interface Checklist { pre?: ChecklistDone; post?: ChecklistDone }
 
 export interface Profile {
   id: string;
@@ -21,6 +24,7 @@ export interface Request {
   wish: string;
   extras: string;
   status: ReqStatus;
+  checklist?: Checklist | null;   // 작업 전/후 체크리스트 완료 기록 (v11)
   assignee_id: string | null;
   assignee_name: string | null;
   submitted_at: string;
@@ -111,7 +115,8 @@ export interface Api {
   // requests
   listRequests(): Promise<Request[]>;
   subscribeRequests(cb: () => void): () => void;
-  setRequestStatus(id: string, status: ReqStatus, assignee?: { id: string | null; name: string | null }): Promise<void>;
+  setRequestStatus(id: string, status: ReqStatus, assignee?: { id: string | null; name: string | null }): Promise<void>;   // 접수완료·출동중이면 assignee 지정, 신규면 해제
+  saveChecklist(id: string, kind: 'pre' | 'post', done: ChecklistDone): Promise<void>;   // 체크리스트 완료 기록 저장(기존 기록과 병합)
   completeRequest(id: string, reportUrl: string | null, record: RecordData): Promise<void>;
   /** 관리자: 완료 기록 결과값 수정 (구글 시트·PDF 갱신은 lib/google.updateReport 로 별도) */
   updateRecord(id: string, record: RecordData): Promise<void>;

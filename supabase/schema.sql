@@ -60,7 +60,7 @@ create table if not exists public.requests (
   addr          text not null default '',
   wish          text not null default '',
   extras        text not null default '',          -- 매핑되지 않은 폼 항목 ("문의사항: …")
-  status        text not null default '신규' check (status in ('신규','출동중','완료')),
+  status        text not null default '신규' check (status in ('신규','접수완료','출동중','완료')),   -- 접수완료 = 기사가 접수(v11)
   assignee_id   uuid references public.profiles(id) on delete set null,
   assignee_name text,
   submitted_at  timestamptz not null default now(),
@@ -69,11 +69,15 @@ create table if not exists public.requests (
   updated_at    timestamptz not null default now(),
   report_url    text,                              -- 완료 시 구글 드라이브 리포트 폴더 링크
   record        jsonb,                             -- 시공 완료 결과값(관리자 수정·PDF 재생성용, v6)
-  completed_at  timestamptz                        -- 처음 완료된 시각 (v8, 트리거가 고정)
+  completed_at  timestamptz,                       -- 처음 완료된 시각 (v8, 트리거가 고정)
+  checklist     jsonb                              -- 작업 전/후 체크리스트 완료 기록 { pre:{done_at,by,items}, post:{…} } (v11)
 );
 alter table public.requests add column if not exists report_url text;
 alter table public.requests add column if not exists record jsonb;
 alter table public.requests add column if not exists completed_at timestamptz;
+alter table public.requests add column if not exists checklist jsonb;
+alter table public.requests drop constraint if exists requests_status_check;
+alter table public.requests add constraint requests_status_check check (status in ('신규','접수완료','출동중','완료'));
 alter table public.requests drop constraint if exists requests_source_check;
 alter table public.requests add constraint requests_source_check check (source in ('form','manual','web'));
 create index if not exists requests_status_idx on public.requests (status, submitted_at desc);

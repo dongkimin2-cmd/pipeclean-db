@@ -10,7 +10,7 @@ const SOURCE: Record<Request['source'], string> = { form: '구글 폼', web: '�
 
 /** 신청 카드 — 상태 알약 · 신청 시각 / 주소(제목) / 연락처·항목 / 희망 일시 + 버튼(호출 쪽에서 채움) */
 export default function RequestCard({ r, showAssignee, actions }: { r: Request; showAssignee?: boolean; actions: ReactNode }) {
-  const pill = r.status === '신규' ? 'new' : r.status === '출동중' ? 'go' : 'done';
+  const pill = r.status === '신규' ? 'new' : r.status === '접수완료' ? 'acc' : r.status === '출동중' ? 'go' : 'done';
   const items = r.extras.split(' · ').map(s => s.trim()).filter(Boolean).map(s => s.replace(/^평형·가격:\s*/, ''));
   return (
     <div className={'req st-' + r.status}>

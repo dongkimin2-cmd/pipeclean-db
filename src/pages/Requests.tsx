@@ -16,22 +16,24 @@ export default function Requests() {
   const { requests, loading, error, reload } = useRequests();
   const { toast, confirm } = useUi();
   const [editing, setEditing] = useState<Request | 'new' | null>(null);
-  const [filter, setFilter] = useState<'진행' | '신규' | '출동중'>('진행');   // 관리자용 상태 필터. 기본 = 신규+출동중. 완료 건은 앱에 표시하지 않음(구글 워크스페이스에서 관리)
+  const [filter, setFilter] = useState<'진행' | '신규' | '접수완료' | '출동중'>('진행');   // 관리자용 상태 필터. 기본 = 신규+접수완료+출동중. 완료 건은 앱에 표시하지 않음(구글 워크스페이스에서 관리)
   const changeFilter = (k: typeof filter) => setFilter(k);
   let base = requests.filter(r => r.status !== '완료');   // 완료 건은 앱에서 안 보임 — 리포트·기록은 구글 시트·드라이브에서
   if (admin) base = base.filter(r => filter === '진행' || r.status === filter);
-  else base = base.filter(r => r.status === '신규');   // 기사: 출동중 건은 '진행 중' 탭에서
+  else base = base.filter(r => r.status === '신규');   // 기사: 접수완료·출동중 건은 '진행 중' 탭에서
   // 검색 · 단지 · 정렬 · 페이지 (기사 화면 검색에는 담당 기사 제외)
   const t = useListTools(base, { withAssignee: admin, keepNewFirst: admin && filter === '진행' });
   const L = t.items;
-  const count = (st: '신규' | '출동중') => requests.filter(r => r.status === st).length;
+  const count = (st: '신규' | '접수완료' | '출동중') => requests.filter(r => r.status === st).length;
   const todayCount = requests.filter(r => r.status !== '완료' && r.wish.startsWith(today())).length;   // 오늘 방문 예정
 
-  async function dispatch(r: Request) {
+  /** 접수: 신규 → 접수완료(담당 = 나). 출동은 '진행 중' 탭에서 작업 전 체크리스트를 마친 뒤 */
+  async function accept(r: Request) {
     try {
-      await api.setRequestStatus(r.id, '출동중', { id: me.id, name: me.name }); await reload();
-      addDispatchEvent(r, me);   // 관리자 캘린더 일정 + 내 구글 캘린더 초대 (설정된 경우, 실패해도 무시) — 신청 목록 시트 상태도 스크립트가 갱신
-      toast(googleEnabled ? "'진행 중' 탭에 추가 · 캘린더에 일정이 초대됩니다" : "'진행 중' 탭에 추가되었습니다");
+      await api.setRequestStatus(r.id, '접수완료', { id: me.id, name: me.name }); await reload();
+      addDispatchEvent(r, me);   // 관리자 캘린더 일정 + 내 구글 캘린더 초대 (설정된 경우, 실패해도 무시)
+      void syncOne(r.id);        // 신청 목록 시트 상태 '접수완료'
+      toast(googleEnabled ? (admin ? '접수완료 · 캘린더에 일정이 초대됩니다' : "'진행 중' 탭에 추가 · 캘린더에 일정이 초대됩니다") : (admin ? '접수완료로 바뀌었습니다' : "'진행 중' 탭에 추가되었습니다"));
     }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
@@ -48,15 +50,16 @@ export default function Requests() {
   return (
     <section>
       {admin && (
-        <div className="stat">
+        <div className="stat four">
           <div className="new"><b>{count('신규')}</b><small>신규</small></div>
+          <div className="acc"><b>{count('접수완료')}</b><small>접수완료</small></div>
           <div className="go"><b>{count('출동중')}</b><small>출동 중</small></div>
           <div><b>{todayCount}</b><small>오늘 방문</small></div>
         </div>
       )}
       {admin && (
         <div className="filters">
-          {([['진행', '진행 중'], ['신규', '신규'], ['출동중', '출동중']] as const).map(([k, label]) => (
+          {([['진행', '진행 중'], ['신규', '신규'], ['접수완료', '접수완료'], ['출동중', '출동중']] as const).map(([k, label]) => (
             <button key={k} className={filter === k ? 'on' : ''} onClick={() => changeFilter(k)}>
               {label}
             </button>
@@ -84,7 +87,7 @@ export default function Requests() {
             {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
             <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
           </> : <>
-            {r.status === '신규' && <button className="btn sm" onClick={() => dispatch(r)}>출동 시작</button>}
+            {r.status === '신규' && <button className="btn sm" onClick={() => accept(r)}>접수</button>}
             <MapLink addr={r.addr} />
           </>} />
         ))}
@@ -128,7 +131,7 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | 'new'; on
       <RequestFields f={f} setF={setF} status={slot.status} statusBusy={slot.busy} enforce={false} autoFocus={isNew} />
       {!isNew && (
         <div className="two" style={{ marginBottom: 14 }}>
-          <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)}><option>신규</option><option>출동중</option></select></div>
+          <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)}><option>신규</option><option>접수완료</option><option>출동중</option></select></div>
           <div><label>담당 기사 (선택)</label><input value={assignee} onChange={e => setAssignee(e.target.value)} placeholder="이름" /></div>
         </div>
       )}

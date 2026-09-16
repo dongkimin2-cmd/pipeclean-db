@@ -73,9 +73,14 @@ export function createSupabaseApi(): Api {
     },
     async setRequestStatus(id, status, assignee) {
       const patch: Partial<Request> = { status };
-      if (status === '출동중' && assignee) { patch.assignee_id = assignee.id; patch.assignee_name = assignee.name; }
+      if ((status === '접수완료' || status === '출동중') && assignee) { patch.assignee_id = assignee.id; patch.assignee_name = assignee.name; }
       if (status === '신규') { patch.assignee_id = null; patch.assignee_name = null; }
       const { error } = await sb.from('requests').update(patch).eq('id', id); fail(error);
+    },
+    async saveChecklist(id, kind, done) {
+      const { data, error: e1 } = await sb.from('requests').select('checklist').eq('id', id).single(); fail(e1);
+      const cur = (data?.checklist ?? {}) as Record<string, unknown>;
+      const { error } = await sb.from('requests').update({ checklist: { ...cur, [kind]: done } }).eq('id', id); fail(error);
     },
     async completeRequest(id, reportUrl, record) {
       const { error } = await sb.from('requests').update({ status: '완료', report_url: reportUrl, record }).eq('id', id); fail(error);
