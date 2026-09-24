@@ -465,3 +465,58 @@ nav.tabbar button{font-size:10.5px}
 .wjob .schedit{margin:0 14px 14px}
 .schedit .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .schedit label{font-size:12.5px;margin-bottom:4px}
+
+/* ---- 신청 목록: 날짜 행(월/일·요일) + 시간대 4칸 격자 (2026-09-24 20차) ---- */
+.toolbar.nosort{grid-template-columns:1.4fr 1fr}.toolbar.nosort .search{grid-column:auto}
+.dgrid{display:flex;flex-direction:column;gap:10px}
+.dnav{display:flex;align-items:center;gap:8px;justify-content:center;margin:2px 0 0}
+.dnav>button{width:38px;height:38px;border-radius:11px;border:1.5px solid var(--line);background:var(--surface);font:inherit;font-size:18px;color:var(--ink2);cursor:pointer}
+.dnav>button:disabled{opacity:.35;cursor:default}
+.dnav .drange{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink)} .dnav .drange b{font-weight:800;font-variant-numeric:tabular-nums}
+.dnav .linkbtn{font-size:12.5px;color:var(--accent);background:var(--soft);border:0;border-radius:999px;padding:3px 10px;font-weight:700;cursor:pointer;font-family:inherit}
+.dhint{margin:-4px 2px 0;font-size:12px;color:var(--muted)}
+.dgroup{font-size:12.5px;color:var(--ink2);font-weight:700;margin:6px 2px -2px} .dgroup b{color:var(--ink)}
+.dgroup.past{color:var(--danger)} .dgroup.past b{color:var(--danger)}
+.dday{background:var(--surface);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+.dday.today{box-shadow:0 0 0 2px var(--danger),var(--shadow)}
+.dday.free{box-shadow:none;border:1px solid var(--line);background:#FBFCFE}
+.dday.past{background:#FFF8F6}
+.drow{display:flex;align-items:stretch;gap:8px;padding:10px 10px}
+.dday.free .drow{padding:6px 10px}
+.ddate{flex:none;width:64px;border-radius:12px;background:#2BB0F0;color:#fff;text-align:center;padding:7px 2px;display:flex;flex-direction:column;justify-content:center;font-variant-numeric:tabular-nums}
+.ddate b{font-size:18px;line-height:1.05;font-weight:800;letter-spacing:-.02em}
+.ddate small{display:block;margin-top:2px;font-size:15px;font-weight:900;line-height:1.2}
+.ddate em{font-style:normal;font-size:10.5px;font-weight:800;display:block;margin-top:2px}
+.dday.today .ddate{background:var(--danger)}
+.dday.free .ddate{background:#E9F6FD;color:#2A8DC4}
+.dday.past .ddate{background:#B8C4D0}
+.dslots{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;min-width:0}
+.dcell{display:flex;flex-direction:column;gap:4px;min-width:0}
+.dslot{border:1.5px dashed var(--line);border-radius:11px;padding:6px 2px 5px;text-align:center;font:inherit;background:#FAFCFE;color:var(--muted);display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;cursor:default;flex:1}
+.dslot .t{font-size:11.5px;letter-spacing:-.04em;color:var(--ink2);font-weight:800;white-space:nowrap}
+.dslot .u{font-size:12px;font-weight:800;color:var(--ink);line-height:1.15;letter-spacing:-.02em;overflow-wrap:anywhere}
+.dslot .s{font-size:10px;font-weight:700;border-radius:999px;padding:1px 6px;display:inline-block;margin:1px auto 0;color:#fff;line-height:1.4}
+.dslot.empty .t{color:#7F93A8} .dslot.empty .u{color:#C3CDD8;font-weight:600}
+.dday.free .dslot{padding:5px 2px;background:transparent;border-color:#EEF2F6} .dday.free .dslot .t{color:#8FA3B8}
+.dslot.has{border-style:solid;background:#fff;cursor:pointer;box-shadow:0 1px 0 rgba(20,40,70,.04)}
+.dslot.has.new{border-color:#F8B98E;background:#FFF5EE} .dslot.has.new .t{color:#C25510}
+.dslot.has.acc{border-color:#9FC5F5;background:#EEF5FF} .dslot.has.acc .t{color:var(--deep)}
+.dslot.has.go{border-color:#8FD9A9;background:#EDFAF1} .dslot.has.go .t{color:#0B7A36}
+.dslot.has.on{outline:2.5px solid var(--deep);outline-offset:1px}
+.dnoslot{width:calc(100% - 20px);margin:-2px 10px 10px;display:flex;align-items:center;gap:8px;font:inherit;font-size:13px;color:var(--ink2);background:#F5F7FA;border:1.5px solid transparent;border-radius:10px;padding:7px 10px;text-align:left;cursor:pointer}
+.dnoslot .t{flex:none;font-weight:800;color:var(--ink2)} .dnoslot b{flex:1;min-width:0;color:var(--ink);overflow-wrap:anywhere}
+.dnoslot .pill{font-size:11px;padding:1px 8px} .dnoslot.on{border-color:var(--deep);background:#EEF5FF}
+.dday.undated .dnoslot{margin:10px}
+.dday.undated .dnoslot+.dnoslot{margin-top:0}
+.ddetail{border-top:1px solid var(--line);background:#FBFDFF}
+.ddetail .req{box-shadow:none;border-radius:0;margin:0;padding:14px;background:transparent}
+.ddetail .schedit{margin:0 14px 14px}
+@media (max-width:359px){.ddate{width:56px}.ddate b{font-size:16px}.ddate small{font-size:13px}.dslot .t{font-size:10.5px}}
+@media (min-width:600px){.ddate{width:76px}.dslot .t{font-size:12.5px}.dslot .u{font-size:13px}.dslots{gap:8px}.drow{gap:12px;padding:12px 14px}}
+/* 시간 겹침(같은 날·시간대 2건 이상): 나중에 접수된 건에 표시 → 조정 유도 */
+.dhint.clash{color:var(--danger);font-weight:700}
+.dslot.has.clash{border:2px dashed var(--danger);position:relative}
+.dslot.has.clash .cl{position:absolute;top:-8px;right:-4px;background:var(--danger);color:#fff;font-size:9.5px;font-weight:800;border-radius:999px;padding:1px 6px;line-height:1.4}
+.dcell.clash{padding-top:6px}
+.ddetail .warn.dclash{margin:12px 14px 0;font-size:13px}
+.ddetail .warn.dclash b{color:var(--ink)}

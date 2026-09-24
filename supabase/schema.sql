@@ -146,7 +146,7 @@ revoke all on function public.ingest_form_request(text, jsonb) from public;
 grant execute on function public.ingest_form_request(text, jsonb) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 5-2. 앱 신청 페이지(#/apply) — 공휴일 표 · 시간대 정원(2건) · 접수 함수 (로그인 없는 방문자가 anon key 로 호출)
+-- 5-2. 앱 신청 페이지(#/apply) — 공휴일 표 · 시간대 정원(1건, v12) · 접수 함수 (로그인 없는 방문자가 anon key 로 호출)
 -- ---------------------------------------------------------------------
 -- 공휴일 표 — 이 날짜는 접수 불가. 해마다 아래 insert 에 추가하거나 Table Editor 에서 행을 넣으면 됨 (대체공휴일 포함)
 create table if not exists public.holidays (
@@ -173,8 +173,8 @@ insert into public.holidays (day, name) values
   ('2027-12-25','성탄절'), ('2027-12-27','성탄절 대체공휴일')
 on conflict (day) do nothing;
 
--- 시간대별 최대 접수 건수
-create or replace function public.slot_capacity() returns int language sql immutable as $$ select 2 $$;
+-- 시간대별 최대 접수 건수 (v12: 2건 → 1건)
+create or replace function public.slot_capacity() returns int language sql immutable as $$ select 1 $$;
 
 -- 날짜가 접수 가능한지 (주말·공휴일 아님). 불가면 사유 문자열, 가능하면 null
 create or replace function public.day_closed_reason(d date)

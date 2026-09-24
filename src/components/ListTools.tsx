@@ -58,12 +58,12 @@ export function useListTools(source: Request[], opts: { withAssignee: boolean; k
 }
 
 /** 검색 · 단지 · 정렬 도구줄 */
-export function ListToolbar({ t, placeholder }: { t: ReturnType<typeof useListTools>; placeholder: string }) {
+export function ListToolbar({ t, placeholder, noSort }: { t: ReturnType<typeof useListTools>; placeholder: string; noSort?: boolean }) {
   return (
-    <div className="toolbar">
+    <div className={'toolbar' + (noSort ? ' nosort' : '')}>
       <input className="search" type="search" value={t.q} onChange={e => t.setQ(e.target.value)} placeholder={placeholder} aria-label="검색" />
       <select value={t.apt} onChange={e => t.setApt(e.target.value)} aria-label="단지"><option value="">전체 단지</option>{t.apts.map(a => <option key={a} value={a}>{a}</option>)}</select>
-      <select value={t.sort} onChange={e => t.setSort(e.target.value as SortKey)} aria-label="정렬">{SORTS.map(o => <option key={o.k} value={o.k}>{o.label}</option>)}</select>
+      {!noSort && <select value={t.sort} onChange={e => t.setSort(e.target.value as SortKey)} aria-label="정렬">{SORTS.map(o => <option key={o.k} value={o.k}>{o.label}</option>)}</select>}
     </div>
   );
 }

@@ -242,7 +242,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
         </div>
         {status?.closed
           ? <div className="slot-closed">{status.closed}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
-          : <p className="note">주말·공휴일은 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 2}세대</p>}
+          : <p className="note">주말·공휴일은 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대</p>}
       </div>
       <fieldset className="field opts">
         <legend>받으실 시간 <span className="req-mark">*</span>{statusBusy && <span className="note" style={{ display: 'inline', marginLeft: 6 }}>현황 확인 중…</span>}</legend>
@@ -253,7 +253,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
               <label key={t} className={'opt' + (f.time === t ? ' on' : '') + (off ? ' off' : '')}>
                 <input type="radio" name="time" value={t} checked={f.time === t} disabled={off} onChange={() => set('time', t)} />
                 <span>{t}</span>
-                {status && !status.closed && <span className={'slot-tag' + (isFull ? ' full' : '')}>{isFull ? '마감' : `잔여 ${left(t)}`}</span>}
+                {status && !status.closed && <span className={'slot-tag' + (isFull ? ' full' : '')}>{isFull ? '마감' : status.capacity === 1 ? '가능' : `잔여 ${left(t)}`}</span>}
               </label>
             );
           })}

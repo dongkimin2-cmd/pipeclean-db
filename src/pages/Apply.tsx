@@ -9,7 +9,7 @@ import { syncRequests } from '../lib/google';
 /**
  * 공개 신청 페이지 (#/apply) — 로그인 없이 누구나 접수. 입력 칸은 components/RequestFields (관리자 추가/수정과 공용)
  * 3단계: 1 세대(단지·동호·연락처·평형·메모) → 2 일정(날짜·시간) → 3 확인 → 접수
- * 접수 규칙: 주말·공휴일 제외(서버 holidays 표) · 시간대별 최대 2건 — 날짜를 고르면 서버에서 현황을 받아 꽉 찬 시간대는 비활성화
+ * 접수 규칙: 주말·공휴일 제외(서버 holidays 표) · 시간대별 최대 1건(서버 slot_capacity, v12) — 날짜를 고르면 서버에서 현황을 받아 꽉 찬 시간대는 비활성화
  * 주소 꼬리표: ?apt=단지명 (홈 단지 카드에서 옴 — 단지 고정) · ?src=홍보물 (QR — 항목에 "홍보: …")
  */
 const FORM_TITLE = '세정 신청';
@@ -71,7 +71,7 @@ export default function Apply() {
     try {
       const id = await api.submitPublicRequest(input);
       // 구글 '신청 목록' 시트에도 한 줄 (실패해도 접수는 완료 — 관리자 설정의 '시트 동기화'로 보완)
-      void syncRequests([{ id, submitted_at: new Date().toISOString(), status: '신규', addr: input.addr, phone: input.phone, wish: input.wish, extras: input.extras, source: 'web' }]);
+      void syncRequests([{ id, submitted_at: new Date().toISOString(), status: '신규', addr: input.addr, phone: input.phone, wish: input.wish, extras: input.extras, source: 'web', notify: true }]);   // notify → 관리자 신규 신청 메일
       setDone({ addr: input.addr, phone: input.phone, wish: input.wish, size: f.size });
       window.scrollTo(0, 0);
     } catch (ex) {

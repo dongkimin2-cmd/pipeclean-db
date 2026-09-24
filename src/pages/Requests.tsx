@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { JobRow, MemoEditor } from '../components/JobList';
-import { ListToolbar, Pager, useListTools } from '../components/ListTools';
+import { DayGrid } from '../components/DayGrid';
+import { MemoEditor } from '../components/JobList';
+import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import RequestFields, { EMPTY_FIELDS, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
 import { addDispatchEvent, googleEnabled, syncRequests, toRow } from '../lib/google';
 import { useRequests } from '../lib/data';
-import { today } from '../lib/format';
+import { fmtTs, today } from '../lib/format';
 import type { ReqStatus, Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
@@ -20,14 +21,15 @@ export default function Requests() {
   const [open, setOpen] = useState<string | null>(null);   // 세부 카드가 열린 건
   const [memoOf, setMemoOf] = useState<string | null>(null);   // 메모 편집 중인 건
   const [memoBusy, setMemoBusy] = useState(false);
+  const [offset, setOffset] = useState(0);   // 날짜 격자 2주 단위 넘기기 (0 = 오늘부터)
   const [filter, setFilter] = useState<'진행' | '신규' | '접수완료' | '출동중'>('진행');   // 관리자용 상태 필터. 기본 = 신규+접수완료+출동중. 완료 건은 앱에 표시하지 않음(구글 워크스페이스에서 관리)
   const changeFilter = (k: typeof filter) => setFilter(k);
   let base = requests.filter(r => r.status !== '완료');   // 완료 건은 앱에서 안 보임 — 리포트·기록은 구글 시트·드라이브에서
   if (admin) base = base.filter(r => filter === '진행' || r.status === filter);
   else base = base.filter(r => r.status === '신규');   // 기사: 접수완료·출동중 건은 '진행 중' 탭에서
   // 검색 · 단지 · 정렬 · 페이지 (기사 화면 검색에는 담당 기사 제외)
-  const t = useListTools(base, { withAssignee: admin, keepNewFirst: admin && filter === '진행', defaultSort: 'wish_asc' });   // 기본 희망일(시공일) 빠른순
-  const L = t.items;
+  const t = useListTools(base, { withAssignee: admin, defaultSort: 'wish_asc' });   // 검색·단지만 씀(정렬은 날짜 격자가 대신함) — 페이지 대신 2주 단위 격자
+  const L = t.all;
   const count = (st: '신규' | '접수완료' | '출동중') => requests.filter(r => r.status === st).length;
   const todayCount = requests.filter(r => r.status !== '완료' && r.wish.startsWith(today())).length;   // 오늘 방문 예정
 
@@ -70,37 +72,32 @@ export default function Requests() {
           ))}
         </div>
       )}
-      <ListToolbar t={t} placeholder={admin ? '검색: 동·호수, 연락처, 평형, 기사' : '검색: 동·호수, 연락처, 평형'} />
+      <ListToolbar t={t} noSort placeholder={admin ? '검색: 동·호수, 연락처, 평형, 기사' : '검색: 동·호수, 연락처, 평형'} />
       <div className="reqsum">
-        <span className="note" style={{ margin: 0 }}>{t.filtered ? `${t.all.length}건 표시` : admin ? `오늘 방문 ${todayCount}건` : ''}</span>
+        <span className="note" style={{ margin: 0 }}>{t.filtered ? `${L.length}건 표시` : !loading && !L.length ? (admin ? '표시할 신청이 없습니다 — 신청 페이지·구글 폼으로 접수되면 여기에 표시됩니다' : '새 신청이 없습니다') : admin ? `오늘 방문 ${todayCount}건` : ''}</span>
         <span style={{ flex: 1 }} />
         <button className="btn sm ghost" onClick={async () => { await reload(); toast(`신청 ${requests.length}건`); }}>새로고침</button>
         {admin && <button className="btn sm" onClick={() => setEditing(editing === 'new' ? null : 'new')}>＋ 신청 추가</button>}
       </div>
       {editing && <RequestForm target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />}
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
-      <div className="worklist">
-        {loading && !requests.length && <div className="loading">불러오는 중…</div>}
-        {!loading && !L.length && t.filtered && <div className="empty"><b>조건에 맞는 신청이 없습니다</b>검색어나 단지를 바꿔 보세요.</div>}
-        {!loading && !L.length && !t.filtered && (admin
-          ? <div className="empty"><b>표시할 신청이 없습니다</b>신청 페이지·구글 폼으로 접수되면 여기에 표시됩니다. 완료된 건은 구글 시트·드라이브에서 확인하세요.</div>
-          : <div className="empty"><b>새 신청이 없습니다</b>새로고침을 눌러 다시 확인하세요.</div>)}
-        {L.map(r => (
-          <JobRow key={r.id} r={r} open={open === r.id} onToggle={() => { setOpen(open === r.id ? null : r.id); setMemoOf(null); }}>
-            <RequestCard r={r} showAssignee={admin} actions={admin ? <>
-              <MapLink addr={r.addr} />
-              {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
-              <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
-            </> : <>
-              {r.status === '신규' && <button className="btn sm full" onClick={() => accept(r)}>접수</button>}
-              <button className="btn sm ghost" onClick={() => setMemoOf(memoOf === r.id ? null : r.id)}>{memoOf === r.id ? '메모 취소' : '메모 수정'}</button>
-              <MapLink addr={r.addr} />
-            </>} />
-            {memoOf === r.id && <MemoEditor r={r} busy={memoBusy} onSave={x => saveMemo(r, x)} onCancel={() => setMemoOf(null)} />}
-          </JobRow>
-        ))}
-      </div>
-      <Pager t={t} />
+      {loading && !requests.length && <div className="loading">불러오는 중…</div>}
+      {/* 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말 제외), 2주 단위 ‹ › */}
+      <DayGrid items={L} open={open} offset={offset} setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
+        onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); }}
+        detail={(r, info) => <>
+          {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 {admin ? (r.status === '신규' ? '아래 "수정"에서 ' : "기사 '진행 중' 탭 일정 수정으로 ") : '관리자가 '}시공 일정을 조정하세요</div>}
+          <RequestCard r={r} showAssignee={admin} actions={admin ? <>
+            <MapLink addr={r.addr} />
+            {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
+            <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
+          </> : <>
+            {r.status === '신규' && <button className="btn sm full" onClick={() => accept(r)}>접수</button>}
+            <button className="btn sm ghost" onClick={() => setMemoOf(memoOf === r.id ? null : r.id)}>{memoOf === r.id ? '메모 취소' : '메모 수정'}</button>
+            <MapLink addr={r.addr} />
+          </>} />
+          {memoOf === r.id && <MemoEditor r={r} busy={memoBusy} onSave={x => saveMemo(r, x)} onCancel={() => setMemoOf(null)} />}
+        </>} />
     </section>
   );
 }

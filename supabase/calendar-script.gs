@@ -1,6 +1,7 @@
 /**
  * 배관세정 앱 — 구글 워크스페이스 연동 웹 앱 (v12)
  *   · 신청 접수/수정 → '배관세정 신청 목록' 시트에 행 추가·갱신 (type:'request_sync', 앱이 신청 id 로 보냄)
+ *   · 신규 신청 알림 메일 (v17) → request_sync 행에 notify:true 가 있으면 NOTIFY_EMAIL 로 "[신규 신청] 주소" 메일 (앱 #/apply 접수 · 구글 폼 apps-script.gs 가 보냄, 같은 신청은 한 번만)
  *   · 출동 시작  → 관리자 캘린더에 일정 생성 + 담당 기사를 참석자로 초대 (기사 본인 구글 캘린더에 표시) + 신청 목록 상태 갱신
  *   · 시공 완료  → 드라이브에 사진·결과 리포트(PDF) 저장, 시공 기록 시트에 한 줄 추가, 완료 메일 발송, 출동 일정 삭제
  *   · 완료 기록 수정 → 시공 기록 행 갱신 + PDF 재생성 (type:'report_update', 사진은 폴더의 기존 파일 사용)
@@ -24,14 +25,15 @@
 
 var CAL_TOKEN = '';                       // 앱의 VITE_CAL_WEBHOOK_TOKEN 과 같은 비밀 문자열 (비워두면 동작 안 함)
 var CALENDAR_ID = '';                     // 비우면 기본 캘린더. 별도 캘린더를 쓰려면 캘린더 설정의 "캘린더 ID"
-var NOTIFY_EMAIL = '';                    // 작업 완료 알림을 받을 이메일 (쉼표로 여러 개 가능). 비우면 이메일 알림은 꺼짐
+var NOTIFY_EMAIL = '';                    // 신규 신청·작업 완료 알림을 받을 이메일 (쉼표로 여러 개 가능). 비우면 이메일 알림은 꺼짐
+var APP_URL = 'https://fastidious-shortbread-dcc964.netlify.app';   // 신규 신청 메일에 넣는 앱 주소 (관리자 신청 목록 링크)
 var REPORT_FOLDER_NAME = '배관세정 리포트';   // 내 드라이브의 리포트 폴더 이름 (없으면 자동 생성). 아래 ID 를 직접 넣어도 됨
 var REPORT_FOLDER_ID = '';                // 특정 폴더(공유 드라이브 등)에 저장하려면 폴더 URL 의 ID
 var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 이름 (없으면 리포트 폴더 안에 자동 생성)
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
 var REQUEST_SHEET_NAME = '배관세정 신청 목록'; // 신청 목록 시트 이름 (리포트 폴더 안에 자동 생성)
 var REQUEST_SHEET_ID = '';
-var SCRIPT_VERSION = 'v16';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var SCRIPT_VERSION = 'v17';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 // v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
 var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
@@ -232,7 +234,8 @@ function patchRequestRow(id, patch) {
   return true;
 }
 /**
- * type:'request_sync' — 앱이 신청 접수·수정·삭제 때 보냄. d.rows = [{ id, submitted_at, status, addr, phone, wish, extras, assignee, source, report_url, deleted }]
+ * type:'request_sync' — 앱이 신청 접수·수정·삭제 때 보냄. d.rows = [{ id, submitted_at, status, addr, phone, wish, extras, assignee, source, report_url, deleted, notify }]
+ * notify:true (v17) 이면 신규 신청 알림 메일도 보냄 (앱 #/apply 접수 · 폼 apps-script.gs)
  * 같은 id 행이 있으면 갱신, 없으면 추가, deleted 면 행 삭제. 관리자 "시트 동기화" 는 전체 목록을 한꺼번에 보냄
  */
 function handleRequestSync(d) {
@@ -245,7 +248,14 @@ function handleRequestSync(d) {
   ups.forEach(function (r) { if (upsertRequestRow(sh, r) === 'added') added++; else updated++; });
   dels.map(function (r) { return findRowById(sh, r.id); }).filter(Boolean).sort(function (a, b) { return b - a; })
     .forEach(function (row) { sh.deleteRow(row); deleted++; });
-  return { ok: true, added: added, updated: updated, deleted: deleted, sheetUrl: sh.getParent().getUrl() };
+  // v17: 신규 신청 알림 — notify:true 인 신규 행만, 같은 신청 id 는 한 번만(6시간 캐시). 메일 실패는 시트 반영에 영향 없음
+  var notified = 0, mailError = null;
+  ups.filter(function (r) { return r.notify && r.status === '신규'; }).forEach(function (r) {
+    try { if (sendNewRequestMail(r) === 'sent') notified++; } catch (err) { mailError = String(err); }
+  });
+  var out = { ok: true, added: added, updated: updated, deleted: deleted, notified: notified, sheetUrl: sh.getParent().getUrl() };
+  if (mailError) out.mailError = mailError;
+  return out;
 }
 
 /**
@@ -437,6 +447,34 @@ function sendCompleteMail(d, links) {
   lines = lines.concat(['', '(배관세정 앱에서 자동 발송)']);
   MailApp.sendEmail(to, subject, lines.join('\n'));
   return 'sent';
+}
+/** v17: 신규 신청 알림. 반환값: 'sent' | 'skipped: NOTIFY_EMAIL empty' | 'skipped: already notified' */
+function sendNewRequestMail(r) {
+  var to = NOTIFY_EMAIL;
+  if (!to) return 'skipped: NOTIFY_EMAIL empty';
+  var cache = CacheService.getScriptCache(), key = 'notified:' + r.id;
+  if (cache.get(key)) return 'skipped: already notified';
+  var src = { web: '앱 신청', form: '구글 폼', manual: '수동 추가' }[r.source] || (r.source || '-');
+  var subject = '[신규 신청] ' + (r.addr || '');
+  var lines = [
+    '새 세정 신청이 들어왔습니다', '',
+    '주소: ' + (r.addr || '-'),
+    '연락처: ' + (r.phone || '-'),
+    '희망 일시: ' + (r.wish || '-'),
+    '항목: ' + (r.extras || '-'),
+    '접수 경로: ' + src,
+    '접수 시각: ' + fmtDateTime(r.submitted_at),
+    '', '신청 목록 열기: ' + APP_URL + '/#/requests',
+    '', '(배관세정 앱에서 자동 발송)'];
+  MailApp.sendEmail(to, subject, lines.join('\n'));
+  cache.put(key, '1', 21600);
+  return 'sent';
+}
+/** ISO 시각 → 'yyyy-MM-dd HH:mm' (서울). 형식이 아니면 그대로 */
+function fmtDateTime(iso) {
+  if (!iso) return '-';
+  var d = new Date(iso); if (isNaN(d.getTime())) return String(iso);
+  return Utilities.formatDate(d, 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
 }
 function nameWithPhone(name, phone) {
   if (!name && !phone) return '-';

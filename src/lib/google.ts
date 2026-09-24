@@ -1,7 +1,7 @@
 /** 구글 워크스페이스 연동 (supabase/calendar-script.gs 웹 앱 호출)
  *   · 접수(접수완료) → 관리자 캘린더 일정 + 기사 초대 (fire-and-forget)
  *   · 시공 완료 → 드라이브(사진·PDF)·시트 저장 + 완료 메일 + 일정 삭제 (응답을 확인하고 실패하면 오류)
- *   · 신청 접수/수정/삭제 → '배관세정 신청 목록' 시트 행 추가·갱신 (syncRequests)
+ *   · 신청 접수/수정/삭제 → '배관세정 신청 목록' 시트 행 추가·갱신 (syncRequests) · 공개 신청은 notify:true 로 신규 신청 메일까지 (스크립트 v17)
  *   · 완료 기록 수정 → 시공 기록 시트 행 갱신 + PDF 재생성 (updateReport)
  *  환경변수 VITE_CAL_WEBHOOK_URL/VITE_CAL_WEBHOOK_TOKEN 이 없으면 캘린더는 조용히 꺼지고, 리포트 저장은 오류를 냄. */
 import { isMock } from '../api';
@@ -73,6 +73,7 @@ function blobToDataUrl(b: Blob): Promise<string> {
 export interface RequestRow {
   id: string; submitted_at: string; status: string; addr: string; phone: string; wish: string; extras: string;
   assignee?: string | null; source: string; report_url?: string | null; deleted?: boolean;
+  notify?: boolean;   // v17: true 면 스크립트가 NOTIFY_EMAIL 로 "[신규 신청]" 메일 (앱 #/apply 첫 접수 때만)
 }
 export const toRow = (r: Request, deleted = false): RequestRow => ({
   id: r.id, submitted_at: r.submitted_at, status: r.status, addr: r.addr, phone: r.phone, wish: r.wish, extras: r.extras,

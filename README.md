@@ -148,8 +148,9 @@ supabase/
   migration-v9-admin-update-user.sql 관리자가 기사 이메일·비밀번호 변경하는 함수 admin_update_user — v8 다음에 한 번 실행
   migration-v10-apartment-info.sql   단지 정보(주소·세대 수·준공연도·난방·누적 광고비) 열 추가 — 현황 탭 단지 카드용, v9 다음에 한 번 실행
   migration-v11-checklist.sql        상태 '접수완료' 추가 + 작업 전/후 체크리스트 기록(requests.checklist) — v10 다음에 한 번 실행
+  migration-v12-slot-capacity.sql    시간대별 접수 정원 2건 → 1건 (slot_capacity) — v11 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 신청 목록)
-  calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일)
+  calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일 · v17 신규 신청 메일)
 ```
 
 - **목업 모드**: `npm run dev:mock` (또는 `.env` 에 `VITE_MOCK=1`). 서버 없이 가짜 데이터로 모든 화면을 볼 수 있어 디자인 수정 때 편합니다. 로그인 이메일에 `admin` 이 들어가면 관리자, `pending` 이면 승인 대기, 그 외는 기사. 리포트 저장은 전송 없이 가짜 링크를 돌려줍니다.

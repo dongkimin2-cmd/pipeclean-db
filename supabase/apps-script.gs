@@ -5,6 +5,8 @@
  *  1. 구글 폼 "응답" 탭 → 스프레드시트 아이콘으로 응답 시트를 연다.
  *  2. 응답 시트에서 확장 프로그램 → Apps Script → 이 파일 내용을 붙여넣고 저장.
  *  3. 아래 SUPABASE_URL / SUPABASE_ANON_KEY / WEBHOOK_SECRET 세 값을 채운다.
+ *     (선택) CAL_WEBAPP_URL / CAL_TOKEN 을 채우면 폼 신청이 들어올 때 캘린더 웹 앱(calendar-script.gs v17 이상)으로 보내
+ *       관리자 NOTIFY_EMAIL 에 "[신규 신청]" 메일이 가고 '배관세정 신청 목록' 시트에도 행이 바로 추가됨. 비우면 이 단계는 건너뜀
  *     - URL·anon key: Supabase 대시보드 → Project Settings → API
  *     - WEBHOOK_SECRET: SQL Editor 에서
  *         select value from public.app_settings where key = 'form_webhook_secret';
@@ -20,6 +22,8 @@
 var SUPABASE_URL      = 'https://XXXXXXXXXXXX.supabase.co';
 var SUPABASE_ANON_KEY = 'eyJ...';
 var WEBHOOK_SECRET    = '';
+var CAL_WEBAPP_URL    = '';   // 캘린더 웹 앱 URL (앱의 VITE_CAL_WEBHOOK_URL 과 같음). 비우면 신규 신청 메일·신청 목록 시트 반영 안 함
+var CAL_TOKEN         = '';   // 캘린더 웹 앱의 CAL_TOKEN (앱의 VITE_CAL_WEBHOOK_TOKEN 과 같음)
 
 // 폼이 "주소" 대신 "동 및 호수"만 받는 단지 전용 폼이면, 여기에 단지 이름을 적으세요.
 // 예: '인덕원센트럴자이아파트 ' → 주소가 "인덕원센트럴자이아파트 101동 1004호" 로 저장됩니다. (전체 주소를 받는 폼이면 '' 로 두세요)
@@ -43,10 +47,10 @@ function onFormSubmit(e) {
   var row = e.range.getRow();
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   var values = sheet.getRange(row, 1, 1, sheet.getLastColumn()).getValues()[0];
-  sendRow(headers, values, row, sheet);
+  sendRow(headers, values, row, sheet, true);   // 폼 제출 → 신규 신청 알림 메일도 보냄 (backfillAll·testConnection 은 안 보냄)
 }
 
-function sendRow(headers, values, row, sheet) {
+function sendRow(headers, values, row, sheet, notify) {
   var used = {};
   function find(keys) {
     var ks = keys.map(norm);
@@ -88,6 +92,18 @@ function sendRow(headers, values, row, sheet) {
     muteHttpExceptions: true,
   });
   if (res.getResponseCode() >= 300) throw new Error('Supabase 응답 ' + res.getResponseCode() + ': ' + res.getContentText());
+  // 신규 신청 알림 + 신청 목록 시트 행 (캘린더 웹 앱 request_sync, notify:true). 실패해도 Supabase 접수는 이미 끝났으므로 로그만 남김
+  if (notify && CAL_WEBAPP_URL && CAL_TOKEN) {
+    try {
+      var rid = String(res.getContentText() || '').replace(/^"|"$/g, '');   // ingest_form_request 가 돌려준 신청 uuid
+      if (rid) UrlFetchApp.fetch(CAL_WEBAPP_URL, {
+        method: 'post', contentType: 'text/plain', followRedirects: true, muteHttpExceptions: true,
+        payload: JSON.stringify({ type: 'request_sync', token: CAL_TOKEN, rows: [{
+          id: rid, submitted_at: payload.submitted_at, status: '신규', addr: payload.addr, phone: payload.phone, wish: payload.wish,
+          extras: payload.extras, source: 'form', notify: true }] }),
+      });
+    } catch (err) { Logger.log('신규 신청 알림 실패: ' + err); }
+  }
 }
 
 /** 셀 값을 표시용 문자열로: 날짜 → 2026-09-15, 시간만 있는 값(시트 내부 1899-12-30 기준) → 10:05 */

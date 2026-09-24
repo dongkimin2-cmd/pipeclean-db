@@ -37,7 +37,7 @@ const base = process.argv[2];
   await page.fill('input[type=date]', fmt(sat)); await page.waitForTimeout(300);
   out.weekendMsg = await page.textContent('.slot-closed').catch(() => null);
   out.weekendDisabled = await page.locator('input[name=time]:disabled').count();
-  // 평일(2일 뒤부터 첫 평일) → 잔여 2건 표시 — 날짜 칩으로 선택
+  // 평일(2일 뒤부터 첫 평일) → 시간대마다 '가능' 표시(정원 1건, v12) — 날짜 칩으로 선택
   const d = new Date(Date.now() + 86400000 * 2); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
   const ymd = fmt(d);
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
@@ -59,12 +59,13 @@ const base = process.argv[2];
     await page.fill('.unitwrap input.dong', dong); await page.fill('.unitwrap input.ho', ho); await page.fill('.phonewrap input', phone); await page.click(`.opt:has-text("${size}")`);
     await page.click('button[type=submit]'); await page.waitForTimeout(300);
   };
-  // 두 번째 접수(같은 시간대) → 잔여 0 → 세 번째는 마감·비활성화
+  // 두 번째 접수: 같은 날 11~13시는 이미 마감(정원 1건) → 13~15시로 접수 → 세 번째는 두 시간대 마감·비활성화
   await page.click('button:has-text("다른 세대 추가 접수")'); await page.waitForTimeout(200);
   await applyUnit('104', '101', '99998888', '30평형');
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
   out.slotTagsAfterOne = await page.locator('.slot-tag').allTextContents();
-  await page.click('.opt:has-text("11:00~13:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);
+  out.fullAfterOne = await page.locator('.opt.off input[name=time]:disabled').count();
+  await page.click('.opt:has-text("13:00~15:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);
   out.applyDone2 = await page.textContent('.apply-done h2').catch(() => null);
   await page.click('button:has-text("다른 세대 추가 접수")'); await page.waitForTimeout(200);
   await applyUnit('105', '202', '77775555', '25평형');
@@ -89,10 +90,16 @@ const base = process.argv[2];
   
   // 2. 신청 목록 → 출동 시작 (첫 카드 = 방금 #/apply 로 접수한 건)
   await page.click('nav button >> nth=1'); await page.waitForTimeout(300);
-  out.newCardsBefore = await page.locator('.wjob.st-신규').count();
-  out.reqRows = await page.locator('.wrow').evaluateAll(rs => rs.map(r => r.querySelector('.wdate b').textContent + ' | ' + r.querySelector('.pill').textContent));   // 희망일 빠른순
-  out.reqSortSel = await page.inputValue('.toolbar select[aria-label="정렬"]');
-  await page.click('.wjob.st-신규 >> nth=0 >> .wrow'); await page.waitForTimeout(250);   // 첫 신규 행 열기 → 세부 카드
+  // 20차: 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공 있는 칸(.dslot.has) 을 누르면 그 날 아래 세부 카드. 빈 평일도 행으로(주말 제외), 2주 단위 ‹ ›
+  const todayYmd = fmt(new Date());
+  const slotInfo = () => page.locator('.dslot.has').evaluateAll(bs => bs.map(b => b.closest('.dday').dataset.date.slice(5).replace(/^0/, '').replace('-0', '/').replace('-', '/') + ' | ' + b.querySelector('.t').textContent + ' | ' + b.querySelector('.s').textContent));
+  out.newCardsBefore = await page.locator('.dslot.has.st-신규, .dnoslot.st-신규').count();
+  out.reqRows = await slotInfo();   // 지난 일정(9/21·9/22 목업) → 오늘부터 2주 순
+  out.reqRange = await page.textContent('.dnav .drange'); out.reqNoSort = await page.locator('.toolbar select[aria-label="정렬"]').count();
+  out.gridDays = await page.locator('.dday[data-date]').evaluateAll(ds => ds.map(d => d.dataset.date));
+  out.gridWeekdayOnly = out.gridDays.every(d => { const w = new Date(d + 'T00:00:00').getDay(); return w !== 0 && w !== 6; }) && out.gridDays.filter(d => d >= todayYmd).length === 10;
+  out.gridPast = await page.locator('.dgroup.past').textContent().catch(() => null); out.gridFreeDays = await page.locator('.dday.free').count();
+  await page.click('.dslot.has.st-신규 >> nth=0'); await page.waitForTimeout(250);   // 첫 신규 칸 열기 → 세부 카드
   out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')), wish: c.querySelector('.pill.wish')?.textContent ?? '' }));
   out.cardWishHasDow = /^희망 \d{4}-\d{2}-\d{2}\([일월화수목금토]\) \d{1,2}:\d{2}~\d{1,2}:\d{2}$/.test(out.webCard.wish);   // 카드 희망 일시에 요일 표시
   // 신청 목록 메모 수정(기사): 저장 → 카드 항목에 "메모: …"
@@ -100,7 +107,7 @@ const base = process.argv[2];
   await page.fill('.schedit textarea[aria-label="메모"]', '주차는 지하 2층'); await page.click('.schedit button:has-text("메모 저장")'); await page.waitForTimeout(400);
   out.reqMemoAfterEdit = await page.locator('.req.st-신규 >> .rmeta').first().textContent().then(x => x.replace(/\s+/g, ' '));
   await page.click('.req.st-신규 >> text=접수'); await page.waitForTimeout(400);
-  out.newCardsAfter = await page.locator('.wjob.st-신규').count();
+  out.newCardsAfter = await page.locator('.dslot.has.st-신규, .dnoslot.st-신규').count();
   // 3. 진행 중: 접수완료 카드 → [출동 · 작업 전 체크] → 13개 모두 확인해야 버튼 활성 → 출동중 → [완료 · 작업 후 체크] 15개 → 작업 리포트 작성
   await page.click('nav button >> nth=0'); await page.waitForTimeout(300);
   // 목록: 시공일 빠른순 행(날짜 · 주소), 누르면 세부 카드. 접수한 건(희망일 9/17~18)이 목업 출동중 건(9/21)보다 앞
@@ -110,7 +117,8 @@ const base = process.argv[2];
   out.workCards = await page.locator('.req').count(); out.workPill = await page.textContent('.req >> nth=0 >> .pill'); out.workWishLabel = await page.textContent('.req >> nth=0 >> .pill.wish'); await shot('08-tech-work');
   // 시공 일정 수정 → 행 날짜·카드 알약 갱신
   await page.click('.req >> nth=0 >> text=일정 · 메모 수정'); await page.waitForTimeout(200);
-  await page.fill('.schedit input[aria-label="시공 날짜"]', '2026-09-24'); await page.fill('.schedit textarea[aria-label="메모"]', '고객 요청으로 오후 변경'); await page.selectOption('.schedit select[aria-label="시공 시간대"]', '15:00~17:00');
+  const editDate = fmt(new Date(Date.now() + 86400000 * 10));   // 오늘+10일(고정 날짜를 쓰면 실행일이 그 날일 때 '오늘' 단계와 겹쳐 저장 버튼이 비활성)
+  await page.fill('.schedit input[aria-label="시공 날짜"]', editDate); await page.fill('.schedit textarea[aria-label="메모"]', '고객 요청으로 오후 변경'); await page.selectOption('.schedit select[aria-label="시공 시간대"]', '15:00~17:00');
   await page.click('.schedit button:has-text("저장")'); await page.waitForTimeout(400);
   out.workWishAfterEdit = await page.textContent('.req >> nth=0 >> .pill.wish'); out.workRowsAfterEdit = await page.locator('.wrow .wdate b').allTextContents();
   out.workMemoAfterEdit = await page.locator('.req >> nth=0 >> .rmeta').textContent().then(x => x.replace(/\s+/g, ' '));
@@ -173,24 +181,26 @@ const base = process.argv[2];
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
   out.adminFilters = await page.locator('.statfilter button').evaluateAll(bs => bs.map(b => b.querySelector('small').textContent + ':' + b.querySelector('b').textContent + (b.classList.contains('on') ? '*' : '')));   // 요약 카드 = 필터
   // 행 목록(상태) + 첫 행을 열어 세부 카드 버튼 확인
-  const cardInfo = async () => page.locator('.wjob').evaluateAll(cs => cs.map(c => ({ st: [...c.classList].find(k => k.startsWith('st-')), edit: !!c.querySelector('.req button') && [...c.querySelectorAll('.req button,.req a')].map(b => b.textContent.trim()) })));
-  if (await page.locator('.wjob').count()) { await page.click('.wjob >> nth=0 >> .wrow'); await page.waitForTimeout(250); }
+  // 칸 목록(상태) + 첫 칸을 열어 세부 카드 버튼 확인 (열린 칸 .on → 그 날 .ddetail 의 버튼)
+  const cardInfo = async () => page.locator('.dslot.has').evaluateAll(cs => cs.map(c => { const d = c.classList.contains('on') ? c.closest('.dday').querySelector('.ddetail') : null; return { st: [...c.classList].find(k => k.startsWith('st-')), edit: !!d && [...d.querySelectorAll('.req button,.req a')].map(b => b.textContent.trim()) }; }));
+  if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.adminProgressCards = await cardInfo(); await shot('10-admin-requests');
-  if (await page.locator('.wjob.open').count()) { await page.click('.wjob.open >> .wrow'); await page.waitForTimeout(150); }
+  if (await page.locator('.dslot.has.on').count()) { await page.click('.dslot.has.on'); await page.waitForTimeout(150); }
   // 검색 · 단지 · 정렬
   await page.fill('.toolbar input.search', '103동'); await page.waitForTimeout(200);
-  out.searchCount = await page.locator('.wjob').count(); out.searchFirst = await page.locator('.wrow .waddr').first().evaluate(e => e.firstChild.textContent);
-  await page.fill('.toolbar input.search', '1234'); await page.waitForTimeout(200); out.searchPhone = await page.locator('.wjob').count();
+  out.searchCount = await page.locator('.dslot.has').count(); out.searchFirst = (await page.locator('.dslot.has').first().getAttribute('aria-label')).split(' ').slice(1, -1).join(' ');
+  await page.fill('.toolbar input.search', '1234'); await page.waitForTimeout(200); out.searchPhone = await page.locator('.dslot.has').count();
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200);
   out.aptOptions = await page.locator('.toolbar select[aria-label="단지"] option').allTextContents();
-  await page.selectOption('.toolbar select[aria-label="정렬"]', 'wish_asc'); await page.waitForTimeout(200);
-  out.sortWishAsc = await page.locator('.wrow .wdate b').allTextContents();
-  await page.selectOption('.toolbar select[aria-label="정렬"]', 'sub_desc'); await page.waitForTimeout(200);
-  out.sortOpts = await page.locator('.toolbar select[aria-label="정렬"] option').allTextContents();
-  out.completedHidden = await page.locator('.wjob.st-완료').count();   // 완료 건은 앱에 표시 안 함
+  out.adminSlots = await slotInfo();   // 격자는 날짜순 고정(정렬 select 없음)
+  // 2주 넘기기: › → 범위 바뀜 · 이전 기간 안내 · 오늘로
+  await page.click('.dnav button[aria-label="다음 2주"]'); await page.waitForTimeout(200);
+  out.gridNext = { range: await page.textContent('.dnav .drange b'), hint: await page.textContent('.dhint').catch(() => null), prevOn: !(await page.locator('.dnav button[aria-label="이전 2주"]').isDisabled()) };
+  await page.click('.dnav .linkbtn:has-text("오늘로")'); await page.waitForTimeout(200); out.gridBack = await page.textContent('.dnav .drange b');
+  out.completedHidden = await page.locator('.dslot.has.st-완료, .dnoslot.st-완료').count();   // 완료 건은 앱에 표시 안 함
   
   await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300);
-  if (await page.locator('.wjob').count()) { await page.click('.wjob >> nth=0 >> .wrow'); await page.waitForTimeout(250); }
+  if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.newCardsAdmin = await cardInfo();
   // 신규 건이 없으면 수동 추가 후 수정 버튼 확인
   if (out.newCardsAdmin.length === 0) {
@@ -205,7 +215,7 @@ const base = process.argv[2];
       size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
       tags: await page.locator('form.narrow .slot-tag').allTextContents(), disabled: await page.locator('form.narrow input[name=time]:disabled').count() };
     await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
-    out.editSavedTitle = await page.locator('.wrow .waddr').first().evaluate(e => e.firstChild.textContent);
+    out.editSavedTitle = (await page.locator('.dslot.has[aria-label*="1502호"]').first().getAttribute('aria-label')).split(' ').slice(1, -1).join(' ');
   }
   // 8. 기사 관리: 검색·필터·정렬
   await page.click('nav button:has-text("기사 관리")'); await page.waitForTimeout(400);
@@ -306,9 +316,19 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
-  out.pagerAlways = { count: await page.locator('.pager').count(), on: await page.textContent('.pager button.on'), prevDisabled: await page.locator('.pager button:has-text("‹")').isDisabled(), nextDisabled: await page.locator('.pager button:has-text("›")').isDisabled(), info: await page.textContent('.pager .pinfo') };
+  out.gridNav = { count: await page.locator('.dnav').count(), prevDisabled: await page.locator('.dnav button[aria-label="이전 2주"]').isDisabled(), pager: await page.locator('.pager').count() };   // 20차: 페이지 대신 2주 넘기기
   await page.fill('.toolbar input.search', '없는검색어zzz'); await page.waitForTimeout(200);
-  out.pagerEmpty = await page.textContent('.pager .pinfo'); await page.fill('.toolbar input.search', '');
+  out.gridEmpty = { note: await page.textContent('.reqsum .note'), slots: await page.locator('.dslot.has').count(), days: await page.locator('.dday.free').count() }; await page.fill('.toolbar input.search', '');
+  // 시간 겹침(구글 폼은 정원 검사를 안 함): 같은 날·시간대 2건 → 나중에 접수된 건에 '겹침' 표시 + 세부 카드 경고 → 조정(여기서는 삭제로 정리)
+  const firstSlot = await page.locator('.dslot.has').first().getAttribute('aria-label');
+  const firstReq = await page.evaluate(async lbl => { const L = await window.__mockApi.listRequests(); return L.find(r => lbl.includes(r.addr)); }, firstSlot);
+  await page.evaluate(async w => { await window.__mockApi.createRequest({ name: '', phone: '010-3333-4444', addr: '인덕원센트럴자이아파트 501동 902호', wish: w, extras: '평형·가격: 25평형(300,000원)' }); }, firstReq.wish);
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500);
+  out.clash = { cells: await page.locator('.dcell.clash').count(), marked: await page.locator('.dslot.has.clash').evaluateAll(bs => bs.map(x => x.getAttribute('aria-label'))), hint: await page.textContent('.dhint.clash').catch(() => null) };
+  await page.click('.dslot.has.clash'); await page.waitForTimeout(250);
+  out.clashWarn = await page.textContent('.ddetail .warn.dclash').then(x => x.replace(/\s+/g, ' ')).catch(() => null);
+  await page.click('.ddetail .req button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("삭제")'); await page.waitForTimeout(400);
+  out.clashAfterDelete = await page.locator('.dslot.has.clash').count();
   // 9-2. 홍보물 QR 꼬리표: #/apply?src=elevator 로 접수하면 항목에 "홍보: elevator"
   await page.goto(base + '/#/apply?src=elevator!'); await page.waitForTimeout(600);
   out.promoPage = await page.textContent('.applyform h2');
@@ -320,8 +340,8 @@ const base = process.argv[2];
   out.promoDone = await page.textContent('.apply-done h2').catch(() => null);
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
   await page.fill('.toolbar input.search', '홍보: elevator'); await page.waitForTimeout(200);
-  if (await page.locator('.wjob').count()) { await page.click('.wjob >> nth=0 >> .wrow'); await page.waitForTimeout(250); }
-  out.promoCard = { cards: await page.locator('.wjob').count(), extras: await page.locator('.req .rmeta:has-text("홍보")').first().textContent().catch(() => null) };
+  if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
+  out.promoCard = { cards: await page.locator('.dslot.has').count(), extras: await page.locator('.req .rmeta:has-text("홍보")').first().textContent().catch(() => null) };
   await page.fill('.toolbar input.search', '');
   // 10. 로그아웃 → 홈 단지 카드(평형 등록된 단지만 활성) → 기사 가입 화면: Gmail 고정
   await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(400);
