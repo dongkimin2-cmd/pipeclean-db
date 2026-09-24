@@ -110,6 +110,10 @@ export function createSupabaseApi(): Api {
     async listApartments() {
       const { data, error } = await sb.rpc('public_apartments'); fail(error); return (data ?? []) as ApartmentPublic[];
     },
+    async listHolidays() {
+      const { data, error } = await sb.from('holidays').select('day,name'); fail(error);
+      return Object.fromEntries(((data ?? []) as { day: string; name: string }[]).map(h => [h.day, h.name]));
+    },
     async adminListApartments() {
       const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];
     },

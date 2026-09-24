@@ -156,6 +156,8 @@ create table if not exists public.holidays (
 alter table public.holidays enable row level security;
 drop policy if exists "holidays_admin" on public.holidays;
 create policy "holidays_admin" on public.holidays for all using (public.is_admin());
+drop policy if exists "holidays_read" on public.holidays;
+create policy "holidays_read" on public.holidays for select using (public.is_approved());   -- v13: 승인 사용자 읽기(신청 목록 격자에서 공휴일 숨김)
 insert into public.holidays (day, name) values
   -- 2026
   ('2026-01-01','신정'), ('2026-02-16','설날 연휴'), ('2026-02-17','설날'), ('2026-02-18','설날 연휴'),

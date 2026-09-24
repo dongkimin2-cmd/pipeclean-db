@@ -130,6 +130,7 @@ export interface Api {
 
   // 단지 목록
   listApartments(): Promise<ApartmentPublic[]>;        // 사용 중인 단지 + 평형·가격 (로그인 없이)
+  listHolidays(): Promise<Record<string, string>>;      // 공휴일 { 'YYYY-MM-DD': 이름 } — 승인 사용자(v13). 신청 목록 격자에서 공휴일 행 숨김
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
   setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;

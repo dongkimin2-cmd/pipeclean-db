@@ -149,6 +149,7 @@ supabase/
   migration-v10-apartment-info.sql   단지 정보(주소·세대 수·준공연도·난방·누적 광고비) 열 추가 — 현황 탭 단지 카드용, v9 다음에 한 번 실행
   migration-v11-checklist.sql        상태 '접수완료' 추가 + 작업 전/후 체크리스트 기록(requests.checklist) — v10 다음에 한 번 실행
   migration-v12-slot-capacity.sql    시간대별 접수 정원 2건 → 1건 (slot_capacity) — v11 다음에 한 번 실행
+  migration-v13-holidays-read.sql    승인 사용자가 공휴일 표를 읽는 정책(신청 목록 격자에서 공휴일 숨김) — v12 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 신청 목록)
   calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일 · v17 신규 신청 메일)
 ```

@@ -1,6 +1,6 @@
 /** 신청 목록 — 날짜 행(월/일·요일) + 시간대 4칸 격자. 2주 단위(평일만)로 넘기고, 시공이 있는 칸을 누르면 그 날 아래에 세부 카드가 펼쳐짐.
  *  오늘 이전의 미완료 건은 맨 위 "지난 일정" 묶음, 날짜 형식이 아닌 건은 맨 아래 "일정 미정" 묶음. 시간대가 4칸에 없는 건(시간 미정 등)은 그 날 행 아래 한 줄로 */
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { dow, today } from '../lib/format';
 import type { Request } from '../lib/types';
 import { pillOf } from './JobList';
@@ -30,13 +30,13 @@ export interface DayGridProps {
   detail: (r: Request, info: SlotInfo) => ReactNode;   // 열린 건의 세부 카드 (info.clashWith = 같은 시간대에 먼저 접수된 건)
   offset: number;                       // 0 = 오늘부터 2주, 1 = 그 다음 2주 …
   setOffset: (n: number) => void;
+  holidays?: Record<string, string>;    // { 'YYYY-MM-DD': 이름 } — 이 날은 주말처럼 행에서 빼되, 신청이 있으면 표시(공휴일 표기)
 }
 
-export function DayGrid({ items, open, onToggle, detail, offset, setOffset }: DayGridProps) {
+export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {} }: DayGridProps) {
   const t0 = today();
   const start = addDays(t0, offset * DAYS_PER_PAGE), end = addDays(start, DAYS_PER_PAGE - 1);
   const days: string[] = [];
-  for (let i = 0; i < DAYS_PER_PAGE; i++) { const d = addDays(start, i); if (!isWeekend(d)) days.push(d); }
   const byDate = new Map<string, Request[]>();
   const undated: Request[] = [];
   let before = 0, after = 0;   // 이 화면 밖의 건수(넘기기 안내)
@@ -47,10 +47,15 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset }: Da
     if (d < start && !(offset === 0 && d < t0)) before++;
     if (d > end) after++;
   }
+  // 표시할 날: 주말·공휴일 제외 — 단, 그 날에 신청이 있으면(관리자 수동 저장 등) 행은 보이고 공휴일 이름을 표기
+  for (let i = 0; i < DAYS_PER_PAGE; i++) { const d = addDays(start, i); if (isWeekend(d) && !byDate.has(d)) continue; if (holidays[d] && !byDate.has(d)) continue; days.push(d); }
   // 지난 일정(오늘 이전, 첫 화면에서만) — 날짜 오름차순
   const pastDays = offset === 0 ? Array.from(byDate.keys()).filter(d => d < t0).sort() : [];
   const pastCount = pastDays.reduce((n, d) => n + byDate.get(d)!.length, 0);
   const openReq = (list: Request[]) => list.find(r => r.id === open);
+  // 겹친 칸(같은 날·시간대 2건 이상)은 행에서는 먼저 접수된 건 하나만 + 겹침 배지 → 누르면 행 아래에 전부(접수 순) 펼침
+  const [openGroup, setOpenGroup] = useState<string | null>(null);   // "YYYY-MM-DD|시간대"
+  useEffect(() => { setOpenGroup(null); }, [offset]);
   // 겹침: 날짜+시간대가 같은 건을 접수 시각순으로 — 첫 건 이후는 clashWith = 첫 건
   const clashMap = new Map<string, Request>();
   let clashCount = 0;
@@ -71,16 +76,28 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset }: Da
     return (
       <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '')} data-date={d}>
         <div className="drow">
-          <div className="ddate"><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}</div>
+          <div className={'ddate' + (holidays[d] || isWeekend(d) ? ' off' : '')} title={holidays[d] || undefined}><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{!isToday && holidays[d] && <em>공휴일</em>}</div>
           <div className="dslots">
-            {TIMES.map((T, i) => cells[i].length ? (
-              <div key={T} className={'dcell' + (cells[i].length > 1 ? ' clash' : '')}>{cells[i].map(r => <SlotBtn key={r.id} r={r} label={shortTime(T)} on={open === r.id} clash={clashMap.has(r.id)} onClick={() => onToggle(r.id)} />)}</div>
+            {TIMES.map((T, i) => cells[i].length > 1 ? (
+              <div key={T} className="dcell clash">
+                <SlotBtn r={cells[i][0]} label={shortTime(T)} on={openGroup === d + '|' + T} group={cells[i].length} onClick={() => setOpenGroup(openGroup === d + '|' + T ? null : d + '|' + T)} />
+              </div>
+            ) : cells[i].length ? (
+              <div key={T} className="dcell"><SlotBtn r={cells[i][0]} label={shortTime(T)} on={open === cells[i][0].id} onClick={() => onToggle(cells[i][0].id)} /></div>
             ) : (
               <div key={T} className="dslot empty"><span className="t">{shortTime(T)}</span>{!free && <span className="u">—</span>}</div>
             ))}
           </div>
         </div>
         {rest.map(r => <NoSlotBtn key={r.id} r={r} on={open === r.id} onClick={() => onToggle(r.id)} />)}
+        {TIMES.map((T, i) => openGroup === d + '|' + T && cells[i].length > 1 && (
+          <div key={'g' + T} className="dclash" data-time={T}>
+            <div className="dclash-head">⚠ {shortTime(T)} 같은 시간대 <b>{cells[i].length}건</b> — 접수 순. 나중에 접수된 건(빨강 "중복")을 눌러 일정을 조정하세요</div>
+            <div className="dclash-list">
+              {cells[i].map((r, k) => <SlotBtn key={r.id} r={r} label={k === 0 ? '먼저 접수' : `${k + 1}번째 접수`} on={open === r.id} clash={k > 0} onClick={() => onToggle(r.id)} />)}
+            </div>
+          </div>
+        ))}
         {o && <div className="ddetail">{detail(o, infoOf(o))}</div>}
       </div>
     );
@@ -94,7 +111,7 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset }: Da
         <button type="button" onClick={() => setOffset(offset + 1)} aria-label="다음 2주">›</button>
       </div>
       {(before > 0 || after > 0) && <p className="dhint">{before > 0 && `이전 기간 ${before}건`}{before > 0 && after > 0 && ' · '}{after > 0 && `이후 기간 ${after}건`} — ‹ › 로 넘겨 보세요</p>}
-      {clashCount > 0 && <p className="dhint clash">⚠ 시간 겹침 {clashCount}건 — 빨간 점선 칸(나중에 접수된 건)을 눌러 일정을 조정하세요</p>}
+      {clashCount > 0 && <p className="dhint clash">⚠ 시간 중복 {clashCount}건 — 빨간 "중복" 칸을 누르면 같은 시간대의 신청이 모두 펼쳐집니다</p>}
       {pastDays.length > 0 && <>
         <div className="dgroup past">지난 일정 <b>{pastCount}</b>건 — 아직 완료되지 않은 건</div>
         {pastDays.map(d => row(d, ' past'))}
@@ -111,11 +128,14 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset }: Da
   );
 }
 
-function SlotBtn({ r, label, on, clash, onClick }: { r: Request; label: string; on: boolean; clash: boolean; onClick: () => void }) {
+/** 칸 버튼. group=N 이면 겹친 칸의 대표(먼저 접수된 건) — 빨강 배지 "중복", 누르면 펼침 / clash 면 펼침 목록 안의 나중 접수 건(빨강 점선 + "중복") */
+function SlotBtn({ r, label, on, clash = false, group = 0, onClick }: { r: Request; label: string; on: boolean; clash?: boolean; group?: number; onClick: () => void }) {
   const u = unitOf(r.addr);
   return (
-    <button type="button" className={'dslot has ' + pillOf(r.status) + ' st-' + r.status + (on ? ' on' : '') + (clash ? ' clash' : '')} data-id={r.id} onClick={onClick} aria-expanded={on} aria-label={`${label} ${r.addr} ${r.status}${clash ? ' 겹침' : ''}`}>
-      {clash && <span className="cl">겹침</span>}
+    <button type="button" className={'dslot has ' + pillOf(r.status) + ' st-' + r.status + (on ? ' on' : '') + (clash ? ' clash' : '') + (group ? ' group' : '')} data-id={r.id} onClick={onClick} aria-expanded={on}
+      aria-label={`${label} ${r.addr} ${r.status}${group ? ` 중복 ${group}건` : clash ? ' 중복' : ''}`}>
+      {group > 0 && <span className="cl">{group > 2 ? `중복 ${group}건` : '중복'}</span>}
+      {clash && <span className="cl">중복</span>}
       <span className="t">{label}</span>
       <span className="u">{u.a}{u.b && <><br />{u.b}</>}</span>
       <span className={'s pill ' + pillOf(r.status)}>{r.status}</span>

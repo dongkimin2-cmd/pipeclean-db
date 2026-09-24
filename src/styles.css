@@ -513,10 +513,20 @@ nav.tabbar button{font-size:10.5px}
 .ddetail .schedit{margin:0 14px 14px}
 @media (max-width:359px){.ddate{width:56px}.ddate b{font-size:16px}.ddate small{font-size:13px}.dslot .t{font-size:10.5px}}
 @media (min-width:600px){.ddate{width:76px}.dslot .t{font-size:12.5px}.dslot .u{font-size:13px}.dslots{gap:8px}.drow{gap:12px;padding:12px 14px}}
-/* 시간 겹침(같은 날·시간대 2건 이상): 나중에 접수된 건에 표시 → 조정 유도 */
+/* 시간 겹침(같은 날·시간대 2건 이상): 행에는 먼저 접수된 건 하나 + 빨강 배지(.group) → 누르면 행 아래 .dclash 에 전부 펼침, 나중 접수 건은 .clash */
 .dhint.clash{color:var(--danger);font-weight:700}
-.dslot.has.clash{border:2px dashed var(--danger);position:relative}
-.dslot.has.clash .cl{position:absolute;top:-8px;right:-4px;background:var(--danger);color:#fff;font-size:9.5px;font-weight:800;border-radius:999px;padding:1px 6px;line-height:1.4}
+.dslot.has.group{border:2px solid var(--danger);background:#FFF1EF;position:relative;box-shadow:0 0 0 3px #FFD9D4}
+.dslot.has.group .t{color:var(--danger)}
+.dslot.has.clash{border:2px dashed var(--danger);position:relative;background:#FFF5F3}
+.dslot .cl{position:absolute;top:-8px;right:-4px;background:var(--danger);color:#fff;font-size:9.5px;font-weight:800;border-radius:999px;padding:1px 6px;line-height:1.4;white-space:nowrap}
 .dcell.clash{padding-top:6px}
+.dclash{border-top:1px solid #F5C9C2;background:#FFF8F6;padding:10px 12px 12px}
+.dclash-head{font-size:12.5px;color:var(--danger);font-weight:700;margin-bottom:8px} .dclash-head b{font-size:13px}
+.dclash-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;padding-top:6px}
+.dclash-list .dslot{min-height:72px}
+.dclash-list .dslot:not(.clash){border:1.5px solid var(--line);background:#fff}
+.dclash-list .dslot:not(.clash) .t{color:var(--ink2)}
 .ddetail .warn.dclash{margin:12px 14px 0;font-size:13px}
 .ddetail .warn.dclash b{color:var(--ink)}
+.ddate.off{background:#B8C4D0}   /* 공휴일·주말인데 신청이 있어 보이는 날 */
+.dday.free .ddate.off{background:#EEF1F5;color:#8A9BAE}
