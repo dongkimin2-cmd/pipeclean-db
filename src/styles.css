@@ -531,3 +531,11 @@ nav.tabbar button{font-size:10.5px}
 .dnoslot.dated{flex-wrap:wrap;row-gap:4px}
 .dnoslot.dated .t{flex-basis:100%;color:var(--danger)}
 .dnoslot.dated b{flex:1 1 auto}
+/* 주 단위 격자: 이번 주의 지난 요일은 무채색 */
+.dday.gone{background:#F6F7F9}
+.dday.gone .ddate{background:#C5CDD6;color:#fff}
+.dday.gone.free{background:#F6F7F9;border-color:#E6E9EE}
+.dday.gone.free .ddate{background:#E4E8ED;color:#8A94A0}
+.dday.gone .dslot.has{filter:grayscale(.6);opacity:.85}
+.dday.gone .dslot.empty .t{color:#A3ADB8}
+.dnav .dtag{font-size:12px;color:var(--ink2);background:var(--grid);border-radius:999px;padding:3px 9px;font-weight:700}

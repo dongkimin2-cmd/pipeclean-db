@@ -6,7 +6,8 @@ import type { Request } from '../lib/types';
 import { pillOf } from './JobList';
 import { TIMES } from './RequestFields';
 
-export const DAYS_PER_PAGE = 14;   // 한 화면 = 오늘부터 14일(평일 10일)
+/** 한 화면 = 한 주(월~금). offset 0 = 이번 주, 1 = 다음 주 … 이번 주의 지난 요일은 회색으로 그대로 표시 */
+export const mondayOf = (ymd: string) => { const w = new Date(ymd + 'T00:00:00').getDay(); return addDays(ymd, -((w + 6) % 7)); };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const addDays = (ymd: string, n: number) => { const d = new Date(ymd + 'T00:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -35,7 +36,7 @@ export interface DayGridProps {
 
 export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {} }: DayGridProps) {
   const t0 = today();
-  const start = addDays(t0, offset * DAYS_PER_PAGE), end = addDays(start, DAYS_PER_PAGE - 1);
+  const start = addDays(mondayOf(t0), offset * 7), fri = addDays(start, 4), end = addDays(start, 6);   // 월요일 ~ 금요일(표시) / 일요일(범위 끝, 주말 접수 묶음용)
   const days: string[] = [];
   const byDate = new Map<string, Request[]>();
   const undated: Request[] = [];
@@ -44,16 +45,16 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     const d = wishDate(r.wish);
     if (!d) { undated.push(r); continue; }
     (byDate.get(d) ?? byDate.set(d, []).get(d)!).push(r);
-    if (d < start && !(offset === 0 && d < t0)) before++;
+    if (d < start && offset > 0) before++;
     if (d > end) after++;
   }
   // 표시할 날: 주말·공휴일은 항상 제외(사용자 결정). 그 날짜에 신청이 있으면(관리자 수동 저장·옛 데이터) 격자 대신 아래 묶음에 표시
   const isOff = (d: string) => isWeekend(d) || !!holidays[d];
-  for (let i = 0; i < DAYS_PER_PAGE; i++) { const d = addDays(start, i); if (!isOff(d)) days.push(d); }
+  for (let i = 0; i < 5; i++) { const d = addDays(start, i); if (!isOff(d)) days.push(d); }
   const offDays = Array.from(byDate.keys()).filter(d => isOff(d) && d >= start && d <= end).sort();
   const offList = offDays.flatMap(d => byDate.get(d)!);
   // 지난 일정(오늘 이전, 첫 화면에서만) — 날짜 오름차순
-  const pastDays = offset === 0 ? Array.from(byDate.keys()).filter(d => d < t0).sort() : [];
+  const pastDays = offset === 0 ? Array.from(byDate.keys()).filter(d => d < start).sort() : [];   // 이번 주 월요일 이전(이번 주의 지난 요일은 격자에 회색으로)
   const pastCount = pastDays.reduce((n, d) => n + byDate.get(d)!.length, 0);
   const openReq = (list: Request[]) => list.find(r => r.id === open);
   // 겹친 칸(같은 날·시간대 2건 이상)은 행에서는 먼저 접수된 건 하나만 + 겹침 배지 → 누르면 행 아래에 전부(접수 순) 펼침
@@ -77,7 +78,7 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     const rest = list.filter(r => !TIMES.includes(wishTime(r.wish)));   // 시간 미정 · 4칸에 없는 시간대
     const o = openReq(list);
     return (
-      <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '')} data-date={d}>
+      <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + (d < t0 && !cls ? ' gone' : '') + cls + (o ? ' open' : '')} data-date={d}>
         <div className="drow">
           <div className="ddate"><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}</div>
           <div className="dslots">
@@ -108,9 +109,9 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
   return (
     <div className="dgrid">
       <div className="dnav" role="navigation" aria-label="기간">
-        <button type="button" onClick={() => setOffset(offset - 1)} disabled={offset <= 0} aria-label="이전 2주">‹</button>
-        <span className="drange"><b>{md(start)}({dow(start)}) ~ {md(end)}({dow(end)})</b>{offset !== 0 && <button type="button" className="linkbtn" onClick={() => setOffset(0)}>오늘로</button>}</span>
-        <button type="button" onClick={() => setOffset(offset + 1)} aria-label="다음 2주">›</button>
+        <button type="button" onClick={() => setOffset(offset - 1)} disabled={offset <= 0} aria-label="이전 주">‹</button>
+        <span className="drange"><b>{md(start)}({dow(start)}) ~ {md(fri)}({dow(fri)})</b>{offset === 0 ? <span className="dtag">이번 주</span> : offset === 1 ? <span className="dtag">다음 주</span> : <button type="button" className="linkbtn" onClick={() => setOffset(0)}>이번 주로</button>}</span>
+        <button type="button" onClick={() => setOffset(offset + 1)} aria-label="다음 주">›</button>
       </div>
       {(before > 0 || after > 0) && <p className="dhint">{before > 0 && `이전 기간 ${before}건`}{before > 0 && after > 0 && ' · '}{after > 0 && `이후 기간 ${after}건`} — ‹ › 로 넘겨 보세요</p>}
       {clashCount > 0 && <p className="dhint clash">⚠ 시간 중복 {clashCount}건 — 빨간 "중복" 칸을 누르면 같은 시간대의 신청이 모두 펼쳐집니다</p>}

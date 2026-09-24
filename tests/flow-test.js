@@ -98,9 +98,14 @@ const base = process.argv[2];
   out.reqRange = await page.textContent('.dnav .drange'); out.reqNoSort = await page.locator('.toolbar select[aria-label="정렬"]').count();
   out.gridDays = await page.locator('.dday[data-date]').evaluateAll(ds => ds.map(d => d.dataset.date));
   const hol = await page.evaluate(() => window.__mockApi.listHolidays());   // 목업 공휴일(10/5 대체공휴일 등) — 격자에서 주말처럼 빠져야 함
-  const expectDays = []; for (let i = 0; i < 14; i++) { const d = new Date(Date.now() + 86400000 * i), w = d.getDay(), y = fmt(d); if (w !== 0 && w !== 6 && !hol[y]) expectDays.push(y); }
-  out.gridWeekdayOnly = JSON.stringify(out.gridDays.filter(d => d >= todayYmd)) === JSON.stringify(expectDays);   // 평일만 + 공휴일 제외, 오늘부터 14일
-  out.gridHolidayHidden = { holidaysInRange: expectDays.length < 10 ? 10 - expectDays.length : 0, shown: out.gridDays.filter(d => d >= todayYmd).length };
+  // 20차: 한 화면 = 이번 주 월~금(공휴일 제외). 이번 주의 지난 요일은 .gone(회색)으로 표시
+  const mon = new Date(); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  const weekDays = (m) => { const a = []; for (let i = 0; i < 5; i++) { const d = new Date(m.getTime() + 86400000 * i), y = fmt(d); if (!hol[y]) a.push(y); } return a; };
+  const expectDays = weekDays(mon);
+  const monYmd = fmt(mon);
+  out.gridWeekdayOnly = JSON.stringify(out.gridDays.filter(d => d >= monYmd)) === JSON.stringify(expectDays);
+  out.gridGone = { gone: await page.locator('.dday.gone').evaluateAll(ds => ds.map(d => d.dataset.date)), expect: expectDays.filter(d => d < todayYmd) };
+  out.gridHolidayHidden = { holidaysInWeek: 5 - expectDays.length, shown: expectDays.length };
   out.gridPast = await page.locator('.dgroup.past').textContent().catch(() => null); out.gridFreeDays = await page.locator('.dday.free').count();
   await page.click('.dslot.has.st-신규 >> nth=0'); await page.waitForTimeout(250);   // 첫 신규 칸 열기 → 세부 카드
   out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')), wish: c.querySelector('.pill.wish')?.textContent ?? '' }));
@@ -185,24 +190,29 @@ const base = process.argv[2];
   out.adminFilters = await page.locator('.statfilter button').evaluateAll(bs => bs.map(b => b.querySelector('small').textContent + ':' + b.querySelector('b').textContent + (b.classList.contains('on') ? '*' : '')));   // 요약 카드 = 필터
   // 행 목록(상태) + 첫 행을 열어 세부 카드 버튼 확인
   // 칸 목록(상태) + 첫 칸을 열어 세부 카드 버튼 확인 (열린 칸 .on → 그 날 .ddetail 의 버튼)
+  // 주 단위 격자: 검색 결과가 이번 주에 없으면 다음 주로 넘겨 찾음(최대 4주), 끝나면 이번 주로 복귀
+  const gotoSlot = async () => { for (let i = 0; i < 4 && !(await page.locator('.dslot.has').count()); i++) { await page.click('.dnav button[aria-label="다음 주"]'); await page.waitForTimeout(200); } };
+  const backToThisWeek = async () => { if (await page.locator('.dnav .linkbtn').count()) { await page.click('.dnav .linkbtn'); await page.waitForTimeout(200); } else if (await page.locator('.dnav .dtag:has-text("다음 주")').count()) { await page.click('.dnav button[aria-label="이전 주"]'); await page.waitForTimeout(200); } };
   const cardInfo = async () => page.locator('.dslot.has').evaluateAll(cs => cs.map(c => { const d = c.classList.contains('on') ? c.closest('.dday').querySelector('.ddetail') : null; return { st: [...c.classList].find(k => k.startsWith('st-')), edit: !!d && [...d.querySelectorAll('.req button,.req a')].map(b => b.textContent.trim()) }; }));
   if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.adminProgressCards = await cardInfo(); await shot('10-admin-requests');
   if (await page.locator('.dslot.has.on').count()) { await page.click('.dslot.has.on'); await page.waitForTimeout(150); }
   // 검색 · 단지 · 정렬
-  await page.fill('.toolbar input.search', '103동'); await page.waitForTimeout(200);
+  await page.fill('.toolbar input.search', '103동'); await page.waitForTimeout(200); await gotoSlot();
   out.searchCount = await page.locator('.dslot.has').count(); out.searchFirst = (await page.locator('.dslot.has').first().getAttribute('aria-label')).split(' ').slice(1, -1).join(' ');
   await page.fill('.toolbar input.search', '1234'); await page.waitForTimeout(200); out.searchPhone = await page.locator('.dslot.has').count();
-  await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200);
+  await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200); await backToThisWeek();
   out.aptOptions = await page.locator('.toolbar select[aria-label="단지"] option').allTextContents();
   out.adminSlots = await slotInfo();   // 격자는 날짜순 고정(정렬 select 없음)
   // 2주 넘기기: › → 범위 바뀜 · 이전 기간 안내 · 오늘로
-  await page.click('.dnav button[aria-label="다음 2주"]'); await page.waitForTimeout(200);
-  out.gridNext = { range: await page.textContent('.dnav .drange b'), hint: await page.textContent('.dhint').catch(() => null), prevOn: !(await page.locator('.dnav button[aria-label="이전 2주"]').isDisabled()) };
-  await page.click('.dnav .linkbtn:has-text("오늘로")'); await page.waitForTimeout(200); out.gridBack = await page.textContent('.dnav .drange b');
+  await page.click('.dnav button[aria-label="다음 주"]'); await page.waitForTimeout(200);
+  const nextMon = new Date(mon.getTime() + 7 * 86400000);
+  out.gridNext = { range: await page.textContent('.dnav .drange b'), days: await page.locator('.dday[data-date]').evaluateAll(ds => ds.map(d => d.dataset.date)), expect: weekDays(nextMon), tag: await page.textContent('.dnav .dtag').catch(() => null), hint: await page.textContent('.dhint').catch(() => null), prevOn: !(await page.locator('.dnav button[aria-label="이전 주"]').isDisabled()) };
+  await page.click('.dnav button[aria-label="다음 주"]'); await page.waitForTimeout(200);
+  await page.click('.dnav .linkbtn:has-text("이번 주로")'); await page.waitForTimeout(200); out.gridBack = await page.textContent('.dnav .drange b');
   out.completedHidden = await page.locator('.dslot.has.st-완료, .dnoslot.st-완료').count();   // 완료 건은 앱에 표시 안 함
   
-  await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300);
+  await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300); await gotoSlot();   // 신규 접수 건은 다음 주(오늘+2일 평일)에 있을 수 있음
   if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.newCardsAdmin = await cardInfo();
   // 신규 건이 없으면 수동 추가 후 수정 버튼 확인
@@ -218,7 +228,9 @@ const base = process.argv[2];
       size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
       tags: await page.locator('form.narrow .slot-tag').allTextContents(), disabled: await page.locator('form.narrow input[name=time]:disabled').count() };
     await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
+    for (let i = 0; i < 4 && !(await page.locator('.dslot.has[aria-label*="1502호"]').count()); i++) { await page.click('.dnav button[aria-label="다음 주"]'); await page.waitForTimeout(200); }
     out.editSavedTitle = (await page.locator('.dslot.has[aria-label*="1502호"]').first().getAttribute('aria-label')).split(' ').slice(1, -1).join(' ');
+    await backToThisWeek();
   }
   // 8. 기사 관리: 검색·필터·정렬
   await page.click('nav button:has-text("기사 관리")'); await page.waitForTimeout(400);
@@ -319,7 +331,7 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
-  out.gridNav = { count: await page.locator('.dnav').count(), prevDisabled: await page.locator('.dnav button[aria-label="이전 2주"]').isDisabled(), pager: await page.locator('.pager').count() };   // 20차: 페이지 대신 2주 넘기기
+  out.gridNav = { count: await page.locator('.dnav').count(), prevDisabled: await page.locator('.dnav button[aria-label="이전 주"]').isDisabled(), pager: await page.locator('.pager').count() };   // 20차: 페이지 대신 주 단위 넘기기
   await page.fill('.toolbar input.search', '없는검색어zzz'); await page.waitForTimeout(200);
   out.gridEmpty = { note: await page.textContent('.reqsum .note'), slots: await page.locator('.dslot.has').count(), days: await page.locator('.dday.free').count() }; await page.fill('.toolbar input.search', '');
   // 시간 중복(구글 폼은 정원 검사를 안 함): 같은 날·시간대 2건 → 행에는 먼저 접수된 건 하나 + 빨강 "중복" 배지(.group) → 누르면 아래에 접수 순으로 펼침, 나중 건만 빨강 점선+"중복"(.clash) → 세부 카드 경고 → 조정(여기서는 삭제로 정리)
@@ -344,7 +356,7 @@ const base = process.argv[2];
   await page.click('.opt:has-text("15:00~17:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);
   out.promoDone = await page.textContent('.apply-done h2').catch(() => null);
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
-  await page.fill('.toolbar input.search', '홍보: elevator'); await page.waitForTimeout(200);
+  await page.fill('.toolbar input.search', '홍보: elevator'); await page.waitForTimeout(200); await gotoSlot();
   if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.promoCard = { cards: await page.locator('.dslot.has').count(), extras: await page.locator('.req .rmeta:has-text("홍보")').first().textContent().catch(() => null) };
   await page.fill('.toolbar input.search', '');
