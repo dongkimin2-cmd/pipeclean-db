@@ -30,7 +30,7 @@ export interface DayGridProps {
   detail: (r: Request, info: SlotInfo) => ReactNode;   // 열린 건의 세부 카드 (info.clashWith = 같은 시간대에 먼저 접수된 건)
   offset: number;                       // 0 = 오늘부터 2주, 1 = 그 다음 2주 …
   setOffset: (n: number) => void;
-  holidays?: Record<string, string>;    // { 'YYYY-MM-DD': 이름 } — 이 날은 주말처럼 행에서 빼되, 신청이 있으면 표시(공휴일 표기)
+  holidays?: Record<string, string>;    // { 'YYYY-MM-DD': 이름 } — 주말과 함께 행에서 항상 제외. 그 날짜의 신청은 아래 "주말·공휴일 접수" 묶음에 표시
 }
 
 export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {} }: DayGridProps) {
@@ -47,8 +47,11 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     if (d < start && !(offset === 0 && d < t0)) before++;
     if (d > end) after++;
   }
-  // 표시할 날: 주말·공휴일 제외 — 단, 그 날에 신청이 있으면(관리자 수동 저장 등) 행은 보이고 공휴일 이름을 표기
-  for (let i = 0; i < DAYS_PER_PAGE; i++) { const d = addDays(start, i); if (isWeekend(d) && !byDate.has(d)) continue; if (holidays[d] && !byDate.has(d)) continue; days.push(d); }
+  // 표시할 날: 주말·공휴일은 항상 제외(사용자 결정). 그 날짜에 신청이 있으면(관리자 수동 저장·옛 데이터) 격자 대신 아래 묶음에 표시
+  const isOff = (d: string) => isWeekend(d) || !!holidays[d];
+  for (let i = 0; i < DAYS_PER_PAGE; i++) { const d = addDays(start, i); if (!isOff(d)) days.push(d); }
+  const offDays = Array.from(byDate.keys()).filter(d => isOff(d) && d >= start && d <= end).sort();
+  const offList = offDays.flatMap(d => byDate.get(d)!);
   // 지난 일정(오늘 이전, 첫 화면에서만) — 날짜 오름차순
   const pastDays = offset === 0 ? Array.from(byDate.keys()).filter(d => d < t0).sort() : [];
   const pastCount = pastDays.reduce((n, d) => n + byDate.get(d)!.length, 0);
@@ -76,7 +79,7 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     return (
       <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '')} data-date={d}>
         <div className="drow">
-          <div className={'ddate' + (holidays[d] || isWeekend(d) ? ' off' : '')} title={holidays[d] || undefined}><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{!isToday && holidays[d] && <em>공휴일</em>}</div>
+          <div className="ddate"><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}</div>
           <div className="dslots">
             {TIMES.map((T, i) => cells[i].length > 1 ? (
               <div key={T} className="dcell clash">
@@ -116,6 +119,13 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
         {pastDays.map(d => row(d, ' past'))}
       </>}
       {days.map(d => row(d))}
+      {offList.length > 0 && <>
+        <div className="dgroup">주말·공휴일 접수 <b>{offList.length}</b>건 — 접수 불가일에 잡힌 일정, 조정 필요</div>
+        <div className="dday undated">
+          {offList.map(r => <NoSlotBtn key={r.id} r={r} on={open === r.id} withDate={holidays[wishDate(r.wish) ?? ''] || '주말'} onClick={() => onToggle(r.id)} />)}
+          {openReq(offList) && <div className="ddetail">{detail(openReq(offList)!, infoOf(openReq(offList)!))}</div>}
+        </div>
+      </>}
       {undated.length > 0 && <>
         <div className="dgroup">일정 미정 <b>{undated.length}</b>건</div>
         <div className="dday undated">
@@ -143,11 +153,12 @@ function SlotBtn({ r, label, on, clash = false, group = 0, onClick }: { r: Reque
 }
 
 /** 시간대 4칸에 없는 건(시간 미정 등) — 행 아래 한 줄 */
-function NoSlotBtn({ r, on, onClick }: { r: Request; on: boolean; onClick: () => void }) {
+function NoSlotBtn({ r, on, withDate, onClick }: { r: Request; on: boolean; withDate?: string; onClick: () => void }) {
   const t = wishTime(r.wish);
+  const d = wishDate(r.wish);
   return (
-    <button type="button" className={'dnoslot st-' + r.status + (on ? ' on' : '')} data-id={r.id} onClick={onClick} aria-expanded={on}>
-      <span className="t">{t || '시간 미정'}</span>
+    <button type="button" className={'dnoslot st-' + r.status + (on ? ' on' : '') + (withDate ? ' dated' : '')} data-id={r.id} onClick={onClick} aria-expanded={on}>
+      <span className="t">{withDate && d ? `${md(d)}(${dow(d)}) ${shortTime(t) || ''} · ${withDate}` : (t || '시간 미정')}</span>
       <b>{r.addr}</b>
       <span className={'pill ' + pillOf(r.status)}>{r.status}{r.status !== '신규' && r.assignee_name ? ` · ${r.assignee_name}` : ''}</span>
       <span className="wchev" aria-hidden="true">{on ? '▴' : '▾'}</span>

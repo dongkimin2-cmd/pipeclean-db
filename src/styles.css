@@ -527,5 +527,7 @@ nav.tabbar button{font-size:10.5px}
 .dclash-list .dslot:not(.clash) .t{color:var(--ink2)}
 .ddetail .warn.dclash{margin:12px 14px 0;font-size:13px}
 .ddetail .warn.dclash b{color:var(--ink)}
-.ddate.off{background:#B8C4D0}   /* 공휴일·주말인데 신청이 있어 보이는 날 */
-.dday.free .ddate.off{background:#EEF1F5;color:#8A9BAE}
+/* 주말·공휴일 접수 묶음: 첫 줄 날짜·시간·사유, 둘째 줄 주소·상태 */
+.dnoslot.dated{flex-wrap:wrap;row-gap:4px}
+.dnoslot.dated .t{flex-basis:100%;color:var(--danger)}
+.dnoslot.dated b{flex:1 1 auto}
