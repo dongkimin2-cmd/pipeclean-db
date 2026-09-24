@@ -520,8 +520,7 @@ nav.tabbar button{font-size:10.5px}
 .dslot.has.clash{border:2px dashed var(--danger);position:relative;background:#FFF5F3}
 .dslot .cl{position:absolute;top:-8px;right:-4px;background:var(--danger);color:#fff;font-size:9.5px;font-weight:800;border-radius:999px;padding:1px 6px;line-height:1.4;white-space:nowrap}
 .dcell.clash{padding-top:6px}
-.dclash{border-top:1px solid #F5C9C2;background:#FFF8F6;padding:10px 12px 12px}
-.dclash-head{font-size:12.5px;color:var(--danger);font-weight:700;margin-bottom:8px} .dclash-head b{font-size:13px}
+.dclash{border-top:1px solid #F5C9C2;background:#FFF8F6;padding:8px 12px 12px}
 .dclash-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;padding-top:6px}
 .dclash-list .dslot{min-height:72px}
 .dclash-list .dslot:not(.clash){border:1.5px solid var(--line);background:#fff}

@@ -329,7 +329,7 @@ const base = process.argv[2];
   await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500);
   out.clash = { groups: await page.locator('.dslot.has.group').evaluateAll(bs => bs.map(x => x.getAttribute('aria-label'))), badge: await page.textContent('.dslot.has.group .cl'), rowClashCells: await page.locator('.drow .dslot.has.clash').count(), listBefore: await page.locator('.dclash').count(), hint: await page.textContent('.dhint.clash').catch(() => null) };
   await page.click('.dslot.has.group'); await page.waitForTimeout(250);
-  out.clashList = { panels: await page.locator('.dclash').count(), items: await page.locator('.dclash .dslot').evaluateAll(bs => bs.map(x => x.querySelector('.t').textContent + (x.classList.contains('clash') ? ' *중복' : ''))), badges: await page.locator('.dclash .cl').allTextContents() };
+  out.clashList = { panels: await page.locator('.dclash').count(), items: await page.locator('.dclash .dslot').evaluateAll(bs => bs.map(x => x.querySelector('.t').textContent + (x.classList.contains('clash') ? ' *중복' : ''))), head: await page.locator('.dclash-head').count(), badges: await page.locator('.dclash .cl').allTextContents() };
   await page.click('.dclash .dslot.clash'); await page.waitForTimeout(250);
   out.clashWarn = await page.textContent('.ddetail .warn.dclash').then(x => x.replace(/\s+/g, ' ')).catch(() => null);
   await page.click('.ddetail .req button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("삭제")'); await page.waitForTimeout(400);

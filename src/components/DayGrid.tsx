@@ -92,9 +92,8 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
         {rest.map(r => <NoSlotBtn key={r.id} r={r} on={open === r.id} onClick={() => onToggle(r.id)} />)}
         {TIMES.map((T, i) => openGroup === d + '|' + T && cells[i].length > 1 && (
           <div key={'g' + T} className="dclash" data-time={T}>
-            <div className="dclash-head">⚠ {shortTime(T)} 같은 시간대 <b>{cells[i].length}건</b> — 접수 순. 나중에 접수된 건(빨강 "중복")을 눌러 일정을 조정하세요</div>
             <div className="dclash-list">
-              {cells[i].map((r, k) => <SlotBtn key={r.id} r={r} label={k === 0 ? '먼저 접수' : `${k + 1}번째 접수`} on={open === r.id} clash={k > 0} onClick={() => onToggle(r.id)} />)}
+              {cells[i].map((r, k) => <SlotBtn key={r.id} r={r} label={shortTime(T)} on={open === r.id} clash={k > 0} onClick={() => onToggle(r.id)} />)}
             </div>
           </div>
         ))}
