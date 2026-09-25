@@ -90,22 +90,21 @@ const base = process.argv[2];
   
   // 2. 신청 목록 → 출동 시작 (첫 카드 = 방금 #/apply 로 접수한 건)
   await page.click('nav button >> nth=1'); await page.waitForTimeout(300);
-  // 20차: 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공 있는 칸(.dslot.has) 을 누르면 그 날 아래 세부 카드. 빈 평일도 행으로(주말 제외), 2주 단위 ‹ ›
+  // 20차: 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공 있는 칸(.dslot.has) 을 누르면 그 날 아래 세부 카드. 빈 평일도 행으로(주말·공휴일 제외), 한 화면 = 한 달(이번 달은 오늘부터) ‹ ›
   const todayYmd = fmt(new Date());
   const slotInfo = () => page.locator('.dslot.has').evaluateAll(bs => bs.map(b => b.closest('.dday').dataset.date.slice(5).replace(/^0/, '').replace('-0', '/').replace('-', '/') + ' | ' + b.querySelector('.t').textContent + ' | ' + b.querySelector('.s').textContent));
   out.newCardsBefore = await page.locator('.dslot.has.st-신규, .dnoslot.st-신규').count();
-  out.reqRows = await slotInfo();   // 지난 일정(9/21·9/22 목업) → 오늘부터 2주 순
+  out.reqRows = await slotInfo();   // 지난 일정(9/21·9/22 목업) → 오늘부터 이달 말까지 순
   out.reqRange = await page.textContent('.dnav .drange'); out.reqNoSort = await page.locator('.toolbar select[aria-label="정렬"]').count();
   out.gridDays = await page.locator('.dday[data-date]').evaluateAll(ds => ds.map(d => d.dataset.date));
   const hol = await page.evaluate(() => window.__mockApi.listHolidays());   // 목업 공휴일(10/5 대체공휴일 등) — 격자에서 주말처럼 빠져야 함
-  // 20차: 한 화면 = 이번 주 월~금(공휴일 제외). 이번 주의 지난 요일은 .gone(회색)으로 표시
-  const mon = new Date(); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
-  const weekDays = (m) => { const a = []; for (let i = 0; i < 5; i++) { const d = new Date(m.getTime() + 86400000 * i), y = fmt(d); if (!hol[y]) a.push(y); } return a; };
-  const expectDays = weekDays(mon);
-  const monYmd = fmt(mon);
-  out.gridWeekdayOnly = JSON.stringify(out.gridDays.filter(d => d >= monYmd)) === JSON.stringify(expectDays);
-  out.gridGone = { gone: await page.locator('.dday.gone').evaluateAll(ds => ds.map(d => d.dataset.date)), expect: expectDays.filter(d => d < todayYmd) };
-  out.gridHolidayHidden = { holidaysInWeek: 5 - expectDays.length, shown: expectDays.length };
+  // 20차: 한 화면 = 한 달의 평일(주말·공휴일 제외). 이번 달은 오늘부터(지난 날짜는 행 없음 — 지난 미완료 건만 "지난 일정" 묶음)
+  const monthDays = (y, m, from) => { const a = []; for (let d = new Date(y, m, 1); d.getMonth() === m; d.setDate(d.getDate() + 1)) { const s = fmt(d); if (s >= from && d.getDay() % 6 && !hol[s]) a.push(s); } return a; };
+  const now = new Date();
+  const expectDays = monthDays(now.getFullYear(), now.getMonth(), todayYmd);
+  out.gridWeekdayOnly = JSON.stringify(out.gridDays.filter(d => d >= todayYmd)) === JSON.stringify(expectDays);
+  out.gridPastHidden = (await page.locator('.dday[data-date]:not(.past)').evaluateAll(ds => ds.map(d => d.dataset.date))).every(d => d >= todayYmd);   // 오늘 이전 날짜 행은 "지난 일정" 묶음(.past, 미완료 건 있는 날만) 안에만
+  out.gridHolidayHidden = { holidays: Object.keys(hol).filter(h => h >= todayYmd && h.slice(0, 7) === todayYmd.slice(0, 7)), shownHoliday: out.gridDays.filter(d => hol[d]).length };
   out.gridPast = await page.locator('.dgroup.past').textContent().catch(() => null); out.gridFreeDays = await page.locator('.dday.free').count();
   await page.click('.dslot.has.st-신규 >> nth=0'); await page.waitForTimeout(250);   // 첫 신규 칸 열기 → 세부 카드
   out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')), wish: c.querySelector('.pill.wish')?.textContent ?? '' }));
@@ -190,9 +189,9 @@ const base = process.argv[2];
   out.adminFilters = await page.locator('.statfilter button').evaluateAll(bs => bs.map(b => b.querySelector('small').textContent + ':' + b.querySelector('b').textContent + (b.classList.contains('on') ? '*' : '')));   // 요약 카드 = 필터
   // 행 목록(상태) + 첫 행을 열어 세부 카드 버튼 확인
   // 칸 목록(상태) + 첫 칸을 열어 세부 카드 버튼 확인 (열린 칸 .on → 그 날 .ddetail 의 버튼)
-  // 주 단위 격자: 검색 결과가 이번 주에 없으면 다음 주로 넘겨 찾음(최대 4주), 끝나면 이번 주로 복귀
-  const gotoSlot = async () => { for (let i = 0; i < 4 && !(await page.locator('.dslot.has').count()); i++) { await page.click('.dnav button[aria-label="다음 주"]'); await page.waitForTimeout(200); } };
-  const backToThisWeek = async () => { if (await page.locator('.dnav .linkbtn').count()) { await page.click('.dnav .linkbtn'); await page.waitForTimeout(200); } else if (await page.locator('.dnav .dtag:has-text("다음 주")').count()) { await page.click('.dnav button[aria-label="이전 주"]'); await page.waitForTimeout(200); } };
+  // 월 단위 격자: 검색 결과가 이번 달에 없으면 다음 달로 넘겨 찾음(최대 3달), 끝나면 이번 달로 복귀
+  const gotoSlot = async () => { for (let i = 0; i < 3 && !(await page.locator('.dslot.has').count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); } };
+  const backToThisWeek = async () => { if (await page.locator('.dnav .linkbtn').count()) { await page.click('.dnav .linkbtn'); await page.waitForTimeout(200); } else if (await page.locator('.dnav .dtag:has-text("다음 달")').count()) { await page.click('.dnav button[aria-label="이전 달"]'); await page.waitForTimeout(200); } };
   const cardInfo = async () => page.locator('.dslot.has').evaluateAll(cs => cs.map(c => { const d = c.classList.contains('on') ? c.closest('.dday').querySelector('.ddetail') : null; return { st: [...c.classList].find(k => k.startsWith('st-')), edit: !!d && [...d.querySelectorAll('.req button,.req a')].map(b => b.textContent.trim()) }; }));
   if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.adminProgressCards = await cardInfo(); await shot('10-admin-requests');
@@ -204,15 +203,16 @@ const base = process.argv[2];
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200); await backToThisWeek();
   out.aptOptions = await page.locator('.toolbar select[aria-label="단지"] option').allTextContents();
   out.adminSlots = await slotInfo();   // 격자는 날짜순 고정(정렬 select 없음)
-  // 2주 넘기기: › → 범위 바뀜 · 이전 기간 안내 · 오늘로
-  await page.click('.dnav button[aria-label="다음 주"]'); await page.waitForTimeout(200);
-  const nextMon = new Date(mon.getTime() + 7 * 86400000);
-  out.gridNext = { range: await page.textContent('.dnav .drange b'), days: await page.locator('.dday[data-date]').evaluateAll(ds => ds.map(d => d.dataset.date)), expect: weekDays(nextMon), tag: await page.textContent('.dnav .dtag').catch(() => null), hint: await page.textContent('.dhint').catch(() => null), prevOn: !(await page.locator('.dnav button[aria-label="이전 주"]').isDisabled()) };
-  await page.click('.dnav button[aria-label="다음 주"]'); await page.waitForTimeout(200);
-  await page.click('.dnav .linkbtn:has-text("이번 주로")'); await page.waitForTimeout(200); out.gridBack = await page.textContent('.dnav .drange b');
+  // 달 넘기기: › → 다음 달 평일 전부(공휴일 제외) · 이전 기간 안내 · 이번 달로
+  out.gridThisMonth = await page.textContent('.dnav .drange b');
+  await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200);
+  const nm = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  out.gridNext = { range: await page.textContent('.dnav .drange b'), expectRange: `${nm.getFullYear()}년 ${nm.getMonth() + 1}월`, days: await page.locator('.dday[data-date]').evaluateAll(ds => ds.map(d => d.dataset.date)), expect: monthDays(nm.getFullYear(), nm.getMonth(), '0'), tag: await page.textContent('.dnav .dtag').catch(() => null), hint: await page.textContent('.dhint').catch(() => null), prevOn: !(await page.locator('.dnav button[aria-label="이전 달"]').isDisabled()) };
+  await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200);
+  await page.click('.dnav .linkbtn:has-text("이번 달로")'); await page.waitForTimeout(200); out.gridBack = await page.textContent('.dnav .drange b');
   out.completedHidden = await page.locator('.dslot.has.st-완료, .dnoslot.st-완료').count();   // 완료 건은 앱에 표시 안 함
   
-  await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300); await gotoSlot();   // 신규 접수 건은 다음 주(오늘+2일 평일)에 있을 수 있음
+  await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300); await gotoSlot();   // 신규 접수 건은 다음 달(오늘+2일 평일)에 있을 수 있음
   if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.newCardsAdmin = await cardInfo();
   // 신규 건이 없으면 수동 추가 후 수정 버튼 확인
@@ -228,7 +228,7 @@ const base = process.argv[2];
       size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
       tags: await page.locator('form.narrow .slot-tag').allTextContents(), disabled: await page.locator('form.narrow input[name=time]:disabled').count() };
     await page.fill('form.narrow input.ho', '1502'); await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(400);
-    for (let i = 0; i < 4 && !(await page.locator('.dslot.has[aria-label*="1502호"]').count()); i++) { await page.click('.dnav button[aria-label="다음 주"]'); await page.waitForTimeout(200); }
+    for (let i = 0; i < 3 && !(await page.locator('.dslot.has[aria-label*="1502호"]').count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
     out.editSavedTitle = (await page.locator('.dslot.has[aria-label*="1502호"]').first().getAttribute('aria-label')).split(' ').slice(1, -1).join(' ');
     await backToThisWeek();
   }
@@ -331,7 +331,7 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
-  out.gridNav = { count: await page.locator('.dnav').count(), prevDisabled: await page.locator('.dnav button[aria-label="이전 주"]').isDisabled(), pager: await page.locator('.pager').count() };   // 20차: 페이지 대신 주 단위 넘기기
+  out.gridNav = { count: await page.locator('.dnav').count(), prevDisabled: await page.locator('.dnav button[aria-label="이전 달"]').isDisabled(), pager: await page.locator('.pager').count() };   // 20차: 페이지 대신 달 단위 넘기기
   await page.fill('.toolbar input.search', '없는검색어zzz'); await page.waitForTimeout(200);
   out.gridEmpty = { note: await page.textContent('.reqsum .note'), slots: await page.locator('.dslot.has').count(), days: await page.locator('.dday.free').count() }; await page.fill('.toolbar input.search', '');
   // 시간 중복(구글 폼은 정원 검사를 안 함): 같은 날·시간대 2건 → 행에는 먼저 접수된 건 하나 + 빨강 "중복" 배지(.group) → 누르면 아래에 접수 순으로 펼침, 나중 건만 빨강 점선+"중복"(.clash) → 세부 카드 경고 → 조정(여기서는 삭제로 정리)
