@@ -540,3 +540,10 @@ nav.tabbar button{font-size:10.5px}
 .dday.closed .drow{background:repeating-linear-gradient(135deg,#FBFCFD 0 8px,#F1F4F7 8px 16px)}
 .closedform{display:flex;gap:8px;flex-wrap:wrap} .closedform input[type=date]{flex:0 0 150px} .closedform input:not([type=date]){flex:1;min-width:140px}
 .closedlist{margin-top:10px} .tech.closed .tname{color:#7B2F27}
+
+/* ---- 23차: 관리자 격자 동작 — 날짜 박스 클릭(접수 중지/재개), 빈 칸 클릭(신청 추가) ---- */
+button.ddate{border:0;font:inherit;cursor:pointer;-webkit-appearance:none;appearance:none} button.ddate.act:hover{filter:brightness(.93)} button.ddate.act:focus-visible{outline:2px solid var(--deep);outline-offset:2px}
+.dslot.empty.addable{cursor:pointer} .dslot.empty.addable .plus{color:#C3CDD8;font-weight:700;font-size:14px;line-height:1}
+.dslot.empty.addable:hover{border-color:#2A8DC4;background:#EEF7FD} .dslot.empty.addable:hover .plus{color:#2A8DC4} .dslot.empty.addable:hover .t{color:#2A8DC4}
+.dday.free .dslot.empty.addable .plus{color:#D5DDE5}
+form.narrow h3 .preset{font-weight:600;color:var(--muted);font-size:13px}

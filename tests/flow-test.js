@@ -345,6 +345,22 @@ const base = process.argv[2];
   await page.click('nav button >> nth=0'); await page.waitForTimeout(500);   // 신청 목록
   for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${closedYmd}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
   out.closedRow = { rows: await page.locator(`.dday[data-date="${closedYmd}"]`).count(), closed: await page.locator(`.dday.closed[data-date="${closedYmd}"]`).count(), lock: await page.locator(`.dday[data-date="${closedYmd}"] .ddate em.lock`).textContent().catch(() => null), title: await page.getAttribute(`.dday[data-date="${closedYmd}"]`, 'title') };
+  // 23차: 격자에서 바로 — 날짜 박스 클릭 → 접수 재개(confirm) → 다시 클릭 → 접수 중지(confirm) / 빈 칸 클릭 → 그 날짜·시간대가 채워진 추가 폼(폼으로 스크롤)
+  out.gridDateBtn = await page.getAttribute(`.dday[data-date="${closedYmd}"] button.ddate.act`, 'aria-label');
+  await page.click(`.dday[data-date="${closedYmd}"] button.ddate.act`); await page.waitForTimeout(200);
+  out.gridReopenConfirm = await page.textContent('.modal .sheet').then(x => x.replace(/\s+/g, ' ').slice(0, 80)).catch(() => null);
+  await page.click('.modal .sheet button:has-text("다시 받기")'); await page.waitForTimeout(500);
+  out.gridReopened = { closed: await page.locator(`.dday.closed[data-date="${closedYmd}"]`).count(), label: await page.getAttribute(`.dday[data-date="${closedYmd}"] button.ddate.act`, 'aria-label') };
+  await page.click(`.dday[data-date="${closedYmd}"] button.ddate.act`); await page.waitForTimeout(200);
+  await page.click('.modal .sheet button:has-text("중지")'); await page.waitForTimeout(500);
+  out.gridReclosed = { closed: await page.locator(`.dday.closed[data-date="${closedYmd}"]`).count(), toast: await page.textContent('.toast').catch(() => null) };
+  const addCell = page.locator(`.dday[data-date="${closedYmd}"] .dslot.empty.addable`).nth(1);   // 12~14시 칸
+  out.gridAddLabel = await addCell.getAttribute('aria-label');
+  await addCell.click(); await page.waitForTimeout(400);
+  out.gridAddForm = { title: await page.textContent('form.narrow h3').then(x => x.replace(/\s+/g, ' ')), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
+    closedNote: await page.textContent('form.narrow .slot-closed').catch(() => null), inView: await page.locator('form.narrow').evaluate(el => el.getBoundingClientRect().top >= -5 && el.getBoundingClientRect().top < window.innerHeight) };
+  await page.click('form.narrow button:has-text("취소")'); await page.waitForTimeout(200);
+  out.techDateBtn = null;   // 기사 화면은 아래 10단계 뒤에 별도 확인 없음(관리자 전용 prop) — 코드에서 admin 조건
   await backToThisWeek();
   out.closedStatus = await page.evaluate(d => window.__mockApi.getSlotStatus(d).then(s => s.closed), closedYmd);
   await page.goto(base + '/#/apply'); await page.waitForTimeout(600);   // 홈을 거치지 않음 → 단지 select

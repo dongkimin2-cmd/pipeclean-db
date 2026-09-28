@@ -34,9 +34,11 @@ export interface DayGridProps {
   setOffset: (n: number) => void;
   holidays?: Record<string, string>;    // { 'YYYY-MM-DD': 이름 } — 주말과 함께 행에서 항상 제외. 그 날짜의 신청은 아래 "주말·공휴일 접수" 묶음에 표시
   closed?: Record<string, string>;      // 접수 중지일 { 'YYYY-MM-DD': 사유 } (v15, 22차) — 행은 남기고 날짜 박스에 "중지" 표시(기존 신청은 그대로 보임)
+  onDateClick?: (d: string) => void;    // 23차(관리자): 날짜 박스를 누르면 그 날 접수 중지/재개 (오늘 이후 행만)
+  onEmptyClick?: (d: string, time: string) => void;   // 23차(관리자): 빈 시간대 칸을 누르면 그 날·시간대로 신청 추가 폼
 }
 
-export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {} }: DayGridProps) {
+export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, onDateClick, onEmptyClick }: DayGridProps) {
   const t0 = today();
   const mStart = monthStart(t0, offset), end = monthEnd(mStart);   // 달의 1일 ~ 말일
   const start = offset === 0 ? t0 : mStart;                          // 이번 달은 오늘부터(지난 날짜 숨김)
@@ -81,11 +83,15 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     const cells = TIMES.map(T => list.filter(r => wishTime(r.wish) === T).sort(bySubmitted));   // 먼저 접수된 건이 위
     const rest = list.filter(r => !TIMES.includes(wishTime(r.wish)));   // 시간 미정 · 격자에 없는 시간대(옛 11~13시 등)
     const o = openReq(list);
+    const act = d >= t0 && !cls.includes('past');   // 지난 날짜 행은 관리자 동작 없음
+    const dateInner = <><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{d in closed && <em className="lock">중지</em>}</>;
     return (
       <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '') + (d in closed ? ' closed' : '')} data-date={d}
         title={d in closed ? '접수 중지' + (closed[d] ? ' — ' + closed[d] : '') : undefined}>
         <div className="drow">
-          <div className="ddate"><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{d in closed && <em className="lock">중지</em>}</div>
+          {onDateClick && act
+            ? <button type="button" className="ddate act" onClick={() => onDateClick(d)} aria-label={`${md(d)}(${dow(d)}) ${d in closed ? '접수 재개' : '접수 중지'}`} title={d in closed ? '누르면 접수 재개' : '누르면 이 날 접수 중지'}>{dateInner}</button>
+            : <div className="ddate">{dateInner}</div>}
           <div className="dslots">
             {TIMES.map((T, i) => cells[i].length > 1 ? (
               <div key={T} className="dcell clash">
@@ -94,7 +100,9 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
             ) : cells[i].length ? (
               <div key={T} className="dcell"><SlotBtn r={cells[i][0]} label={shortTime(T)} on={open === cells[i][0].id} onClick={() => onToggle(cells[i][0].id)} /></div>
             ) : (
-              <div key={T} className="dslot empty"><span className="t">{shortTime(T)}</span>{!free && <span className="u">—</span>}</div>
+              onEmptyClick && act
+                ? <button key={T} type="button" className="dslot empty addable" onClick={() => onEmptyClick(d, T)} aria-label={`${md(d)} ${shortTime(T)} 신청 추가`} title="누르면 이 시간대로 신청 추가"><span className="t">{shortTime(T)}</span><span className="u plus">＋</span></button>
+                : <div key={T} className="dslot empty"><span className="t">{shortTime(T)}</span>{!free && <span className="u">—</span>}</div>
             ))}
           </div>
         </div>
