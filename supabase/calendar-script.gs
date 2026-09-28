@@ -33,7 +33,7 @@ var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 �
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
 var REQUEST_SHEET_NAME = '배관세정 신청 목록'; // 신청 목록 시트 이름 (리포트 폴더 안에 자동 생성)
 var REQUEST_SHEET_ID = '';
-var SCRIPT_VERSION = 'v17';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var SCRIPT_VERSION = 'v18';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 // v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
 var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
@@ -266,7 +266,7 @@ function handleRequestSync(d) {
  */
 function handleReport(d) {
   var results = systemResults(d);
-  if (!results.length) throw new Error('수도·난방 중 최소 한 계통의 탁도가 필요합니다');
+  if (!results.length) throw new Error('수도·난방 중 시공한 계통을 하나 이상 켜 주세요');
   var date = d.date || Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
   var safeAddr = String(d.addr || '주소없음').replace(/[\\\/:*?"<>|]/g, ' ').trim();
 
@@ -299,8 +299,8 @@ function handleReport(d) {
   var s = results.filter(function (r) { return r.key === 's'; })[0], h = results.filter(function (r) { return r.key === 'h'; })[0];
   ss.getSheets()[0].appendRow([
     date, d.addr || '', d.clientPhone || '', d.tech || '', d.techPhone || '',
-    s ? s.dirty : '', s ? s.clean : '', s ? s.compare : '',
-    h ? h.dirty : '', h ? h.clean : '', h ? h.compare : '',
+    s ? cell(s.dirty) : '', s ? cell(s.clean) : '', s ? s.compare : '',
+    h ? cell(h.dirty) : '', h ? cell(h.clean) : '', h ? h.compare : '',
     d.completionYear || '', d.material || '', d.memo || '',
     jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'), d.reqId || '',
   ]);
@@ -319,7 +319,7 @@ function handleReport(d) {
  */
 function handleReportUpdate(d) {
   var results = systemResults(d);
-  if (!results.length) throw new Error('수도·난방 중 최소 한 계통의 탁도가 필요합니다');
+  if (!results.length) throw new Error('수도·난방 중 시공한 계통을 하나 이상 켜 주세요');
   var ss = reportSheet(), sh = ss.getSheets()[0];
   var last = sh.getLastRow(), row = 0;
   var cId = SHEET_HEADERS.indexOf('신청 ID') + 1, cFolder = SHEET_HEADERS.indexOf('리포트 폴더') + 1, cPdf = SHEET_HEADERS.indexOf('리포트 PDF') + 1;
@@ -360,7 +360,7 @@ function handleReportUpdate(d) {
   // 시트 행 갱신 (없으면 추가)
   var s = results.filter(function (r) { return r.key === 's'; })[0], h = results.filter(function (r) { return r.key === 'h'; })[0];
   var vals = [date, d.addr || '', d.clientPhone || '', d.tech || '', d.techPhone || '',
-    s ? s.dirty : '', s ? s.clean : '', s ? s.compare : '', h ? h.dirty : '', h ? h.clean : '', h ? h.compare : '',
+    s ? cell(s.dirty) : '', s ? cell(s.clean) : '', s ? s.compare : '', h ? cell(h.dirty) : '', h ? cell(h.clean) : '', h ? h.compare : '',
     d.completionYear || '', d.material || '', d.memo || '',
     jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm') + ' (수정)', d.reqId || ''];
   if (row) sh.getRange(row, 1, 1, vals.length).setValues([vals]); else sh.appendRow(vals);
@@ -372,23 +372,33 @@ function handleReportUpdate(d) {
 
 var SUPPLY_LIMIT = 0.5, HEATING_LIMIT = 10;
 function num(v) { if (v === null || v === undefined || v === '') return null; var n = Number(v); return isNaN(n) ? null : n; }
+function cell(v) { return v === null || v === undefined ? '' : v; }   // 시트 칸: 미측정은 빈 칸
 function compareToLimit(clean, limit) {
   if (clean < limit) return { pass: true, compare: '기준 미만' };
   if (clean === limit) return { pass: true, compare: '기준과 동일' };
   return { pass: false, compare: '기준 초과' };
 }
+/** 계통별 결과. v18: 탁도·사진은 선택 — d.systems("s,h", 앱이 "시공함"으로 켠 계통)에 있으면 값이 없어도 계통을 넣고(dirty/clean null, compare '미측정'),
+ *  systems 가 없는 옛 요청은 예전처럼 두 값이 모두 있는 계통만 */
 function systemResults(d) {
   var out = [];
+  var sys = String(d.systems || '').split(',').map(function (x) { return x.trim(); }).filter(String);
   var sd = num(d.s_dirty), sc = num(d.s_clean), hd = num(d.h_dirty), hc = num(d.h_clean);
-  if (sd !== null && sc !== null) { var c1 = compareToLimit(sc, SUPPLY_LIMIT); out.push({ key: 's', name: '수도배관(급수)', dirty: sd, clean: sc, limit: SUPPLY_LIMIT, standard: '수돗물 탁도 법정기준 ' + SUPPLY_LIMIT + ' NTU 이하', pass: c1.pass, compare: c1.compare }); }
-  if (hd !== null && hc !== null) { var c2 = compareToLimit(hc, HEATING_LIMIT); out.push({ key: 'h', name: '난방배관', dirty: hd, clean: hc, limit: HEATING_LIMIT, standard: '난방수 권장기준 ' + HEATING_LIMIT + ' NTU 이하', pass: c2.pass, compare: c2.compare }); }
+  function one(key, name, dirty, clean, limit, standard) {
+    if (sys.indexOf(key) < 0 && (dirty === null || clean === null)) return;
+    var c = clean !== null ? compareToLimit(clean, limit) : { pass: null, compare: '미측정' };
+    out.push({ key: key, name: name, dirty: dirty, clean: clean, limit: limit, standard: standard, pass: c.pass, compare: c.compare });
+  }
+  one('s', '수도배관(급수)', sd, sc, SUPPLY_LIMIT, '수돗물 탁도 법정기준 ' + SUPPLY_LIMIT + ' NTU 이하');
+  one('h', '난방배관', hd, hc, HEATING_LIMIT, '난방수 권장기준 ' + HEATING_LIMIT + ' NTU 이하');
   return out;
 }
 
 /* ───────────── 결과 리포트 HTML (PDF 변환용) ───────────── */
 
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-function fmtNtu(v) { return Number(v).toLocaleString(undefined, { maximumFractionDigits: 3 }); }
+function fmtNtu(v) { return v === null || v === undefined ? '미측정' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 3 }); }
+function ntuCell(v) { return v === null || v === undefined ? '' : fmtNtu(v) + ' <span style="font-size:12px">NTU</span>'; }
 
 function reportHtml(d, results, photos) {
   var next = d.date ? new Date(d.date + 'T00:00:00+09:00') : new Date();
@@ -400,10 +410,10 @@ function reportHtml(d, results, photos) {
       '<div style="border:1.5px solid #D9E3EA;border-radius:12px;padding:14px 16px;margin:12px 0;page-break-inside:avoid">' +
         '<div style="font-weight:700;font-size:15px;color:#17456B;margin-bottom:8px">' + esc(r.name) + '</div>' +
         '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr>' +
-          '<td style="width:50%;padding:6px 8px;background:#F7EBD4;border-radius:8px 0 0 8px"><div style="font-size:11px;color:#8A5A12">청소 중 녹물 탁도</div><div style="font-size:20px;font-weight:700;color:#8A5A12">' + fmtNtu(r.dirty) + ' <span style="font-size:12px">NTU</span></div></td>' +
-          '<td style="width:50%;padding:6px 8px;background:#E1F0F9;border-radius:0 8px 8px 0"><div style="font-size:11px;color:#17456B">세정 후 탁도</div><div style="font-size:20px;font-weight:700;color:#17456B">' + fmtNtu(r.clean) + ' <span style="font-size:12px">NTU</span></div></td>' +
+          '<td style="width:50%;padding:6px 8px;background:#F7EBD4;border-radius:8px 0 0 8px"><div style="font-size:11px;color:#8A5A12">청소 중 녹물 탁도</div><div style="font-size:20px;font-weight:700;color:#8A5A12">' + (r.dirty === null ? '<span style="font-size:14px;color:#B08A55">미측정</span>' : ntuCell(r.dirty)) + '</div></td>' +
+          '<td style="width:50%;padding:6px 8px;background:#E1F0F9;border-radius:0 8px 8px 0"><div style="font-size:11px;color:#17456B">세정 후 탁도</div><div style="font-size:20px;font-weight:700;color:#17456B">' + (r.clean === null ? '<span style="font-size:14px;color:#6B8FA8">미측정</span>' : ntuCell(r.clean)) + '</div></td>' +
         '</tr></table>' +
-        '<div style="margin-top:8px;font-size:13px;color:#4A5A66">기준: ' + esc(r.standard) + ' · <b style="color:' + (r.pass ? '#22633A' : '#96382E') + '">' + esc(r.compare) + '</b></div>' +
+        '<div style="margin-top:8px;font-size:13px;color:#4A5A66">기준: ' + esc(r.standard) + ' · <b style="color:' + (r.pass === null ? '#6B7A86' : r.pass ? '#22633A' : '#96382E') + '">' + esc(r.compare) + '</b></div>' +
         ((pd || pc) ? '<table style="width:100%;margin-top:10px;border-collapse:separate;border-spacing:8px 0"><tr>' +
           '<td style="width:50%;text-align:center;vertical-align:top">' + (pd ? '<img src="' + pd + '" style="max-width:100%;max-height:220px;border-radius:8px">' : '') + '<div style="font-size:11px;color:#8A5A12;margin-top:4px">세정 전 · 녹물</div></td>' +
           '<td style="width:50%;text-align:center;vertical-align:top">' + (pc ? '<img src="' + pc + '" style="max-width:100%;max-height:220px;border-radius:8px">' : '') + '<div style="font-size:11px;color:#17456B;margin-top:4px">세정 후</div></td>' +

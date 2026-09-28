@@ -46,6 +46,7 @@ export interface RecordData {
   client_phone: string;
   s_dirty: number | null; s_clean: number | null;
   h_dirty: number | null; h_clean: number | null;
+  systems?: ('s' | 'h')[];     // 21차: 시공한 계통(수도 s·난방 h) — 탁도가 선택이 되어 값만으로는 알 수 없음. 옛 기록엔 없음
   memo: string;
   pdf_url: string | null;
 }
@@ -80,6 +81,7 @@ export interface RecordInput {
   s_clean: number | null;      // 수도: 세정 후 탁도
   h_dirty: number | null;      // 난방
   h_clean: number | null;
+  systems: ('s' | 'h')[];      // 21차: 시공한 계통 — 탁도·사진은 선택이라 여기로 리포트에 계통을 표시
   memo: string;
 }
 

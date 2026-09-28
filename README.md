@@ -150,8 +150,9 @@ supabase/
   migration-v11-checklist.sql        상태 '접수완료' 추가 + 작업 전/후 체크리스트 기록(requests.checklist) — v10 다음에 한 번 실행
   migration-v12-slot-capacity.sql    시간대별 접수 정원 2건 → 1건 (slot_capacity) — v11 다음에 한 번 실행
   migration-v13-holidays-read.sql    승인 사용자가 공휴일 표를 읽는 정책(신청 목록 격자에서 공휴일 숨김) — v12 다음에 한 번 실행
+  migration-v14-three-slots.sql      받으실 시간대 4칸 → 3칸(9~11·12~14·15~17) 함수 재정의 + 기존 미완료 신청 시간대 이관(메모에 변경 전 시간) — v13 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 신청 목록)
-  calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일 · v17 신규 신청 메일)
+  calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일 · v17 신규 신청 메일 · v18 탁도·사진 없는 리포트)
 ```
 
 - **목업 모드**: `npm run dev:mock` (또는 `.env` 에 `VITE_MOCK=1`). 서버 없이 가짜 데이터로 모든 화면을 볼 수 있어 디자인 수정 때 편합니다. 로그인 이메일에 `admin` 이 들어가면 관리자, `pending` 이면 승인 대기, 그 외는 기사. 리포트 저장은 전송 없이 가짜 링크를 돌려줍니다.

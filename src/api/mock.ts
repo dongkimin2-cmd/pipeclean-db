@@ -7,7 +7,7 @@ import { EMPTY_APT_INFO, type Apartment, type Api, type Profile, type Request, t
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 const HOLIDAYS: Record<string, string> = { '2026-10-03': '개천절', '2026-10-05': '개천절 대체공휴일', '2026-10-09': '한글날', '2026-12-25': '성탄절', '2027-01-01': '신정' };
-const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
+const TIMES = ['9:00~11:00', '12:00~14:00', '15:00~17:00'];
 const uid = () => Math.random().toString(36).slice(2, 10);
 const now = () => new Date().toISOString();
 
@@ -20,7 +20,7 @@ export function createMockApi(): Api {
   ];
   let requests: Request[] = [
     { id: 'q1', source: 'form', external_id: 'x#1', name: '', phone: '010-1234-5678', addr: '인덕원센트럴자이아파트 712동 1203호', wish: '2026-09-22 9:00~11:00', extras: '평형·가격: 30평형(320,000원)', status: '신규', assignee_id: null, assignee_name: null, submitted_at: '2026-08-30T05:22:00Z', created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null },
-    { id: 'q2', source: 'form', external_id: 'x#2', name: '', phone: '010-9876-5432', addr: '인덕원센트럴자이아파트 105동 301호', wish: '2026-09-21 13:00~15:00', extras: '', status: '출동중', assignee_id: 'u-kim', assignee_name: '김성동', submitted_at: '2026-08-30T00:05:00Z', created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null },
+    { id: 'q2', source: 'form', external_id: 'x#2', name: '', phone: '010-9876-5432', addr: '인덕원센트럴자이아파트 105동 301호', wish: '2026-09-21 12:00~14:00', extras: '', status: '출동중', assignee_id: 'u-kim', assignee_name: '김성동', submitted_at: '2026-08-30T00:05:00Z', created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null },
     { id: 'q3', source: 'manual', external_id: null, name: '', phone: '010-5555-1212', addr: '인덕원센트럴자이아파트 203동 1501호', wish: '2026-09-11 15:00~17:00', extras: '평형·가격: 25평형(300,000원) · 메모: 방 2개만 난방이 약함', status: '완료', assignee_id: 'u-kim', assignee_name: '김성동', submitted_at: '2026-08-29T09:40:00Z', created_by: 'u-admin', deleted_at: null, updated_at: now(), report_url: 'https://drive.google.com/drive/folders/mock', record: { work_date: '2026-09-11', completion_year: 2004, pipe_material: '동관', worker_name: '김성동', worker_phone: '010-2000-0000', client_phone: '010-5555-1212', s_dirty: 12.5, s_clean: 0.31, h_dirty: 48, h_clean: 6.2, memo: '방 2개만 난방이 약함', pdf_url: 'https://drive.google.com/file/mock' }, completed_at: '2026-09-11T08:30:00Z' },
   ];
   // 목업 데이터 (실제 모드는 관리자가 설정 탭에서 단지별로 입력 — 기본값 없음)

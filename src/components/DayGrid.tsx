@@ -1,5 +1,5 @@
-/** 신청 목록 — 날짜 행(월/일·요일) + 시간대 4칸 격자. 2주 단위(평일만)로 넘기고, 시공이 있는 칸을 누르면 그 날 아래에 세부 카드가 펼쳐짐.
- *  오늘 이전의 미완료 건은 맨 위 "지난 일정" 묶음, 날짜 형식이 아닌 건은 맨 아래 "일정 미정" 묶음. 시간대가 4칸에 없는 건(시간 미정 등)은 그 날 행 아래 한 줄로 */
+/** 신청 목록 — 날짜 행(월/일·요일) + 시간대 격자(TIMES, 21차부터 3칸). 2주 단위(평일만)로 넘기고, 시공이 있는 칸을 누르면 그 날 아래에 세부 카드가 펼쳐짐.
+ *  오늘 이전의 미완료 건은 맨 위 "지난 일정" 묶음, 날짜 형식이 아닌 건은 맨 아래 "일정 미정" 묶음. 시간대가 격자 칸에 없는 건(시간 미정 등)은 그 날 행 아래 한 줄로 */
 import { useEffect, useState, type ReactNode } from 'react';
 import { dow, today } from '../lib/format';
 import type { Request } from '../lib/types';
@@ -78,7 +78,7 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     const isToday = d === t0;
     const free = !list.length;
     const cells = TIMES.map(T => list.filter(r => wishTime(r.wish) === T).sort(bySubmitted));   // 먼저 접수된 건이 위
-    const rest = list.filter(r => !TIMES.includes(wishTime(r.wish)));   // 시간 미정 · 4칸에 없는 시간대
+    const rest = list.filter(r => !TIMES.includes(wishTime(r.wish)));   // 시간 미정 · 격자에 없는 시간대(옛 11~13시 등)
     const o = openReq(list);
     return (
       <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '')} data-date={d}>
@@ -156,7 +156,7 @@ function SlotBtn({ r, label, on, clash = false, group = 0, onClick }: { r: Reque
   );
 }
 
-/** 시간대 4칸에 없는 건(시간 미정 등) — 행 아래 한 줄 */
+/** 시간대 격자 칸에 없는 건(시간 미정 등) — 행 아래 한 줄 */
 function NoSlotBtn({ r, on, withDate, onClick }: { r: Request; on: boolean; withDate?: string; onClick: () => void }) {
   const t = wishTime(r.wish);
   const d = wishDate(r.wish);

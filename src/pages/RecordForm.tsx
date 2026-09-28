@@ -60,12 +60,10 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     } catch (e) { toast((e as Error).message); }
   }
 
-  /** 켜져 있는 계통 하나를 검증 — 문제 있으면 안내 문구 반환 (탁도·사진 모두 필수) */
-  function checkSystem(name: string, d: string, c: string, pd: Photo, pc: Photo): string | null {
-    if (num(d) === null) return `${name}의 청소 중 녹물 탁도를 입력하세요`;
-    if (num(c) === null) return `${name}의 세정 후 탁도를 입력하세요`;
-    if (!pd.blob) return `${name}의 녹물 사진을 등록하세요`;
-    if (!pc.blob) return `${name}의 세정 후 깨끗해진 물 사진을 등록하세요`;
+  /** 켜져 있는 계통 하나를 검증 — 21차: 탁도·사진은 선택. 탁도를 적었다면 숫자여야 함(빈 칸은 미측정) */
+  function checkSystem(name: string, d: string, c: string): string | null {
+    if (d.trim() !== '' && num(d) === null) return `${name}의 청소 중 녹물 탁도는 숫자로 입력하세요`;
+    if (c.trim() !== '' && num(c) === null) return `${name}의 세정 후 탁도는 숫자로 입력하세요`;
     return null;
   }
 
@@ -75,17 +73,18 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     if (!date) return toast('시공 날짜를 입력하세요');
     if (!addr.trim()) return toast('주소를 입력하세요');
     if (!useS && !useH) return toast('수도·난방 중 시공한 계통을 하나 이상 켜 주세요');
-    const eS = useS ? checkSystem('수도배관', sd, sc, photos.s_dirty, photos.s_clean) : null;
+    const eS = useS ? checkSystem('수도배관', sd, sc) : null;
     if (eS) return toast(eS);
-    const eH = useH ? checkSystem('난방배관', hd, hc, photos.h_dirty, photos.h_clean) : null;
+    const eH = useH ? checkSystem('난방배관', hd, hc) : null;
     if (eH) return toast(eH);
+    const systems: ('s' | 'h')[] = [...(useS ? ['s' as const] : []), ...(useH ? ['h' as const] : [])];
     const input: RecordInput = {
       request_id: linkReq?.id ?? null, work_date: date, addr: addr.trim(),
       completion_year: builtYear, pipe_material: mat,   // 준공연도 = 단지 정보(설정 탭)
       worker_name: me.name, client_name: client.name, client_phone: client.phone,
       s_dirty: useS ? num(sd) : null, s_clean: useS ? num(sc) : null,
       h_dirty: useH ? num(hd) : null, h_clean: useH ? num(hc) : null,
-      memo: memo.trim(),
+      systems, memo: memo.trim(),
     };
     setBusy(true);
     try {
@@ -98,7 +97,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
       const rec: RecordData = {
         work_date: input.work_date, completion_year: input.completion_year, pipe_material: input.pipe_material,
         worker_name: input.worker_name, worker_phone: me.phone, client_phone: input.client_phone,
-        s_dirty: input.s_dirty, s_clean: input.s_clean, h_dirty: input.h_dirty, h_clean: input.h_clean, memo: input.memo, pdf_url: res.pdfUrl,
+        s_dirty: input.s_dirty, s_clean: input.s_clean, h_dirty: input.h_dirty, h_clean: input.h_clean, systems, memo: input.memo, pdf_url: res.pdfUrl,
       };
       await api.completeRequest(linkReq.id, res.folderUrl, rec); await reload();
       toast('리포트가 저장되었습니다 — 신청이 완료 처리됩니다');
@@ -140,6 +139,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
           pd={photos.h_dirty} pc={photos.h_clean} pickD={f => pick('h_dirty', f)} pickC={f => pick('h_clean', f)}
           rmD={() => setPhotos(p => ({ ...p, h_dirty: EMPTY }))} rmC={() => setPhotos(p => ({ ...p, h_clean: EMPTY }))} sys="h" />
         <div className="field wide" style={{ marginTop: 8 }}><label>비고 <span style={{ fontWeight: 400 }}>(선택)</span></label><input value={memo} onChange={e => setMemo(e.target.value)} placeholder="특이사항" /></div>
+        <p className="note">탁도·사진은 선택입니다 — 비워 두면 리포트에 "미측정"으로 표시됩니다</p>
         <button className="btn" onClick={save} disabled={busy}>{busy ? '리포트 저장 중… (사진 전송)' : '시공 완료 · 리포트 저장'}</button>
       </div>
     </section>
@@ -165,8 +165,8 @@ function SystemInput({ name, limit, on, setOn, d, setD, c, setC, pd, pc, pickD, 
       </div>
       {on && <>
         <div className="ntu">
-          <div className="d"><label>세정 전 · 녹물 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={d} onChange={e => setD(e.target.value)} /></div>
-          <div className="c"><label>세정 후 (NTU)</label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={c} onChange={e => setC(e.target.value)} /></div>
+          <div className="d"><label>세정 전 · 녹물 (NTU) <span style={{ fontWeight: 400 }}>(선택)</span></label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={d} onChange={e => setD(e.target.value)} /></div>
+          <div className="c"><label>세정 후 (NTU) <span style={{ fontWeight: 400 }}>(선택)</span></label><input type="number" step="0.001" inputMode="decimal" placeholder="0.000" value={c} onChange={e => setC(e.target.value)} /></div>
         </div>
         {res && (
           <div className="sysline">
@@ -175,8 +175,8 @@ function SystemInput({ name, limit, on, setOn, d, setD, c, setC, pd, pc, pickD, 
           </div>
         )}
         <div className="photos">
-          <PhotoBox label="녹물 사진 (필수)" tag="tag-d" tagText="세정 전 · 녹물" ph={pd} onPick={pickD} onRemove={rmD} />
-          <PhotoBox label="깨끗해진 물 사진 (필수)" tag="tag-c" tagText="세정 후" ph={pc} onPick={pickC} onRemove={rmC} />
+          <PhotoBox label="녹물 사진 (선택)" tag="tag-d" tagText="세정 전 · 녹물" ph={pd} onPick={pickD} onRemove={rmD} />
+          <PhotoBox label="깨끗해진 물 사진 (선택)" tag="tag-c" tagText="세정 후" ph={pc} onPick={pickC} onRemove={rmC} />
         </div>
       </>}
     </div>

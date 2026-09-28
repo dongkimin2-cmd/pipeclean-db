@@ -74,13 +74,16 @@ function sendRow(headers, values, row, sheet, notify) {
     if (v) extras.push(label(headers[c]) + ': ' + v);
   }
   var ts = iTs >= 0 && values[iTs] instanceof Date ? values[iTs] : new Date();
+  // 받으실 시간 → 앱 시간대 3칸(9:00~11:00 · 12:00~14:00 · 15:00~17:00). 폼에 옛 4칸 선택지가 남아 있어도 가장 가까운 칸으로 옮기고 메모에 남김
+  var timeSlot = iTime >= 0 ? normalizeSlot(fmt(values[iTime])) : '';
+  if (iTime >= 0 && timeSlot && timeSlot !== fmt(values[iTime])) extras.push('메모: 폼 선택 시간 ' + fmt(values[iTime]));
   var payload = {
     // 같은 행이 다시 와도 중복 저장되지 않음. 제출 시각(ms)을 넣어 시트 행을 지운 뒤 행 번호가 재사용돼도 옛 신청과 겹치지 않게 함
     external_id: sheet.getParent().getId() + '#' + sheet.getName() + '#' + row + '#' + ts.getTime(),
     name:  iName  >= 0 ? String(values[iName])  : '',
     phone: iPhone >= 0 ? String(values[iPhone]) : '',
     addr:  iAddr  >= 0 ? (ADDR_PREFIX + addrRaw).trim() : '',
-    wish:  [iWish >= 0 ? fmt(values[iWish]) : '', iTime >= 0 ? fmt(values[iTime]) : ''].filter(String).join(' '),
+    wish:  [iWish >= 0 ? fmt(values[iWish]) : '', timeSlot].filter(String).join(' '),
     extras: extras.join(' · '),
     submitted_at: ts.toISOString(),
   };
@@ -104,6 +107,16 @@ function sendRow(headers, values, row, sheet, notify) {
       });
     } catch (err) { Logger.log('신규 신청 알림 실패: ' + err); }
   }
+}
+
+/** 폼의 시간 선택지를 앱 시간대로. "9:00~11:00"·"9시~11시"·"09:00-11:00" 등 → "9:00~11:00", 옛 11~13시·13~15시 → 12:00~14:00, 모르는 값은 그대로 */
+function normalizeSlot(v) {
+  var m = /^\s*0?(\d{1,2})\s*(?::\s*(\d{2}))?\s*시?\s*[~\-–]\s*0?(\d{1,2})/.exec(String(v || ''));
+  if (!m) return String(v || '');
+  var h = Number(m[1]);
+  if (h <= 10) return '9:00~11:00';
+  if (h <= 13) return '12:00~14:00';   // 11~13시 · 12~14시 · 13~15시
+  return '15:00~17:00';
 }
 
 /** 셀 값을 표시용 문자열로: 날짜 → 2026-09-15, 시간만 있는 값(시트 내부 1899-12-30 기준) → 10:05 */

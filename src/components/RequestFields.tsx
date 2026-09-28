@@ -12,7 +12,8 @@ import { sizeLabel, type ApartmentPublic, type Request, type RequestInput, type 
 export const ADDR_PREFIX = (import.meta.env.VITE_ADDR_PREFIX as string | undefined)?.trim() || '인덕원센트럴자이아파트';
 /** 단지별 평형·가격 라벨 목록 — 기본값 없음(설정 탭에서 단지마다 입력). 비어 있으면 그 단지는 접수 불가 */
 export const sizesOf = (a?: ApartmentPublic | null) => a ? a.sizes.map(sizeLabel) : [];
-export const TIMES = ['9:00~11:00', '11:00~13:00', '13:00~15:00', '15:00~17:00'];
+/** 받으실 시간대 — 21차: 4칸(9·11·13·15시) → 3칸. 서버 public_slot_status·submit_public_request(v14) 와 같아야 함 */
+export const TIMES = ['9:00~11:00', '12:00~14:00', '15:00~17:00'];
 
 export interface ReqFields { apt: string; dong: string; ho: string; phone: string; size: string; date: string; time: string; memo: string }
 export const EMPTY_FIELDS: ReqFields = { apt: '', dong: '', ho: '', phone: '', size: '', date: '', time: '', memo: '' };
@@ -49,7 +50,8 @@ export const isWeekend = (d: string) => { const w = new Date(d + 'T00:00:00').ge
 
 /** 기존 신청 → 입력 칸 값 (주소·희망일·항목 문자열을 되돌려 읽음). 형식이 다른 옛 건은 빈 칸으로 */
 export function parseRequest(r: Request): ReqFields {
-  const m = /^(.*?)\s*(\d+)\s*동\s*(\d+)\s*호/.exec(r.addr);
+  // "단지 103동 804호" 외에 "103동 804"(호 생략)·"103-804"·"103/804" 도 읽음 (구글 폼 자유 입력)
+  const m = /^(.*?)\s*(\d{1,4})\s*동\s*(\d{1,4})\s*호?/.exec(r.addr) ?? /^(.*?)\s*(\d{1,4})\s*[-\/]\s*(\d{1,4})\s*(?:호)?\b/.exec(r.addr);
   const w = /^(\d{4}-\d{2}-\d{2})(?:\s+(\S+))?/.exec(r.wish);
   const s = /평형·가격:\s*([^·]+)/.exec(r.extras);
   const size = s ? s[1].trim() : '';
@@ -157,12 +159,19 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
   const dateRef = useRef<HTMLInputElement>(null);
   const set = (k: keyof ReqFields, v: string) => setF({ ...f, [k]: v });
   const apts = useApartments();
-  // 단지가 하나뿐이면 자동 선택. 수정 중인 옛 건의 단지가 목록에 없으면 그대로 둠
-  useEffect(() => { if (apts && !f.apt && apts.length === 1) set('apt', apts[0].name); }, [apts, f.apt]);
   const names = (apts ?? []).map(a => a.name);
   const sizes = sizesOf(apts?.find(a => a.name === f.apt));
-  // 고른 단지의 목록에 없는 평형이 선택돼 있으면(단지 변경·옛 건) 해제. 목록이 아직 없으면 그대로 둠
-  useEffect(() => { if (apts && f.size && !sizes.includes(f.size)) set('size', ''); }, [apts, f.apt]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 단지 목록이 오면 한 번에 정리(21차: 예전엔 단지 자동 선택과 평형 해제가 별도 effect 로 같은 f 를 덮어써 단지가 지워지고 "단지를 선택하세요" 로 수정이 막혔음)
+  //  - 단지가 하나뿐이면 그 단지로(빈 값·목록에 없는 옛 표기 "인덕원센트럴자이" 등도 그 단지로 맞춤)
+  //  - 고른 단지의 목록에 없는 평형이 선택돼 있으면(단지 변경·옛 건) 해제
+  useEffect(() => {
+    if (!apts) return;
+    const next = { ...f };
+    if (apts.length === 1 && next.apt !== apts[0].name) next.apt = apts[0].name;
+    const sz = sizesOf(apts.find(a => a.name === next.apt));
+    if (next.size && !sz.includes(next.size)) next.size = '';
+    if (next.apt !== f.apt || next.size !== f.size) setF(next);
+  }, [apts, f.apt]);   // eslint-disable-line react-hooks/exhaustive-deps
   const full = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
   const left = (t: string) => status && !status.closed ? Math.max(0, status.capacity - (status.slots[t] ?? 0)) : null;
   const blocked = (t: string) => enforce && (!!status?.closed || full(t));

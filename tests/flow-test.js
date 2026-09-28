@@ -1,4 +1,4 @@
-// v5 목업 E2E(2026-09-15 리디자인): 홈 단지 카드 → 신청 3단계, 비밀번호 토글, 사진 필수, 출동→리포트 저장→완료, 관리자 목록·설정, QR 꼬리표
+// v5 목업 E2E(2026-09-15 리디자인): 홈 단지 카드 → 신청 3단계, 비밀번호 토글, 사진·탁도 선택(21차), 출동→리포트 저장→완료, 관리자 목록·설정, QR 꼬리표
 import { chromium } from 'playwright';  // 사용: npm i -D playwright → VITE_MOCK=1 npx vite build && npx vite preview --port 4173 → node tests/flow-test.js http://localhost:4173
 const base = process.argv[2];
 (async () => {
@@ -43,7 +43,7 @@ const base = process.argv[2];
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
   out.dateChipValue = await page.inputValue('input[type=date]');
   out.slotTagsBefore = await page.locator('.slot-tag').allTextContents();
-  await page.click('.opt:has-text("11:00~13:00")');
+  await page.click('.opt:has-text("12:00~14:00")');   // 21차: 시간대 3칸(9~11 · 12~14 · 15~17)
   out.sumbox = (await page.textContent('.sumbox').catch(() => null))?.replace(/\s+/g, ' ');
   await shot('03-apply-schedule');
   await page.click('button[type=submit]'); await page.waitForTimeout(300);   // → 3단계 확인
@@ -52,20 +52,20 @@ const base = process.argv[2];
   await page.click('button[type=submit]'); await page.waitForTimeout(400);
   out.applyDone = await page.textContent('.apply-done h2').catch(() => null);
   out.applySum = await page.locator('.apply-sum dd').allTextContents();
-  out.applyExpectWish = ymd + ' 11:00~13:00';
+  out.applyExpectWish = ymd + ' 12:00~14:00';
   await shot('05-apply-done');
   // 신청 3단계 한 번에 진행하는 도우미 (단지는 유지된 상태)
   const applyUnit = async (dong, ho, phone, size) => {
     await page.fill('.unitwrap input.dong', dong); await page.fill('.unitwrap input.ho', ho); await page.fill('.phonewrap input', phone); await page.click(`.opt:has-text("${size}")`);
     await page.click('button[type=submit]'); await page.waitForTimeout(300);
   };
-  // 두 번째 접수: 같은 날 11~13시는 이미 마감(정원 1건) → 13~15시로 접수 → 세 번째는 두 시간대 마감·비활성화
+  // 두 번째 접수: 같은 날 12~14시는 이미 마감(정원 1건) → 15~17시로 접수 → 세 번째는 두 시간대 마감·비활성화(9~11시만 남음)
   await page.click('button:has-text("다른 세대 추가 접수")'); await page.waitForTimeout(200);
   await applyUnit('104', '101', '99998888', '30평형');
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
   out.slotTagsAfterOne = await page.locator('.slot-tag').allTextContents();
   out.fullAfterOne = await page.locator('.opt.off input[name=time]:disabled').count();
-  await page.click('.opt:has-text("13:00~15:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);
+  await page.click('.opt:has-text("15:00~17:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);
   out.applyDone2 = await page.textContent('.apply-done h2').catch(() => null);
   await page.click('button:has-text("다른 세대 추가 접수")'); await page.waitForTimeout(200);
   await applyUnit('105', '202', '77775555', '25평형');
@@ -159,21 +159,16 @@ const base = process.argv[2];
   await inputs.nth(0).fill('45'); await inputs.nth(1).fill('0.31');
   out.sysline = (await page.textContent('.sysline')).replace(/\s+/g, ' '); await shot('09-record-form');
   out.photoLabels = await page.locator('.sys').nth(0).locator('.ph label, .ph .lbl, .ph').allTextContents().then(a => a.map(s => s.replace(/\s+/g, ' ').slice(0, 40)));
-  // 4. 사진 없이 저장 → 차단
-  await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(400);
-  out.toastNoPhoto = await page.textContent('.toast').catch(() => null);
-  await page.waitForTimeout(2500);
-  // 5. 사진 1장만 → 차단
+  // 4. 21차: 탁도·사진은 선택 — 라벨 "(선택)" + 안내 줄. 세정 후 탁도를 지우고(미측정) 사진은 1장만 붙여도 저장됨
+  out.optionalNote = await page.locator('.form-card .note').last().textContent();
+  out.ntuLabels = await page.locator('.sys').nth(0).locator('.ntu label').allTextContents().then(a => a.map(x => x.replace(/\s+/g, ' ')));
+  await inputs.nth(1).fill(''); await page.waitForTimeout(150);
+  out.syslineAfterClear = await page.locator('.sysline').count();   // 두 값이 다 있어야 기준 비교 줄
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
   const files = page.locator('.sys').nth(0).locator('input[type=file]');
   await files.nth(0).setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png }); await page.waitForTimeout(400);
-  await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(400);
-  out.toastOnePhoto = await page.textContent('.toast').catch(() => null);
-  await page.waitForTimeout(2500);
-  // 6. 사진 2장 → 저장 성공
-  await files.nth(1).setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png }); await page.waitForTimeout(400);
   out.photos = await page.locator('.sys .ph img').count();
-  
+
   await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(800);
   out.toastSaved = await page.textContent('.toast').catch(() => null);
   out.hash = page.url().split('#')[1];
@@ -232,6 +227,21 @@ const base = process.argv[2];
     out.editSavedTitle = (await page.locator('.dslot.has[aria-label*="1502호"]').first().getAttribute('aria-label')).split(' ').slice(1, -1).join(' ');
     await backToThisWeek();
   }
+  // 21차: 단지명이 목록과 다르고 호가 빠진 옛/폼 주소("인덕원센트럴자이 106동 707")도 수정 폼이 단지를 자동으로 맞춰 저장됨
+  //  (예전엔 단지 자동 선택·평형 해제 effect 가 서로 덮어써 단지가 비고 "단지(아파트)를 선택하세요" 로 저장 불가)
+  const oddDate = fmt(new Date(Date.now() + 86400000 * 30));
+  await page.evaluate(async w => { await window.__mockApi.createRequest({ name: '', phone: '010-7777-1234', addr: '인덕원센트럴자이 106동 707', wish: w + ' 9:00~11:00', extras: '평형·가격: 25평형(300,000원)' }); }, oddDate);
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500);
+  await page.fill('.toolbar input.search', '106동'); await page.waitForTimeout(200); await gotoSlot();
+  await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250);
+  await page.click('.req >> nth=0 >> text=수정'); await page.waitForTimeout(500);
+  out.oddEdit = { apt: await page.locator('form.narrow .aptsel').count() ? await page.inputValue('form.narrow .aptsel') : await page.textContent('form.narrow .prefix-line'), dong: await page.inputValue('form.narrow input.dong'), ho: await page.inputValue('form.narrow input.ho'),
+    size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), legacy: await page.locator('form.narrow .warn').count() };
+  await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(500);
+  out.oddEditToast = await page.textContent('.toast').catch(() => null);
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await gotoSlot();
+  out.oddEditSaved = (await page.locator('.dslot.has[aria-label*="106동"]').first().getAttribute('aria-label').catch(() => null));
+  await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200); await backToThisWeek();
   // 8. 기사 관리: 검색·필터·정렬
   await page.click('nav button:has-text("기사 관리")'); await page.waitForTimeout(400);
   out.techsAll = await page.locator('.techlist .tech').count();
@@ -353,7 +363,7 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트').catch(() => null); await page.waitForTimeout(200);
   await page.click('.opt:has-text("25평형")'); await page.click('button[type=submit]'); await page.waitForTimeout(300);
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
-  await page.click('.opt:has-text("15:00~17:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);
+  await page.click('.opt:has-text("9:00~11:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);   // 12~14·15~17 은 앞에서 접수됨
   out.promoDone = await page.textContent('.apply-done h2').catch(() => null);
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
   await page.fill('.toolbar input.search', '홍보: elevator'); await page.waitForTimeout(200); await gotoSlot();

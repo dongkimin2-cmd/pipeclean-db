@@ -195,13 +195,13 @@ returns int language sql stable security definer set search_path = public as $$
    where deleted_at is null and wish = to_char(d, 'YYYY-MM-DD') || ' ' || t
 $$;
 
--- 신청 페이지가 날짜를 고르면 호출: { closed: 사유|null, capacity: 2, slots: { "9:00~11:00": 1, ... } }
+-- 신청 페이지가 날짜를 고르면 호출: { closed: 사유|null, capacity: 1, slots: { "9:00~11:00": 1, ... } } (v14: 시간대 3칸)
 create or replace function public.public_slot_status(day date)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare t text; slots jsonb := '{}'::jsonb;
 begin
   if day is null then raise exception '날짜가 필요합니다' using errcode = '22023'; end if;
-  foreach t in array array['9:00~11:00','11:00~13:00','13:00~15:00','15:00~17:00'] loop
+  foreach t in array array['9:00~11:00','12:00~14:00','15:00~17:00'] loop
     slots := slots || jsonb_build_object(t, public.slot_count(day, t));
   end loop;
   return jsonb_build_object('closed', public.day_closed_reason(day), 'capacity', public.slot_capacity(), 'slots', slots);
@@ -291,7 +291,7 @@ begin
   if not exists (select 1 from jsonb_array_elements(v_sizes) o where public.size_label(o) = v_size) then
     raise exception '평형을 다시 선택하세요' using errcode = '22023';
   end if;
-  if v_wish !~ '^\d{4}-\d{2}-\d{2} (9:00~11:00|11:00~13:00|13:00~15:00|15:00~17:00)$' then
+  if v_wish !~ '^\d{4}-\d{2}-\d{2} (9:00~11:00|12:00~14:00|15:00~17:00)$' then
     raise exception '받으실 날짜·시간을 확인하세요' using errcode = '22023';
   end if;
   v_day := left(v_wish, 10)::date; v_time := substr(v_wish, 12);
