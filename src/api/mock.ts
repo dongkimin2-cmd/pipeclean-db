@@ -6,6 +6,8 @@
 import { EMPTY_APT_INFO, type Apartment, type Api, type Profile, type Request, type SizeOption } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
+// 목업 접수 중지일(v15) — 처음엔 없음, 설정 탭에서 추가
+const closedDays: Record<string, string> = {};
 const HOLIDAYS: Record<string, string> = { '2026-10-03': '개천절', '2026-10-05': '개천절 대체공휴일', '2026-10-09': '한글날', '2026-12-25': '성탄절', '2027-01-01': '신정' };
 const TIMES = ['9:00~11:00', '12:00~14:00', '15:00~17:00'];
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -88,7 +90,8 @@ export function createMockApi(): Api {
     },
     async getSlotStatus(day) {
       const dow = new Date(day + 'T00:00:00').getDay();
-      const closed = dow === 0 || dow === 6 ? '주말에는 접수할 수 없습니다' : HOLIDAYS[day] ? `공휴일(${HOLIDAYS[day]})에는 접수할 수 없습니다` : null;
+      const closed = dow === 0 || dow === 6 ? '주말에는 접수할 수 없습니다' : HOLIDAYS[day] ? `공휴일(${HOLIDAYS[day]})에는 접수할 수 없습니다`
+        : day in closedDays ? '이 날은 접수를 받지 않습니다' + (closedDays[day] ? ` (${closedDays[day]})` : '') : null;
       const slots: Record<string, number> = {};
       for (const t of TIMES) slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t).length;
       return delay({ closed, capacity: 1, slots });
@@ -98,6 +101,15 @@ export function createMockApi(): Api {
 
     async listApartments() { return delay(apartments.filter(a => a.active).map(a => ({ name: a.name, sizes: a.sizes }))); },
     async listHolidays() { return delay({ ...HOLIDAYS }); },
+    async listClosedDays() { return delay(Object.entries(closedDays).sort().map(([day, reason]) => ({ day, reason, kind: 'closed' as const }))); },
+    async addClosedDay(day, reason) { closedDays[day] = reason; await delay(undefined); },
+    async removeClosedDay(day) { delete closedDays[day]; await delay(undefined); },
+    async publicClosedDays() {
+      const t = new Date(); t.setHours(0, 0, 0, 0); const end = new Date(t.getTime() + 60 * 86400000);
+      const inRange = (d: string) => { const x = new Date(d + 'T00:00:00'); return x >= t && x <= end; };
+      return delay([...Object.entries(HOLIDAYS).filter(([d]) => inRange(d)).map(([day, reason]) => ({ day, reason, kind: 'holiday' as const })),
+        ...Object.entries(closedDays).filter(([d]) => inRange(d) && !HOLIDAYS[d]).map(([day, reason]) => ({ day, reason, kind: 'closed' as const }))].sort((a, b) => a.day.localeCompare(b.day)));
+    },
     async adminListApartments() { return delay([...apartments]); },
     async addApartment(name, info) {
       if (apartments.some(a => a.name === name)) throw new Error('이미 있는 단지입니다');

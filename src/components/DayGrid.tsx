@@ -33,9 +33,10 @@ export interface DayGridProps {
   offset: number;                       // 0 = 오늘부터 2주, 1 = 그 다음 2주 …
   setOffset: (n: number) => void;
   holidays?: Record<string, string>;    // { 'YYYY-MM-DD': 이름 } — 주말과 함께 행에서 항상 제외. 그 날짜의 신청은 아래 "주말·공휴일 접수" 묶음에 표시
+  closed?: Record<string, string>;      // 접수 중지일 { 'YYYY-MM-DD': 사유 } (v15, 22차) — 행은 남기고 날짜 박스에 "중지" 표시(기존 신청은 그대로 보임)
 }
 
-export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {} }: DayGridProps) {
+export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {} }: DayGridProps) {
   const t0 = today();
   const mStart = monthStart(t0, offset), end = monthEnd(mStart);   // 달의 1일 ~ 말일
   const start = offset === 0 ? t0 : mStart;                          // 이번 달은 오늘부터(지난 날짜 숨김)
@@ -81,9 +82,10 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     const rest = list.filter(r => !TIMES.includes(wishTime(r.wish)));   // 시간 미정 · 격자에 없는 시간대(옛 11~13시 등)
     const o = openReq(list);
     return (
-      <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '')} data-date={d}>
+      <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '') + (d in closed ? ' closed' : '')} data-date={d}
+        title={d in closed ? '접수 중지' + (closed[d] ? ' — ' + closed[d] : '') : undefined}>
         <div className="drow">
-          <div className="ddate"><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}</div>
+          <div className="ddate"><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{d in closed && <em className="lock">중지</em>}</div>
           <div className="dslots">
             {TIMES.map((T, i) => cells[i].length > 1 ? (
               <div key={T} className="dcell clash">

@@ -36,6 +36,9 @@ export interface Request {
   completed_at: string | null; // 처음 완료된 시각 (DB 트리거가 찍고 이후 고정)
 }
 
+/** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일 */
+export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' }
+
 /** 시공 완료 결과값 — 리포트 저장 때 requests.record 에 보관 (사진 제외) */
 export interface RecordData {
   work_date: string;
@@ -133,6 +136,11 @@ export interface Api {
   // 단지 목록
   listApartments(): Promise<ApartmentPublic[]>;        // 사용 중인 단지 + 평형·가격 (로그인 없이)
   listHolidays(): Promise<Record<string, string>>;      // 공휴일 { 'YYYY-MM-DD': 이름 } — 승인 사용자(v13). 신청 목록 격자에서 공휴일 행 숨김
+  // 접수 중지일 (v15, 22차) — 관리자가 하루씩 잠금. 격자에는 행이 남고 "접수 중지" 표시
+  listClosedDays(): Promise<ClosedDay[]>;               // 승인 사용자: 전체(지난 날짜 포함, 화면에서 오늘 이후만 표시)
+  addClosedDay(day: string, reason: string): Promise<void>;   // 관리자 (같은 날짜면 사유 덮어씀)
+  removeClosedDay(day: string): Promise<void>;          // 관리자
+  publicClosedDays(): Promise<ClosedDay[]>;             // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일 (신청 페이지 날짜 칩 회색)
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
   setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;

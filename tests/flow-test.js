@@ -333,6 +333,20 @@ const base = process.argv[2];
   await page.click('.card button:has-text("단지 추가")'); await page.waitForTimeout(200);
   await page.fill('.card input[placeholder="새 단지 이름"]', '테스트아파트'); await page.fill('.aptform .size-row input[aria-label="평형"]', '30'); await page.fill('.aptform .size-row input[aria-label="가격"]', '350000');
   await page.click('.aptform button:has-text("단지 저장")'); await page.waitForTimeout(300);
+  // 9-1. 접수 중지일(22차): 설정 카드에서 날짜 하루를 잠금 → 목록에 표시 → 신청 목록 격자 행에 "중지" → 신청 페이지 날짜 칩 회색·선택 불가 + 서버 현황 closed
+  const cd = new Date(Date.now() + 86400000 * 8); while (cd.getDay() === 0 || cd.getDay() === 6 || hol[fmt(cd)] || fmt(cd) === ymd) cd.setDate(cd.getDate() + 1);
+  const closedYmd = fmt(cd);
+  out.closedEmpty = await page.locator('.closedcard .note').last().textContent();
+  await page.fill('.closedform input[aria-label="중지할 날짜"]', closedYmd); await page.fill('.closedform input[aria-label="중지 사유"]', '장비 점검');
+  await page.click('.closedform button:has-text("접수 중지")'); await page.waitForTimeout(400);
+  if (await page.locator('.modal .sheet button:has-text("중지")').count()) { await page.click('.modal .sheet button:has-text("중지")'); await page.waitForTimeout(300); }
+  out.closedToast = await page.textContent('.toast').catch(() => null);
+  out.closedList = await page.locator('.closedlist .tech.closed').evaluateAll(rs => rs.map(r => r.querySelector('.tname').textContent + ' | ' + r.querySelector('.note').textContent));
+  await page.click('nav button >> nth=0'); await page.waitForTimeout(500);   // 신청 목록
+  for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${closedYmd}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
+  out.closedRow = { rows: await page.locator(`.dday[data-date="${closedYmd}"]`).count(), closed: await page.locator(`.dday.closed[data-date="${closedYmd}"]`).count(), lock: await page.locator(`.dday[data-date="${closedYmd}"] .ddate em.lock`).textContent().catch(() => null), title: await page.getAttribute(`.dday[data-date="${closedYmd}"]`, 'title') };
+  await backToThisWeek();
+  out.closedStatus = await page.evaluate(d => window.__mockApi.getSlotStatus(d).then(s => s.closed), closedYmd);
   await page.goto(base + '/#/apply'); await page.waitForTimeout(600);   // 홈을 거치지 않음 → 단지 select
   out.applyAptOptions = await page.locator('select.aptsel option').allTextContents().catch(() => null);
   out.applySizesBeforeApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
@@ -362,6 +376,8 @@ const base = process.argv[2];
   await page.fill('.unitwrap input.dong', '105'); await page.fill('.unitwrap input.ho', '301'); await page.type('.phonewrap input', '77776666');
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트').catch(() => null); await page.waitForTimeout(200);
   await page.click('.opt:has-text("25평형")'); await page.click('button[type=submit]'); await page.waitForTimeout(300);
+  out.closedChip = await page.locator(`.datestrip .day[aria-label="${closedYmd}"]`).evaluate(b => ({ cls: b.className, disabled: b.disabled, title: b.title }));   // 22차: 접수 중지일 칩 회색·선택 불가
+  out.holidayChip = await page.locator('.datestrip .day.closed').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label') + ' ' + b.title));   // 공휴일도 같이 회색(4주 안의 공휴일)
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
   await page.click('.opt:has-text("9:00~11:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);   // 12~14·15~17 은 앞에서 접수됨
   out.promoDone = await page.textContent('.apply-done h2').catch(() => null);

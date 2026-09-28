@@ -3,7 +3,8 @@ import { api } from '../api';
 import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { googleEnabled, syncRequests, toRow } from '../lib/google';
-import { EMPTY_APT_INFO, HEATINGS, sizeLabel, type Apartment, type ApartmentInfo, type SizeOption } from '../lib/types';
+import { fmtWish, today } from '../lib/format';
+import { EMPTY_APT_INFO, HEATINGS, sizeLabel, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 구글 신청 목록 시트 동기화 */
@@ -112,6 +113,8 @@ export default function Settings() {
         {list && <Pager t={pg} />}
       </div>
 
+      <ClosedDaysCard />
+
       <div className="card">
         <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>구글 신청 목록 시트</h3>
         <p className="note" style={{ margin: '0 0 12px' }}>신청이 접수·수정·출동·완료·삭제될 때마다 드라이브의 "배관세정 신청 목록" 시트에 자동 반영되고, 완료되거나 삭제되면 그 행은 시트에서 지워집니다(완료 건은 시공 기록 시트에서 관리). 빠진 건이 있으면 아래 버튼으로 전체를 다시 보냅니다.</p>
@@ -119,6 +122,65 @@ export default function Settings() {
         {!googleEnabled && <p className="note">구글 연동(VITE_CAL_WEBHOOK_URL)이 설정되지 않았습니다.</p>}
       </div>
     </section>
+  );
+}
+
+/* ---- 접수 중지일 (v15, 22차): 특정 날짜 하루를 신청 불가로 잠금. 신청 페이지 날짜 칩 회색 + 선택 불가, 신청 목록 격자에는 행이 남고 "중지" 표시 ---- */
+function ClosedDaysCard() {
+  const { toast, confirm } = useUi();
+  const { requests } = useRequests();
+  const [list, setList] = useState<ClosedDay[] | null>(null);
+  const [day, setDay] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => api.listClosedDays().then(setList).catch(e => toast('접수 중지일 불러오기 실패: ' + e.message));
+  useEffect(() => { load(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, []);
+  const t0 = today();
+  const upcoming = (list ?? []).filter(c => c.day >= t0);
+  const countOn = (d: string) => requests.filter(r => r.status !== '완료' && r.wish.startsWith(d)).length;   // 그 날 이미 잡힌 미완료 신청
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return toast('중지할 날짜를 선택하세요');
+    if (day < t0) return toast('오늘 이후 날짜만 중지할 수 있습니다');
+    const n = countOn(day);
+    if (n && !await confirm(`${fmtWish(day)} 에는 이미 신청 ${n}건이 잡혀 있습니다. 그 신청은 그대로 두고 새 접수만 막을까요?`, '중지')) return;
+    setBusy(true);
+    try { await api.addClosedDay(day, reason.trim()); setDay(''); setReason(''); toast(`${fmtWish(day)} 접수를 중지했습니다`); await load(); }
+    catch (ex) { toast('실패: ' + (ex as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function remove(c: ClosedDay) {
+    if (!await confirm(`${fmtWish(c.day)} 접수를 다시 받을까요?`, '다시 받기')) return;
+    try { await api.removeClosedDay(c.day); toast(`${fmtWish(c.day)} 접수를 다시 받습니다`); await load(); }
+    catch (ex) { toast('실패: ' + (ex as Error).message); }
+  }
+  return (
+    <div className="card closedcard">
+      <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>접수 중지일</h3>
+      <p className="note" style={{ margin: '0 0 12px' }}>고른 날짜 하루는 신청 페이지·구글 폼 연동 접수가 막힙니다(주말·공휴일과 같은 처리). 이미 잡힌 신청은 그대로 남고, 신청 목록 격자에는 그 날 행에 "중지" 표시가 붙습니다. 관리자 수동 추가는 그대로 저장할 수 있습니다.</p>
+      <form className="row closedform" onSubmit={add} noValidate>
+        <input type="date" value={day} min={t0} onChange={e => setDay(e.target.value)} aria-label="중지할 날짜" />
+        <input value={reason} onChange={e => setReason(e.target.value)} placeholder="사유 (선택) 예: 장비 점검" aria-label="중지 사유" maxLength={40} />
+        <button className="btn sm" type="submit" disabled={busy}>{busy ? '저장 중…' : '접수 중지'}</button>
+      </form>
+      {!list ? <div className="loading">불러오는 중…</div>
+        : !upcoming.length ? <p className="note" style={{ marginTop: 10 }}>중지한 날짜가 없습니다. 주말·공휴일은 따로 지정하지 않아도 항상 접수하지 않습니다.</p>
+        : <div className="closedlist">
+            {upcoming.map(c => {
+              const n = countOn(c.day);
+              return (
+                <div key={c.day} className="tech closed">
+                  <div className="tinfo">
+                    <div className="tname">{fmtWish(c.day)}</div>
+                    <div className="note" style={{ marginTop: 2 }}>{c.reason || '사유 없음'}{n > 0 && ` · 이미 잡힌 신청 ${n}건`}</div>
+                  </div>
+                  <button className="btn sm ghost" onClick={() => remove(c)}>다시 받기</button>
+                </div>
+              );
+            })}
+          </div>}
+    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Apartment, ApartmentPublic, Api, Profile, Request, SlotStatus } from '../lib/types';
+import type { Apartment, ApartmentPublic, Api, ClosedDay, Profile, Request, SlotStatus } from '../lib/types';
 
 export function createSupabaseApi(): Api {
   const sb: SupabaseClient = createClient(
@@ -113,6 +113,19 @@ export function createSupabaseApi(): Api {
     async listHolidays() {
       const { data, error } = await sb.from('holidays').select('day,name'); fail(error);
       return Object.fromEntries(((data ?? []) as { day: string; name: string }[]).map(h => [h.day, h.name]));
+    },
+    async listClosedDays() {
+      const { data, error } = await sb.from('closed_days').select('day,reason').order('day'); fail(error);
+      return ((data ?? []) as { day: string; reason: string }[]).map(c => ({ ...c, kind: 'closed' as const }));
+    },
+    async addClosedDay(day, reason) {
+      const { error } = await sb.from('closed_days').upsert({ day, reason }); fail(error);
+    },
+    async removeClosedDay(day) {
+      const { error } = await sb.from('closed_days').delete().eq('day', day); fail(error);
+    },
+    async publicClosedDays() {
+      const { data, error } = await sb.rpc('public_closed_days'); fail(error); return (data ?? []) as ClosedDay[];
     },
     async adminListApartments() {
       const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];

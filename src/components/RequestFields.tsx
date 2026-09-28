@@ -125,17 +125,25 @@ function nextDays(n: number): string[] {
 }
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 
-/** 날짜 칩 스트립 — 오늘부터 4주, 주말은 흐리게(고객 화면은 선택 불가). 아래 달력 입력과 같은 값을 씀 */
+/** 접수 불가일(공휴일 + 관리자 접수 중지일, 오늘부터 60일) — 로그인 없이 읽음(v15). { 'YYYY-MM-DD': 표시 문구 } */
+export function useClosedDays() {
+  const [map, setMap] = useState<Record<string, string>>({});
+  useEffect(() => { api.publicClosedDays().then(l => setMap(Object.fromEntries(l.map(c => [c.day, c.kind === 'holiday' ? '공휴일' + (c.reason ? ' · ' + c.reason : '') : '접수 중지' + (c.reason ? ' · ' + c.reason : '')])))).catch(() => setMap({})); }, []);
+  return map;
+}
+
+/** 날짜 칩 스트립 — 오늘부터 4주, 주말·공휴일·접수 중지일은 흐리게(고객 화면은 선택 불가). 아래 달력 입력과 같은 값을 씀 */
 export function DateStrip({ value, onChange, enforce }: { value: string; onChange: (d: string) => void; enforce: boolean }) {
   const days = nextDays(28);
+  const closedMap = useClosedDays();
   return (
     <div className="datestrip" role="listbox" aria-label="받으실 날짜">
       {days.map((d, i) => {
-        const dt = new Date(d + 'T00:00:00'); const wk = isWeekend(d);
+        const dt = new Date(d + 'T00:00:00'); const wk = isWeekend(d); const off = wk || d in closedMap;
         const first = i === 0 || dt.getDate() === 1;
         return (
-          <button key={d} type="button" className={'day' + (value === d ? ' on' : '') + (wk ? ' wk' : '')} disabled={enforce && wk}
-            onClick={() => onChange(d)} role="option" aria-selected={value === d} aria-label={d}>
+          <button key={d} type="button" className={'day' + (value === d ? ' on' : '') + (off ? ' wk' : '') + (!wk && d in closedMap ? ' closed' : '')} disabled={enforce && off}
+            title={closedMap[d]} onClick={() => onChange(d)} role="option" aria-selected={value === d} aria-label={d}>
             <span className="wd">{WD[dt.getDay()]}</span>
             <span className="dn">{dt.getDate()}</span>
             <span className="mo">{first ? `${dt.getMonth() + 1}월` : ''}</span>
@@ -251,7 +259,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
         </div>
         {status?.closed
           ? <div className="slot-closed">{status.closed}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
-          : <p className="note">주말·공휴일은 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대</p>}
+          : <p className="note">주말·공휴일·회색 날짜는 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대</p>}
       </div>
       <fieldset className="field opts">
         <legend>받으실 시간 <span className="req-mark">*</span>{statusBusy && <span className="note" style={{ display: 'inline', marginLeft: 6 }}>현황 확인 중…</span>}</legend>

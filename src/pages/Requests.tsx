@@ -23,7 +23,9 @@ export default function Requests() {
   const [memoBusy, setMemoBusy] = useState(false);
   const [offset, setOffset] = useState(0);   // 날짜 격자 2주 단위 넘기기 (0 = 오늘부터)
   const [holidays, setHolidays] = useState<Record<string, string>>({});   // 공휴일 — 격자에서 주말처럼 숨김(v13 읽기 정책)
+  const [closed, setClosed] = useState<Record<string, string>>({});   // 접수 중지일(v15) — 행은 남기고 "중지" 표시
   useEffect(() => { api.listHolidays().then(setHolidays).catch(() => setHolidays({})); }, []);
+  useEffect(() => { api.listClosedDays().then(l => setClosed(Object.fromEntries(l.map(c => [c.day, c.reason])))).catch(() => setClosed({})); }, [requests]);   // 새로고침·변경 때 같이 다시 읽음
   const [filter, setFilter] = useState<'진행' | '신규' | '접수완료' | '출동중'>('진행');   // 관리자용 상태 필터. 기본 = 신규+접수완료+출동중. 완료 건은 앱에 표시하지 않음(구글 워크스페이스에서 관리)
   const changeFilter = (k: typeof filter) => setFilter(k);
   let base = requests.filter(r => r.status !== '완료');   // 완료 건은 앱에서 안 보임 — 리포트·기록은 구글 시트·드라이브에서
@@ -85,7 +87,7 @@ export default function Requests() {
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       {loading && !requests.length && <div className="loading">불러오는 중…</div>}
       {/* 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말 제외), 2주 단위 ‹ › */}
-      <DayGrid items={L} open={open} offset={offset} holidays={holidays} setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
+      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
         onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); }}
         detail={(r, info) => <>
           {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 {admin ? (r.status === '신규' ? '아래 "수정"에서 ' : "기사 '진행 중' 탭 일정 수정으로 ") : '관리자가 '}시공 일정을 조정하세요</div>}

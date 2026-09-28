@@ -175,18 +175,47 @@ insert into public.holidays (day, name) values
   ('2027-12-25','성탄절'), ('2027-12-27','성탄절 대체공휴일')
 on conflict (day) do nothing;
 
+-- 접수 중지일 (v15) — 관리자가 설정 탭에서 하루씩 잠금(예: 10-06 "장비 점검"). 주말·공휴일과 같이 접수 불가, 신청 목록 격자에는 행이 남고 "접수 중지" 표시
+create table if not exists public.closed_days (
+  day        date primary key,
+  reason     text not null default '',
+  created_at timestamptz not null default now()
+);
+alter table public.closed_days enable row level security;
+drop policy if exists "closed_days_admin" on public.closed_days;
+create policy "closed_days_admin" on public.closed_days for all using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "closed_days_read" on public.closed_days;
+create policy "closed_days_read" on public.closed_days for select using (public.is_approved());
+
 -- 시간대별 최대 접수 건수 (v12: 2건 → 1건)
 create or replace function public.slot_capacity() returns int language sql immutable as $$ select 1 $$;
 
--- 날짜가 접수 가능한지 (주말·공휴일 아님). 불가면 사유 문자열, 가능하면 null
+-- 날짜가 접수 가능한지 (주말·공휴일·접수 중지일 아님). 불가면 사유 문자열, 가능하면 null
 create or replace function public.day_closed_reason(d date)
 returns text language sql stable security definer set search_path = public as $$
   select case
     when extract(isodow from d) >= 6 then '주말에는 접수할 수 없습니다'
     when exists (select 1 from public.holidays h where h.day = d) then
       '공휴일(' || (select name from public.holidays h where h.day = d) || ')에는 접수할 수 없습니다'
+    when exists (select 1 from public.closed_days c where c.day = d) then
+      '이 날은 접수를 받지 않습니다' || coalesce(nullif(' (' || (select reason from public.closed_days c where c.day = d) || ')', ' ()'), '')
     else null end
 $$;
+
+-- 로그인 없는 신청 페이지용 (v15): 오늘부터 60일 안의 접수 불가일 [{ day, reason, kind: 'holiday'|'closed' }] — 날짜 칩을 회색으로
+drop function if exists public.public_closed_days();
+create or replace function public.public_closed_days()
+returns table (day date, reason text, kind text) language sql stable security definer set search_path = public as $$
+  select h.day, h.name, 'holiday' from public.holidays h
+   where h.day between (now() at time zone 'Asia/Seoul')::date and (now() at time zone 'Asia/Seoul')::date + 60
+  union all
+  select c.day, c.reason, 'closed' from public.closed_days c
+   where c.day between (now() at time zone 'Asia/Seoul')::date and (now() at time zone 'Asia/Seoul')::date + 60
+     and not exists (select 1 from public.holidays h where h.day = c.day)
+  order by 1
+$$;
+revoke all on function public.public_closed_days() from public;
+grant execute on function public.public_closed_days() to anon, authenticated;
 
 -- 시간대별 현재 접수 건수 (삭제된 건 제외, 폼·수동·웹 모두 포함)
 create or replace function public.slot_count(d date, t text)

@@ -532,3 +532,11 @@ nav.tabbar button{font-size:10.5px}
 .dnoslot.dated .t{flex-basis:100%;color:var(--danger)}
 .dnoslot.dated b{flex:1 1 auto}
 .dnav .dtag{font-size:12px;color:var(--ink2);background:var(--grid);border-radius:999px;padding:3px 9px;font-weight:700}
+
+/* ---- 접수 중지일 (v15, 22차) ---- */
+.datestrip .day.closed{background:repeating-linear-gradient(135deg,#F3F5F8 0 6px,#E7EBF0 6px 12px)} .datestrip .day.closed .dn{text-decoration:line-through;text-decoration-color:#9AA8B8}
+.dday.closed .ddate{background:#8593A3} .dday.closed.free .ddate{background:#DCE3EA;color:#5B6B7C}
+.ddate em.lock{background:#fff;color:#7B2F27;border-radius:6px;padding:1px 4px;margin-top:3px;font-size:10px}
+.dday.closed .drow{background:repeating-linear-gradient(135deg,#FBFCFD 0 8px,#F1F4F7 8px 16px)}
+.closedform{display:flex;gap:8px;flex-wrap:wrap} .closedform input[type=date]{flex:0 0 150px} .closedform input:not([type=date]){flex:1;min-width:140px}
+.closedlist{margin-top:10px} .tech.closed .tname{color:#7B2F27}
