@@ -14,12 +14,19 @@ export const PAGE_SIZE = 20;
 
 export const aptOf = (addr: string) => { const m = /^(.*?)\s*\d+\s*동/.exec(addr); return m ? m[1].trim() : ''; };
 const cmp = (a: string, b: string) => a.localeCompare(b);
+/** 희망 일시 정렬 키 — "2026-10-06 9:00~11:00" → "2026-10-06 09:00" (24차: 시각을 두 자리로 맞춰 9시가 12시보다 앞에 오게. 문자열 비교로는 "9" > "1" 이라 9시가 맨 뒤로 갔음).
+ *  시간 미정("2026-10-06")은 그 날 맨 뒤(" 99:99"), 날짜 형식이 아니면 원문 그대로 */
+export const wishKey = (wish: string) => {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2}))?/.exec(wish.trim());
+  if (!m) return wish;
+  return m[1] + ' ' + (m[2] ? m[2].padStart(2, '0') + ':' + m[3] : '99:99');
+};
 export function sortBy(list: Request[], k: SortKey): Request[] {
   const L = [...list];
   switch (k) {
     case 'sub_asc': return L.sort((a, b) => cmp(a.submitted_at, b.submitted_at));
-    case 'wish_asc': return L.sort((a, b) => (!a.wish === !b.wish ? cmp(a.wish, b.wish) : a.wish ? -1 : 1));
-    case 'wish_desc': return L.sort((a, b) => (!a.wish === !b.wish ? cmp(b.wish, a.wish) : a.wish ? -1 : 1));
+    case 'wish_asc': return L.sort((a, b) => (!a.wish === !b.wish ? cmp(wishKey(a.wish), wishKey(b.wish)) || cmp(a.submitted_at, b.submitted_at) : a.wish ? -1 : 1));
+    case 'wish_desc': return L.sort((a, b) => (!a.wish === !b.wish ? cmp(wishKey(b.wish), wishKey(a.wish)) || cmp(a.submitted_at, b.submitted_at) : a.wish ? -1 : 1));
     default: return L.sort((a, b) => cmp(b.submitted_at, a.submitted_at));
   }
 }

@@ -120,6 +120,16 @@ const base = process.argv[2];
   // 목록: 시공일 빠른순 행(날짜 · 주소), 누르면 세부 카드. 접수한 건(희망일 9/17~18)이 목업 출동중 건(9/21)보다 앞
   out.workRows = await page.locator('.wrow').evaluateAll(rs => rs.map(r => r.querySelector('.wdate b').textContent + ' ' + r.querySelector('.wdate small').textContent + ' | ' + r.querySelector('.waddr').firstChild.textContent + ' | ' + r.querySelector('.pill').textContent));
   out.workSortSel = await page.inputValue('.toolbar select[aria-label="정렬"]'); out.workCardsBeforeOpen = await page.locator('.req').count();
+  // 24차: 같은 날 여러 건은 시간대 빠른순(9 → 12 → 15시). 예전엔 문자열 비교로 "9:00" 이 "12:00" 뒤로 갔음 — 15·9·12 순으로 넣고 행 순서 확인 후 정리
+  const sortDay = fmt(new Date(Date.now() + 86400000 * 20)); const sortIds = [];
+  for (const [t, ho] of [['15:00~17:00', '901'], ['9:00~11:00', '902'], ['12:00~14:00', '903']]) {
+    const id = await page.evaluate(async ([w, h]) => { const r = await window.__mockApi.createRequest({ name: '', phone: '010-1111-2222', addr: `인덕원센트럴자이아파트 909동 ${h}호`, wish: w, extras: '' }); await window.__mockApi.updateRequest(r.id, { status: '접수완료', assignee_id: 'u-kim', assignee_name: '김성동' }); return r.id; }, [sortDay + ' ' + t, ho]);
+    sortIds.push(id);
+  }
+  await page.waitForTimeout(400);
+  out.workTimeOrder = await page.locator('.wrow:has(.waddr:has-text("909동"))').evaluateAll(rs => rs.map(r => r.querySelector('.waddr').firstChild.textContent.trim().slice(-4)));   // 기대 902호(9시) → 903호(12시) → 901호(15시)
+  for (const id of sortIds) await page.evaluate(id => window.__mockApi.deleteRequest(id), id);
+  await page.waitForTimeout(300);
   await page.click('.wrow:has(.pill.acc) >> nth=0'); await page.waitForTimeout(250);
   out.workCards = await page.locator('.req').count(); out.workPill = await page.textContent('.req >> nth=0 >> .pill'); out.workWishLabel = await page.textContent('.req >> nth=0 >> .pill.wish'); await shot('08-tech-work');
   // 시공 일정 수정 → 행 날짜·카드 알약 갱신
