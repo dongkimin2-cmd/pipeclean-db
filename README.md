@@ -153,6 +153,7 @@ supabase/
   migration-v14-three-slots.sql      받으실 시간대 4칸 → 3칸(9~11·12~14·15~17) 함수 재정의 + 기존 미완료 신청 시간대 이관(메모에 변경 전 시간) — v13 다음에 한 번 실행
   migration-v15-closed-days.sql      관리자 접수 중지일(closed_days) 표 + day_closed_reason 확장 + public_closed_days — v14 다음에 한 번 실행
   migration-v16-heat-price.sql       평형별 난방배관만 가격(price_heat, 선택) — size_label/size_labels + 접수 함수 평형 검사 — v15 다음에 한 번 실행
+  migration-v17-one-apt-per-day.sql  하루 한 단지 규칙(같은 날 다른 단지 접수 불가) — apt_of_addr/day_other_apt + public_slot_status(day, apt) + 접수 함수 — v16 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 신청 목록)
   calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일 · v17 신규 신청 메일 · v18 탁도·사진 없는 리포트)
 ```

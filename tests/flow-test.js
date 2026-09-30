@@ -383,6 +383,13 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '테스트아파트'); await page.waitForTimeout(200);
   out.applySizesTestApt = await page.locator('fieldset.opts').nth(0).locator('.opt').allTextContents();   // 25차: ["30평형 난방배관만200,000원", "30평형 수도+난방배관350,000원"]
   await page.click('fieldset.opts >> nth=0 >> .opt:has-text("난방배관만")'); out.applyHeatPicked = await page.inputValue('input[name=size]:checked');
+  // 26차(v17): 하루 한 단지 — ymd 에는 인덕원 건이 있으므로 테스트아파트에서는 그 날 칩이 회색(title "마감", 다른 단지명은 고객에게 안 보임), 현황 closed, 서버 접수도 거절
+  await page.fill('.unitwrap input.dong', '101'); await page.fill('.unitwrap input.ho', '101'); await page.fill('.phonewrap input', '88881111'); await page.click('button[type=submit]'); await page.waitForTimeout(500);   // → 2단계(날짜 칩)
+  out.otherAptChip = await page.locator(`.datestrip .day[aria-label="${ymd}"]`).evaluate(b => ({ cls: b.className, disabled: b.disabled, title: b.title }));
+  out.otherAptStatus = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => ({ closed: s.closed, other: s.other_apt })), [ymd, '테스트아파트']);
+  out.otherAptSubmit = await page.evaluate(w => window.__mockApi.submitPublicRequest({ name: '', phone: '010-8888-1111', addr: '테스트아파트 101동 101호', wish: w, extras: '평형·가격: 30평형 수도+난방배관(350,000원)' }).then(() => 'accepted').catch(e => e.message), ymd + ' 9:00~11:00');
+  out.sameAptStatus = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => s.closed), [ymd, '인덕원센트럴자이아파트']);   // 같은 단지는 그대로 열림
+  await page.click('.apply-head .linkbtn'); await page.waitForTimeout(300);   // ‹ → 1단계로 (같은 해시로 goto 하면 SPA 가 안 움직임)
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);

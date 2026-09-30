@@ -37,7 +37,7 @@ export interface Request {
 }
 
 /** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일 */
-export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' }
+export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' | 'other' }   // other(v17) = 다른 단지 시공일, reason = 그 단지명
 
 /** 시공 완료 결과값 — 리포트 저장 때 requests.record 에 보관 (사진 제외) */
 export interface RecordData {
@@ -100,6 +100,7 @@ export interface SlotStatus {
   closed: string | null;
   capacity: number;
   slots: Record<string, number>;   // "9:00~11:00": 현재 접수 건수
+  other_apt?: string | null;       // 26차(v17): 그 날 이미 다른 단지의 신청이 있으면 그 단지 이름 (하루 한 단지 규칙 — closed 에 문구도 들어옴)
 }
 
 export interface RequestInput {
@@ -136,7 +137,7 @@ export interface Api {
   /** 로그인 없는 신청 페이지(#/apply) — 서버 함수 submit_public_request 호출, 신청 id 반환 */
   submitPublicRequest(input: RequestInput): Promise<string>;
   /** 신청 페이지: 날짜별 접수 가능 여부·시간대별 건수 */
-  getSlotStatus(day: string): Promise<SlotStatus>;
+  getSlotStatus(day: string, apt?: string): Promise<SlotStatus>;   // apt 를 주면 "하루 한 단지" 검사(v17): 다른 단지 건이 있는 날은 closed
   updateRequest(id: string, input: Partial<RequestInput> & { status?: ReqStatus; assignee_name?: string | null; assignee_id?: string | null }): Promise<void>;
   deleteRequest(id: string): Promise<void>;
 
@@ -147,7 +148,7 @@ export interface Api {
   listClosedDays(): Promise<ClosedDay[]>;               // 승인 사용자: 전체(지난 날짜 포함, 화면에서 오늘 이후만 표시)
   addClosedDay(day: string, reason: string): Promise<void>;   // 관리자 (같은 날짜면 사유 덮어씀)
   removeClosedDay(day: string): Promise<void>;          // 관리자
-  publicClosedDays(): Promise<ClosedDay[]>;             // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일 (신청 페이지 날짜 칩 회색)
+  publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일(+apt 를 주면 다른 단지 시공일, v17) — 신청 페이지 날짜 칩 회색
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
   setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;

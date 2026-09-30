@@ -99,8 +99,8 @@ export function useApartments() {
   return list;
 }
 
-/** 고른 날짜의 접수 현황 (주말은 서버에 묻지 않고 바로 막음) */
-export function useSlotStatus(date: string) {
+/** 고른 날짜의 접수 현황 (주말은 서버에 묻지 않고 바로 막음). apt 를 주면 하루 한 단지 규칙(v17)도 서버가 검사 */
+export function useSlotStatus(date: string, apt = '') {
   const [status, setStatus] = useState<SlotStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const refresh = () => {
@@ -108,12 +108,12 @@ export function useSlotStatus(date: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
     if (isWeekend(date)) { setStatus({ closed: '주말에는 접수할 수 없습니다', capacity: 0, slots: {} }); return; }
     setBusy(true);
-    api.getSlotStatus(date)
+    api.getSlotStatus(date, apt)
       .then(setStatus)
       .catch(ex => setStatus({ closed: '접수 현황을 불러오지 못했습니다: ' + (ex as Error).message, capacity: 0, slots: {} }))
       .finally(() => setBusy(false));
   };
-  useEffect(refresh, [date]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(refresh, [date, apt]);   // eslint-disable-line react-hooks/exhaustive-deps
   return { status, busy, refresh };
 }
 
@@ -125,17 +125,20 @@ function nextDays(n: number): string[] {
 }
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 
-/** 접수 불가일(공휴일 + 관리자 접수 중지일, 오늘부터 60일) — 로그인 없이 읽음(v15). { 'YYYY-MM-DD': 표시 문구 } */
-export function useClosedDays() {
+/** 접수 불가일(공휴일 + 관리자 접수 중지일 + apt 를 주면 다른 단지 시공일, 오늘부터 60일) — 로그인 없이 읽음(v15·v17). { 'YYYY-MM-DD': 표시 문구 } */
+export function useClosedDays(apt = '') {
   const [map, setMap] = useState<Record<string, string>>({});
-  useEffect(() => { api.publicClosedDays().then(l => setMap(Object.fromEntries(l.map(c => [c.day, c.kind === 'holiday' ? '공휴일' + (c.reason ? ' · ' + c.reason : '') : '접수 중지' + (c.reason ? ' · ' + c.reason : '')])))).catch(() => setMap({})); }, []);
+  useEffect(() => {
+    api.publicClosedDays(apt).then(l => setMap(Object.fromEntries(l.map(c => [c.day,
+      c.kind === 'holiday' ? '공휴일' + (c.reason ? ' · ' + c.reason : '') : c.kind === 'other' ? '마감' : '접수 중지' + (c.reason ? ' · ' + c.reason : '')])))).catch(() => setMap({}));
+  }, [apt]);
   return map;
 }
 
 /** 날짜 칩 스트립 — 오늘부터 4주, 주말·공휴일·접수 중지일은 흐리게(고객 화면은 선택 불가). 아래 달력 입력과 같은 값을 씀 */
-export function DateStrip({ value, onChange, enforce }: { value: string; onChange: (d: string) => void; enforce: boolean }) {
+export function DateStrip({ value, onChange, enforce, apt = '' }: { value: string; onChange: (d: string) => void; enforce: boolean; apt?: string }) {
   const days = nextDays(28);
-  const closedMap = useClosedDays();
+  const closedMap = useClosedDays(apt);
   return (
     <div className="datestrip" role="listbox" aria-label="받으실 날짜">
       {days.map((d, i) => {
@@ -249,7 +252,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
     <>
       <div className="field">
         <label>받으실 날짜 <span className="req-mark">*</span></label>
-        <DateStrip value={f.date} onChange={d => set('date', d)} enforce={enforce} />
+        <DateStrip value={f.date} onChange={d => set('date', d)} enforce={enforce} apt={f.apt} />
         {/* 달력에서만 고르게: 키보드 입력·붙여넣기 차단, 칸을 누르면 달력 열기 */}
         <div className="datewrap">
           <span className="lbl">다른 날짜</span>
@@ -258,7 +261,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
             onPaste={e => e.preventDefault()} onClick={openPicker} />
         </div>
         {status?.closed
-          ? <div className="slot-closed">{status.closed}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
+          ? <div className="slot-closed">{status.closed}{!enforce && status.other_apt && ` (${status.other_apt} 시공일)`}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
           : <p className="note">주말·공휴일·회색 날짜는 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대</p>}
       </div>
       <fieldset className="field opts">

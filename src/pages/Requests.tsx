@@ -138,7 +138,7 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
   const [status, setStatus] = useState<ReqStatus>(r?.status ?? '신규');
   const [assignee, setAssignee] = useState(r?.assignee_name ?? '');
   const [busy, setBusy] = useState(false);
-  const slot = useSlotStatus(f.date);
+  const slot = useSlotStatus(f.date, f.apt);
   // 옛 형식(단지명+동·호수로 안 읽히는 주소)은 되돌려 읽지 못하므로 안내
   const legacy = !!r && (!f.dong || !f.ho) && !!r.addr;
 

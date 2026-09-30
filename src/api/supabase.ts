@@ -96,8 +96,8 @@ export function createSupabaseApi(): Api {
     async submitPublicRequest(input) {
       const { data, error } = await sb.rpc('submit_public_request', { payload: input }); fail(error); return data as string;
     },
-    async getSlotStatus(day) {
-      const { data, error } = await sb.rpc('public_slot_status', { day }); fail(error); return data as SlotStatus;
+    async getSlotStatus(day, apt) {
+      const { data, error } = await sb.rpc('public_slot_status', { day, apt: apt?.trim() || null }); fail(error); return data as SlotStatus;
     },
     async updateRequest(id, input) {
       const { error } = await sb.from('requests').update(input).eq('id', id); fail(error);
@@ -124,8 +124,8 @@ export function createSupabaseApi(): Api {
     async removeClosedDay(day) {
       const { error } = await sb.from('closed_days').delete().eq('day', day); fail(error);
     },
-    async publicClosedDays() {
-      const { data, error } = await sb.rpc('public_closed_days'); fail(error); return (data ?? []) as ClosedDay[];
+    async publicClosedDays(apt) {
+      const { data, error } = await sb.rpc('public_closed_days', { apt: apt?.trim() || null }); fail(error); return (data ?? []) as ClosedDay[];
     },
     async adminListApartments() {
       const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];

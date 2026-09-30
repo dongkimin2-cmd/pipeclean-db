@@ -38,7 +38,7 @@ export default function Apply() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ addr: string; phone: string; wish: string; size: string } | null>(null);
-  const { status, busy: statusBusy, refresh } = useSlotStatus(f.date);
+  const { status, busy: statusBusy, refresh } = useSlotStatus(f.date, f.apt);
   const slotFull = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
   useEffect(() => { setErr(null); }, [f]);   // 입력을 고치면 안내문은 지움
   // 홈에서 넘어온 단지가 목록에 없으면(중지·오타) 고정 해제하고 직접 고르게
