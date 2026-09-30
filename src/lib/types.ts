@@ -54,9 +54,16 @@ export interface RecordData {
   pdf_url: string | null;
 }
 
-/** 평형·가격 한 줄 — 신청 페이지에는 sizeLabel() 형식 "25평형(300,000원)" 으로 표시·저장 */
-export interface SizeOption { size: string; price: number }
-export const sizeLabel = (o: SizeOption) => `${o.size}(${Number(o.price || 0).toLocaleString('ko-KR')}원)`;
+/** 평형·가격 한 줄 — price = 수도+난방배관 통합 가격, price_heat = 난방배관만 가격(선택, 25차).
+ *  신청 페이지·extras 에는 라벨 문자열로 저장: 난방만 가격이 없으면 "25평형(300,000원)" 하나(예전 형식 그대로),
+ *  있으면 "25평형 난방배관만(200,000원)" · "25평형 수도+난방배관(300,000원)" 두 개. 서버 size_label/size_labels(v16) 와 같은 형식 */
+export interface SizeOption { size: string; price: number; price_heat?: number | null }
+const won = (n: number | null | undefined) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
+export const hasHeat = (o: SizeOption) => o.price_heat !== null && o.price_heat !== undefined && Number(o.price_heat) > 0;
+/** 통합(수도+난방) 라벨 */
+export const sizeLabel = (o: SizeOption) => hasHeat(o) ? `${o.size} 수도+난방배관(${won(o.price)})` : `${o.size}(${won(o.price)})`;
+/** 신청 페이지에 보이는 라벨 전부 (난방만 → 통합 순) */
+export const sizeLabels = (o: SizeOption) => hasHeat(o) ? [`${o.size} 난방배관만(${won(o.price_heat)})`, sizeLabel(o)] : [sizeLabel(o)];
 
 /** 단지(아파트) — 신청 페이지 목록 + 단지별 평형·가격 */
 /** 단지 기본 정보(설정 탭에서 입력) — address·households·built_year·heating 은 현황 탭 단지 카드에 표시, ad_cost 는 누적 광고비(원) */

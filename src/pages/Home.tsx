@@ -34,7 +34,7 @@ export default function Home() {
 function AptCard({ a, onOpen }: { a: ApartmentPublic; onOpen: () => void }) {
   const ready = a.sizes.length > 0;
   const sizes = a.sizes.map(s => s.size.replace(/평형$/, '')).join('·');
-  const min = ready ? Math.min(...a.sizes.map(s => Number(s.price) || 0)) : 0;
+  const min = ready ? Math.min(...a.sizes.map(s => Math.min(Number(s.price) || 0, Number(s.price_heat) > 0 ? Number(s.price_heat) : Infinity))) : 0;   // 난방만 가격이 있으면 그쪽이 더 낮음
   return (
     <button type="button" className={'apt-card' + (ready ? '' : ' off')} onClick={onOpen} disabled={!ready} aria-label={a.name + (ready ? ' 신청' : ' 접수 준비 중')}>
       <div>

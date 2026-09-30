@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { today } from '../lib/format';
-import { sizeLabel, type ApartmentPublic, type Request, type RequestInput, type SlotStatus } from '../lib/types';
+import { sizeLabels, type ApartmentPublic, type Request, type RequestInput, type SlotStatus } from '../lib/types';
 
 /**
  * 신청 입력 항목 — 공개 신청 페이지(#/apply)와 관리자 신청 추가/수정이 같은 칸을 씀.
@@ -11,7 +11,7 @@ import { sizeLabel, type ApartmentPublic, type Request, type RequestInput, type 
 /** 단지 목록을 못 받았을 때의 기본 단지 */
 export const ADDR_PREFIX = (import.meta.env.VITE_ADDR_PREFIX as string | undefined)?.trim() || '인덕원센트럴자이아파트';
 /** 단지별 평형·가격 라벨 목록 — 기본값 없음(설정 탭에서 단지마다 입력). 비어 있으면 그 단지는 접수 불가 */
-export const sizesOf = (a?: ApartmentPublic | null) => a ? a.sizes.map(sizeLabel) : [];
+export const sizesOf = (a?: ApartmentPublic | null) => a ? a.sizes.flatMap(sizeLabels) : [];
 /** 받으실 시간대 — 21차: 4칸(9·11·13·15시) → 3칸. 서버 public_slot_status·submit_public_request(v14) 와 같아야 함 */
 export const TIMES = ['9:00~11:00', '12:00~14:00', '15:00~17:00'];
 

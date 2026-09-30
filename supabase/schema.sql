@@ -266,10 +266,21 @@ create policy "apartments_read" on public.apartments for select using (public.is
 insert into public.apartments (name, sort) values ('인덕원센트럴자이아파트', 0) on conflict (name) do nothing;
 -- 평형·가격 기본 목록은 없음 — 관리자 "설정" 탭에서 단지마다 직접 입력 (비어 있으면 그 단지는 접수 불가)
 
--- 표시용 라벨 "25평형(300,000원)" (앱 sizeLabel 과 동일 형식)
+-- 표시용 라벨 (앱 lib/types sizeLabel/sizeLabels 와 동일 형식, v16)
+--  price = 수도+난방배관 통합, price_heat = 난방배관만(선택). 난방만 가격이 없으면 "25평형(300,000원)" 하나,
+--  있으면 "25평형 난방배관만(200,000원)" · "25평형 수도+난방배관(300,000원)" 두 개
 create or replace function public.size_label(o jsonb)
 returns text language sql immutable as $$
-  select (o->>'size') || '(' || to_char(coalesce((o->>'price')::numeric, 0), 'FM999,999,999') || '원)'
+  select case when coalesce((o->>'price_heat')::numeric, 0) > 0
+    then (o->>'size') || ' 수도+난방배관(' || to_char(coalesce((o->>'price')::numeric, 0), 'FM999,999,999') || '원)'
+    else (o->>'size') || '(' || to_char(coalesce((o->>'price')::numeric, 0), 'FM999,999,999') || '원)' end
+$$;
+create or replace function public.size_labels(o jsonb)
+returns setof text language sql immutable as $$
+  select (o->>'size') || ' 난방배관만(' || to_char((o->>'price_heat')::numeric, 'FM999,999,999') || '원)'
+   where coalesce((o->>'price_heat')::numeric, 0) > 0
+  union all
+  select public.size_label(o)
 $$;
 
 -- 로그인 없는 신청 페이지용: 사용 중인 단지 + 평형·가격 목록
@@ -317,7 +328,7 @@ begin
   if jsonb_array_length(v_sizes) = 0 then
     raise exception '이 단지의 평형·가격이 아직 등록되지 않았습니다. 관리자에게 문의해 주세요' using errcode = '22023';
   end if;
-  if not exists (select 1 from jsonb_array_elements(v_sizes) o where public.size_label(o) = v_size) then
+  if not exists (select 1 from jsonb_array_elements(v_sizes) o, public.size_labels(o) l where l = v_size) then   -- v16: 난방만/통합 라벨 모두 허용
     raise exception '평형을 다시 선택하세요' using errcode = '22023';
   end if;
   if v_wish !~ '^\d{4}-\d{2}-\d{2} (9:00~11:00|12:00~14:00|15:00~17:00)$' then

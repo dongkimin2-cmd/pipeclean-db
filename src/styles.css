@@ -325,7 +325,8 @@ fieldset.opts legend{display:block;font-size:13px;color:var(--ink2);margin-botto
 .home-note{text-align:center;font-size:13px;color:var(--ink2);margin:14px 0 6px}
 .aptsel{margin-bottom:8px}
 .sizes-editor{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:-4px 0 10px;flex:1 0 100%}
-.size-row{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr) auto auto auto;gap:5px;align-items:center;margin-bottom:6px}
+.size-row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,5fr) auto auto auto;gap:5px;align-items:center;margin-bottom:6px}   /* 25차: 난방만 가격 열 추가 */
+.size-row.size-head span{font-size:11.5px;line-height:1.2}
 .size-row input{padding:8px 8px;font-size:14.5px;min-width:0;font-variant-numeric:tabular-nums;border-radius:10px}
 .size-row .btn.sm{padding:0 9px;height:36px;font-size:13px}
 .size-head{font-size:12px;color:var(--ink2);font-weight:700;margin-bottom:2px}
@@ -547,3 +548,11 @@ button.ddate{border:0;font:inherit;cursor:pointer;-webkit-appearance:none;appear
 .dslot.empty.addable:hover{border-color:#2A8DC4;background:#EEF7FD} .dslot.empty.addable:hover .plus{color:#2A8DC4} .dslot.empty.addable:hover .t{color:#2A8DC4}
 .dday.free .dslot.empty.addable .plus{color:#D5DDE5}
 form.narrow h3 .preset{font-weight:600;color:var(--muted);font-size:13px}
+/* 25차: 좁은 화면에서는 평형·가격 줄을 두 줄로 — 입력 3칸 / 아래에 ↑ ↓ ✕ (오른쪽 정렬) */
+@media (max-width:480px){
+  .size-row{grid-template-columns:minmax(0,2fr) minmax(0,3fr) minmax(0,3fr);row-gap:4px;padding-bottom:6px;border-bottom:1px dashed var(--line)}
+  .size-row.size-head{border-bottom:0;padding-bottom:0} .size-row.size-head span:nth-child(n+4){display:none}
+  .size-row input{padding:8px 6px;font-size:14px}
+  .size-row .btn.sm{grid-row:2;justify-self:end;height:30px;padding:0 10px}
+  .size-row .btn.sm[aria-label="위로"]{grid-column:1} .size-row .btn.sm[aria-label="아래로"]{grid-column:2;justify-self:start} .size-row .btn.sm[aria-label="삭제"]{grid-column:3}
+}

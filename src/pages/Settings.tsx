@@ -4,7 +4,7 @@ import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { googleEnabled, syncRequests, toRow } from '../lib/google';
 import { fmtWish, today } from '../lib/format';
-import { EMPTY_APT_INFO, HEATINGS, sizeLabel, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption } from '../lib/types';
+import { EMPTY_APT_INFO, HEATINGS, sizeLabels, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 구글 신청 목록 시트 동기화 */
@@ -14,7 +14,7 @@ export default function Settings() {
   const [list, setList] = useState<Apartment[] | null>(null);
   const [name, setName] = useState('');
   const [info, setInfo] = useState<ApartmentInfo>(EMPTY_APT_INFO);   // 새 단지 정보(주소·세대 수·준공연도·난방·광고비)
-  const [newRows, setNewRows] = useState<SizeRow[]>([{ size: '', price: '' }]);   // 새 단지 평형·가격
+  const [newRows, setNewRows] = useState<SizeRow[]>([{ size: '', price: '', heat: '' }]);   // 새 단지 평형·가격
   const [addOpen, setAddOpen] = useState(false);   // '단지 추가' 를 누르면 입력란이 펼쳐짐
   const [infoId, setInfoId] = useState<string | null>(null);   // 단지 정보 편집 중인 단지
   const [busy, setBusy] = useState(false);
@@ -40,7 +40,7 @@ export default function Settings() {
     const sizes = rowsToSizes(newRows); if (typeof sizes === 'string') return toast(sizes);
     if (!sizes.length) return toast('평형·가격을 하나 이상 입력하세요 (없으면 이 단지는 접수할 수 없습니다)');
     setBusy(true);
-    try { await api.addApartment(n, { ...info, sizes }); setName(''); setInfo(EMPTY_APT_INFO); setNewRows([{ size: '', price: '' }]); setAddOpen(false); toast(`단지를 추가했습니다 (평형·가격 ${sizes.length}개)`); await load(); }
+    try { await api.addApartment(n, { ...info, sizes }); setName(''); setInfo(EMPTY_APT_INFO); setNewRows([{ size: '', price: '', heat: '' }]); setAddOpen(false); toast(`단지를 추가했습니다 (평형·가격 ${sizes.length}개)`); await load(); }
     catch (ex) { toast('추가 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -75,7 +75,7 @@ export default function Settings() {
           <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>새 단지 — 이름·정보·평형·가격을 입력하고 저장하세요. 평형·가격이 있어야 신청 페이지에 나타납니다.</div>
           <input value={name} onChange={e => setName(e.target.value)} placeholder="새 단지 이름" aria-label="새 단지 이름" />
           <AptInfoFields v={info} onChange={setInfo} />
-          <div className="note" style={{ margin: '6px 0 6px' }}>평형·가격 — 숫자만 입력합니다. 신청 페이지에 "25평형(300,000원)" 형식으로 표시됩니다.</div>
+          <div className="note" style={{ margin: '6px 0 6px' }}>평형·가격 — 숫자만 입력합니다. 수도+난방 통합 가격은 필수, "난방만" 은 난방배관만 따로 받을 때만 적습니다(비우면 신청 페이지에 통합 가격 하나만).</div>
           <SizeRows rows={newRows} setRows={setNewRows} />
           <div className="row" style={{ marginTop: 10 }}>
             <button type="button" className="btn sm ghost" onClick={() => setAddOpen(false)} disabled={busy}>취소</button>
@@ -230,17 +230,19 @@ function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<vo
   );
 }
 
-type SizeRow = { size: string; price: string };
+type SizeRow = { size: string; price: string; heat: string };   // price = 수도+난방 통합, heat = 난방배관만(선택, 비우면 통합 하나만)
 /** 편집 줄 → 저장용 목록. 문제가 있으면 안내 문구(string) 반환. 편집 칸에는 숫자만(평형 "25", 가격 "300000"), 저장은 "25평형" + 숫자 */
 function rowsToSizes(rows: SizeRow[]): SizeOption[] | string {
   const out: SizeOption[] = [];
   for (const r of rows) {
-    const size = r.size ? r.size + '평형' : ''; const price = Number(r.price);
-    if (!r.size && !r.price) continue;   // 빈 줄은 무시
+    const size = r.size ? r.size + '평형' : ''; const price = Number(r.price); const heat = Number(r.heat);
+    if (!r.size && !r.price && !r.heat) continue;   // 빈 줄은 무시
     if (!size) return '평형을 입력하세요 (숫자만, 예: 25)';
-    if (!(price > 0)) return `"${size}" 의 가격을 숫자로 입력하세요`;
+    if (!(price > 0)) return `"${size}" 의 수도+난방 가격을 숫자로 입력하세요`;
+    if (r.heat && !(heat > 0)) return `"${size}" 의 난방배관만 가격을 숫자로 입력하세요 (없으면 비워 두세요)`;
+    if (heat > 0 && heat >= price) return `"${size}" 의 난방배관만 가격은 수도+난방 가격보다 낮아야 합니다`;
     if (out.some(o => o.size === size)) return `"${size}" 이 두 번 있습니다`;
-    out.push({ size, price });
+    out.push(heat > 0 ? { size, price, price_heat: heat } : { size, price });
   }
   return out;
 }
@@ -248,17 +250,19 @@ function rowsToSizes(rows: SizeRow[]): SizeOption[] | string {
 /** 평형·가격 편집 줄 목록(추가·삭제·순서) — 단지 추가 폼과 기존 단지 편집기가 같이 씀 */
 function SizeRows({ rows, setRows }: { rows: SizeRow[]; setRows: (r: SizeRow[]) => void }) {
   const { confirm } = useUi();
-  const set = (i: number, k: 'size' | 'price', v: string) => { const d = v.replace(/\D/g, ''); setRows(rows.map((r, j) => j === i ? { ...r, [k]: d } : r)); };
-  const add = () => setRows([...rows, { size: '', price: '' }]);
-  const del = async (i: number) => { if (rows[i].size || rows[i].price) { if (!await confirm(`"${rows[i].size || '이 줄'}" 을 지울까요?`, '삭제')) return; } setRows(rows.filter((_, j) => j !== i)); };
+  const set = (i: number, k: 'size' | 'price' | 'heat', v: string) => { const d = v.replace(/\D/g, ''); setRows(rows.map((r, j) => j === i ? { ...r, [k]: d } : r)); };
+  const add = () => setRows([...rows, { size: '', price: '', heat: '' }]);
+  const fmtNum = (v: string) => v ? Number(v).toLocaleString('ko-KR') : '';
+  const del = async (i: number) => { if (rows[i].size || rows[i].price || rows[i].heat) { if (!await confirm(`"${rows[i].size || '이 줄'}" 을 지울까요?`, '삭제')) return; } setRows(rows.filter((_, j) => j !== i)); };
   const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= rows.length) return; const c = [...rows]; [c[i], c[j]] = [c[j], c[i]]; setRows(c); };
   return (
     <>
-      <div className="size-row size-head"><span>평형</span><span>가격 (원)</span><span /><span /><span /></div>
+      <div className="size-row size-head"><span>평형</span><span>수도+난방 (원)</span><span>난방만 (원, 선택)</span><span /><span /><span /></div>
       {rows.map((r, i) => (
         <div key={i} className="size-row">
           <input inputMode="numeric" value={r.size} onChange={e => set(i, 'size', e.target.value)} placeholder="25" aria-label="평형" />
-          <input inputMode="numeric" value={r.price ? Number(r.price).toLocaleString('ko-KR') : ''} onChange={e => set(i, 'price', e.target.value)} placeholder="300,000" aria-label="가격" />
+          <input inputMode="numeric" value={fmtNum(r.price)} onChange={e => set(i, 'price', e.target.value)} placeholder="300,000" aria-label="가격" />
+          <input inputMode="numeric" value={fmtNum(r.heat)} onChange={e => set(i, 'heat', e.target.value)} placeholder="비우면 통합만" aria-label="난방만 가격" />
           <button type="button" className="btn sm ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label="위로">↑</button>
           <button type="button" className="btn sm ghost" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="아래로">↓</button>
           <button type="button" className="btn sm danger" onClick={() => del(i)} aria-label="삭제">✕</button>
@@ -272,7 +276,7 @@ function SizeRows({ rows, setRows }: { rows: SizeRow[]; setRows: (r: SizeRow[]) 
 /** 단지 하나의 평형·가격 목록 편집 — 저장하면 신청 페이지의 선택지가 바로 바뀜 */
 function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void> }) {
   const { toast } = useUi();
-  const [rows, setRows] = useState<SizeRow[]>(a.sizes.map(o => ({ size: o.size.replace(/\D/g, ''), price: String(o.price) })));
+  const [rows, setRows] = useState<SizeRow[]>(a.sizes.map(o => ({ size: o.size.replace(/\D/g, ''), price: String(o.price), heat: o.price_heat ? String(o.price_heat) : '' })));
   const [busy, setBusy] = useState(false);
 
   async function save() {
@@ -285,7 +289,7 @@ function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void
 
   return (
     <div className="sizes-editor">
-      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 평형·가격 모두 숫자만 입력합니다. 신청 페이지에는 "{rows[0]?.size ? sizeLabel({ size: rows[0].size + '평형', price: Number(rows[0].price) || 0 }) : '25평형(300,000원)'}" 형식으로 표시됩니다. 목록이 비어 있으면 이 단지는 접수할 수 없습니다.</div>
+      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 평형·가격 모두 숫자만 입력합니다. "난방만" 을 비우면 신청 페이지에 "{rows[0]?.size ? sizeLabels({ size: rows[0].size + '평형', price: Number(rows[0].price) || 0 }).join(' / ') : '25평형(300,000원)'}" 하나만, 적으면 "25평형 난방배관만(200,000원)" · "25평형 수도+난방배관(300,000원)" 두 가지로 표시됩니다. 목록이 비어 있으면 이 단지는 접수할 수 없습니다.</div>
       <SizeRows rows={rows} setRows={setRows} />
       <div className="row" style={{ marginTop: 8 }}>
         <span style={{ flex: 1 }} />

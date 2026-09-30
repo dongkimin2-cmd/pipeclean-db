@@ -342,7 +342,11 @@ const base = process.argv[2];
   out.aptsAfterDelete = await page.locator('.tech .tname').allTextContents();
   await page.click('.card button:has-text("단지 추가")'); await page.waitForTimeout(200);
   await page.fill('.card input[placeholder="새 단지 이름"]', '테스트아파트'); await page.fill('.aptform .size-row input[aria-label="평형"]', '30'); await page.fill('.aptform .size-row input[aria-label="가격"]', '350000');
-  await page.click('.aptform button:has-text("단지 저장")'); await page.waitForTimeout(300);
+  // 25차: 난방배관만 가격(선택) — 통합보다 높으면 저장 차단, 낮게 넣으면 신청 페이지에 "난방배관만 / 수도+난방배관" 두 가지
+  await page.fill('.aptform .size-row input[aria-label="난방만 가격"]', '400000'); await page.click('.aptform button:has-text("단지 저장")'); await page.waitForTimeout(300);
+  out.heatTooHigh = await page.textContent('.toast').catch(() => null); await page.waitForTimeout(2500);
+  await page.fill('.aptform .size-row input[aria-label="난방만 가격"]', '200000'); await page.click('.aptform button:has-text("단지 저장")'); await page.waitForTimeout(300);
+  out.sizeHead = await page.locator('.size-row.size-head span').allTextContents().catch(() => null);
   // 9-1. 접수 중지일(22차): 설정 카드에서 날짜 하루를 잠금 → 목록에 표시 → 신청 목록 격자 행에 "중지" → 신청 페이지 날짜 칩 회색·선택 불가 + 서버 현황 closed
   const cd = new Date(Date.now() + 86400000 * 8); while (cd.getDay() === 0 || cd.getDay() === 6 || hol[fmt(cd)] || fmt(cd) === ymd) cd.setDate(cd.getDate() + 1);
   const closedYmd = fmt(cd);
@@ -377,7 +381,8 @@ const base = process.argv[2];
   out.applyAptOptions = await page.locator('select.aptsel option').allTextContents().catch(() => null);
   out.applySizesBeforeApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.selectOption('select.aptsel', '테스트아파트'); await page.waitForTimeout(200);
-  out.applySizesTestApt = await page.locator('fieldset.opts').nth(0).locator('.opt').allTextContents();
+  out.applySizesTestApt = await page.locator('fieldset.opts').nth(0).locator('.opt').allTextContents();   // 25차: ["30평형 난방배관만200,000원", "30평형 수도+난방배관350,000원"]
+  await page.click('fieldset.opts >> nth=0 >> .opt:has-text("난방배관만")'); out.applyHeatPicked = await page.inputValue('input[name=size]:checked');
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
   await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
