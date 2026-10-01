@@ -4,7 +4,8 @@ import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { googleEnabled, syncRequests, toRow } from '../lib/google';
 import { fmtWish, today } from '../lib/format';
-import { EMPTY_APT_INFO, HEATINGS, sizeLabels, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption } from '../lib/types';
+import { useTechs } from '../components/TeamPicker';
+import { EMPTY_APT_INFO, HEATINGS, sizeLabels, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption, type TechRef } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 구글 신청 목록 시트 동기화 */
@@ -15,6 +16,8 @@ export default function Settings() {
   const [name, setName] = useState('');
   const [info, setInfo] = useState<ApartmentInfo>(EMPTY_APT_INFO);   // 새 단지 정보(주소·세대 수·준공연도·난방·광고비)
   const [newRows, setNewRows] = useState<SizeRow[]>([{ size: '', price: '', heat: '' }]);   // 새 단지 평형·가격
+  const [newTechs, setNewTechs] = useState<string[]>([]);   // 새 단지 담당 기사(28차)
+  const techs = useTechs();
   const [addOpen, setAddOpen] = useState(false);   // '단지 추가' 를 누르면 입력란이 펼쳐짐
   const [infoId, setInfoId] = useState<string | null>(null);   // 단지 정보 편집 중인 단지
   const [busy, setBusy] = useState(false);
@@ -40,7 +43,7 @@ export default function Settings() {
     const sizes = rowsToSizes(newRows); if (typeof sizes === 'string') return toast(sizes);
     if (!sizes.length) return toast('평형·가격을 하나 이상 입력하세요 (없으면 이 단지는 접수할 수 없습니다)');
     setBusy(true);
-    try { await api.addApartment(n, { ...info, sizes }); setName(''); setInfo(EMPTY_APT_INFO); setNewRows([{ size: '', price: '', heat: '' }]); setAddOpen(false); toast(`단지를 추가했습니다 (평형·가격 ${sizes.length}개)`); await load(); }
+    try { await api.addApartment(n, { ...info, sizes, tech_ids: newTechs }); setName(''); setInfo(EMPTY_APT_INFO); setNewRows([{ size: '', price: '', heat: '' }]); setNewTechs([]); setAddOpen(false); toast(`단지를 추가했습니다 (평형·가격 ${sizes.length}개${newTechs.length ? `, 담당 기사 ${newTechs.length}명` : ''})`); await load(); }
     catch (ex) { toast('추가 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -77,6 +80,8 @@ export default function Settings() {
           <AptInfoFields v={info} onChange={setInfo} />
           <div className="note" style={{ margin: '6px 0 6px' }}>평형·가격 — 숫자만 입력합니다. 수도+난방 통합 가격은 필수, "난방만" 은 난방배관만 따로 받을 때만 적습니다(비우면 신청 페이지에 통합 가격 하나만).</div>
           <SizeRows rows={newRows} setRows={setNewRows} />
+          <div className="note" style={{ margin: '10px 0 4px' }}>담당 기사 — 체크한 기사만 이 단지 신청을 봅니다(관리자는 전부). 나중에 "단지 정보" 에서 바꿀 수 있습니다.</div>
+          <TechChecks techs={techs} value={newTechs} onChange={setNewTechs} />
           <div className="row" style={{ marginTop: 10 }}>
             <button type="button" className="btn sm ghost" onClick={() => setAddOpen(false)} disabled={busy}>취소</button>
             <span style={{ flex: 1 }} />
@@ -102,6 +107,7 @@ export default function Settings() {
                 <div className="tname">{a.name}</div>
                 <div className="note" style={{ marginTop: 2 }}>{a.active ? '접수 중' : '접수 중지'}{!a.sizes.length && ' · 평형·가격 미등록(접수 불가)'}</div>
                 <div className="note aptmeta">{aptMeta(a)}</div>
+                <div className={'note apttech' + (a.tech_ids?.length ? '' : ' warn-text')}>{a.tech_ids?.length ? `담당 기사 ${a.tech_ids.map(id => techs.find(t => t.id === id)?.name ?? '?').join(', ')}` : '담당 기사 없음 — 기사에게 안 보임(관리자만)'}</div>
               </div>
               <button className="btn sm ghost" onClick={() => { setInfoId(infoId === a.id ? null : a.id); setOpenId(null); }}>{infoId === a.id ? '닫기' : '단지 정보'}</button>
               <button className={'btn sm ' + (a.sizes.length ? 'ghost' : '')} onClick={() => { setOpenId(openId === a.id ? null : a.id); setInfoId(null); }}>{openId === a.id ? '닫기' : a.sizes.length ? `평형·가격 (${a.sizes.length})` : '평형·가격 등록'}</button>
@@ -184,6 +190,21 @@ function ClosedDaysCard() {
   );
 }
 
+/** 담당 기사 체크 목록 (28차) — 승인된 기사·관리자 */
+function TechChecks({ techs, value, onChange }: { techs: TechRef[]; value: string[]; onChange: (v: string[]) => void }) {
+  if (!techs.length) return <p className="note" style={{ margin: 0 }}>승인된 기사가 없습니다 — 기사 관리에서 먼저 승인하세요.</p>;
+  return (
+    <div className="techchecks">
+      {techs.map(t => (
+        <label key={t.id} className={'opt' + (value.includes(t.id) ? ' on' : '')}>
+          <input type="checkbox" checked={value.includes(t.id)} onChange={e => onChange(e.target.checked ? [...value, t.id] : value.filter(x => x !== t.id))} aria-label={`담당 기사 ${t.name}`} />
+          <span>{t.name}</span>{t.role === 'admin' && <small>관리자</small>}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 /** 단지 정보 한 줄 요약(목록 행) — 입력된 것만 */
 function aptMeta(a: Apartment) {
   const parts = [a.address, a.households ? `${a.households.toLocaleString('ko-KR')}세대` : '', a.built_year ? `${a.built_year}년 준공` : '', a.heating, a.ad_cost ? `광고비 ${a.ad_cost.toLocaleString('ko-KR')}원` : ''].filter(Boolean);
@@ -212,12 +233,14 @@ function AptInfoFields({ v, onChange }: { v: ApartmentInfo; onChange: (v: Apartm
 /** 기존 단지의 정보 수정 */
 function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void> }) {
   const { toast } = useUi();
+  const techs = useTechs();
   const [v, setV] = useState<ApartmentInfo>({ address: a.address ?? '', households: a.households ?? null, built_year: a.built_year ?? null, heating: a.heating ?? '', ad_cost: a.ad_cost ?? 0 });
+  const [techIds, setTechIds] = useState<string[]>(a.tech_ids ?? []);   // 28차 담당 기사
   const [busy, setBusy] = useState(false);
   async function save() {
     if (v.built_year && (v.built_year < 1950 || v.built_year > 2100)) return toast('준공연도를 확인하세요 (예: 2004)');
     setBusy(true);
-    try { await api.setApartment(a.id, v); toast(`${a.name} 단지 정보 저장`); await onSaved(); }
+    try { await api.setApartment(a.id, { ...v, tech_ids: techIds }); toast(`${a.name} 단지 정보 저장${techIds.length ? ` · 담당 기사 ${techIds.length}명` : ' · 담당 기사 없음'}`); await onSaved(); }
     catch (ex) { toast('저장 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -225,6 +248,8 @@ function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<vo
     <div className="sizes-editor">
       <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 현황 탭의 단지 카드에 표시됩니다. 광고비는 이 단지에 쓴 누적 금액을 적습니다.</div>
       <AptInfoFields v={v} onChange={setV} />
+      <div className="note" style={{ margin: '10px 0 4px' }}>담당 기사 — 체크한 기사만 이 단지 신청을 봅니다(관리자는 전부, 배정된 건은 그 기사도 봄).</div>
+      <TechChecks techs={techs} value={techIds} onChange={setTechIds} />
       <div className="row" style={{ marginTop: 8 }}><span style={{ flex: 1 }} /><button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '단지 정보 저장'}</button></div>
     </div>
   );

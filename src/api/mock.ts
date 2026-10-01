@@ -29,7 +29,7 @@ export function createMockApi(): Api {
   const MOCK_SIZES: SizeOption[] = [{ size: '25평형', price: 300000 }, { size: '30평형', price: 320000 }];
   // 주소 앞의 단지명 (목업 단지 목록에서 가장 긴 접두어) — 없으면 ''. 하루 한 단지 규칙(v17) 판정용
   const aptOfAddr = (addr: string) => apartments.filter(a => addr === a.name || addr.startsWith(a.name + ' ')).sort((a, b) => b.name.length - a.name.length)[0]?.name ?? '';
-  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000 }];
+  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, tech_ids: ['u-kim', 'u-min'], created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000 }];
   let me: Profile | null = null;
   const listeners = new Set<(p: Profile | null) => void>();
   const reqListeners = new Set<() => void>();
@@ -63,17 +63,25 @@ export function createMockApi(): Api {
       me = { ...me, ...patch }; emit();   // 새 객체여야 화면이 갱신됨
     },
 
-    async listRequests() { return delay(requests.filter(r => !r.deleted_at)); },
+    async listRequests() {
+      // v18: 기사는 자기에게 배정된 건 + 담당 단지(tech_ids)의 건만 (서버 RLS 와 동일), 관리자는 전부
+      const vis = (r: Request) => !r.deleted_at && (!me || me.role === 'admin' || r.assignee_id === me.id || r.assignee2_id === me.id || apartments.some(a => a.tech_ids.includes(me!.id) && (r.addr === a.name || r.addr.startsWith(a.name + ' '))));
+      return delay(requests.filter(vis));
+    },
     subscribeRequests(cb) { reqListeners.add(cb); return () => { reqListeners.delete(cb); }; },
-    async setRequestStatus(id, status, assignee) {
+    async setRequestStatus(id, status, team) {
+      const on = status === '출동중' || status === '접수완료';
       requests = requests.map(r => r.id !== id ? r : {
         ...r, status,
-        assignee_id: (status === '출동중' || status === '접수완료') ? (assignee?.id ?? r.assignee_id) : status === '신규' ? null : r.assignee_id,
-        assignee_name: (status === '출동중' || status === '접수완료') ? (assignee?.name ?? r.assignee_name) : status === '신규' ? null : r.assignee_name,
+        assignee_id: on ? (team ? team.lead.id : r.assignee_id) : status === '신규' ? null : r.assignee_id,
+        assignee_name: on ? (team ? team.lead.name : r.assignee_name) : status === '신규' ? null : r.assignee_name,
+        assignee2_id: on ? (team ? team.sub?.id ?? null : r.assignee2_id ?? null) : status === '신규' ? null : r.assignee2_id ?? null,
+        assignee2_name: on ? (team ? team.sub?.name ?? null : r.assignee2_name ?? null) : status === '신규' ? null : r.assignee2_name ?? null,
         updated_at: now(),
       });
       emitReq();
     },
+    async listTechs() { return delay(profiles.filter(p => p.approved).map(p => ({ id: p.id, name: p.name, phone: p.phone, email: p.email, role: p.role }))); },
     async saveChecklist(id, kind, done) { requests = requests.map(r => r.id === id ? { ...r, checklist: { ...(r.checklist ?? {}), [kind]: done }, updated_at: now() } : r); emitReq(); },
     async completeRequest(id, reportUrl, record) {
       requests = requests.map(r => r.id === id ? { ...r, status: '완료', report_url: reportUrl, record, completed_at: r.completed_at ?? now(), updated_at: now() } : r); emitReq();
@@ -92,15 +100,12 @@ export function createMockApi(): Api {
     },
     async getSlotStatus(day, apt) {
       const dow = new Date(day + 'T00:00:00').getDay();
-      // 하루 한 단지(v17): 그 날 미삭제 신청 중 다른 단지 건이 있으면 막음 (주소 앞 단지명으로 판정)
-      const other = apt ? requests.find(r => !r.deleted_at && r.wish.startsWith(day) && aptOfAddr(r.addr) && aptOfAddr(r.addr) !== apt) : undefined;
-      const otherApt = other ? aptOfAddr(other.addr) : null;
       const closed = dow === 0 || dow === 6 ? '주말에는 접수할 수 없습니다' : HOLIDAYS[day] ? `공휴일(${HOLIDAYS[day]})에는 접수할 수 없습니다`
-        : day in closedDays ? '이 날은 접수를 받지 않습니다' + (closedDays[day] ? ` (${closedDays[day]})` : '')
-        : otherApt ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null;
+        : day in closedDays ? '이 날은 접수를 받지 않습니다' + (closedDays[day] ? ` (${closedDays[day]})` : '') : null;
       const slots: Record<string, number> = {};
-      for (const t of TIMES) slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t).length;
-      return delay({ closed, capacity: 1, slots, other_apt: otherApt });
+      // v18: apt 를 주면 그 단지 건만 셈 — 다른 단지끼리는 같은 시간대에 겹쳐도 됨
+      for (const t of TIMES) slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t && (!apt || aptOfAddr(r.addr) === apt)).length;
+      return delay({ closed, capacity: 1, slots });
     },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
@@ -113,22 +118,14 @@ export function createMockApi(): Api {
     async publicClosedDays(apt) {
       const t = new Date(); t.setHours(0, 0, 0, 0); const end = new Date(t.getTime() + 60 * 86400000);
       const inRange = (d: string) => { const x = new Date(d + 'T00:00:00'); return x >= t && x <= end; };
-      const base = [...Object.entries(HOLIDAYS).filter(([d]) => inRange(d)).map(([day, reason]) => ({ day, reason, kind: 'holiday' as const })),
-        ...Object.entries(closedDays).filter(([d]) => inRange(d) && !HOLIDAYS[d]).map(([day, reason]) => ({ day, reason, kind: 'closed' as const }))];
-      // v17: 다른 단지 건이 잡힌 날 (하루 한 단지)
-      const other: { day: string; reason: string; kind: 'other' }[] = [];
-      if (apt) for (const r of [...requests].sort((a, b) => a.submitted_at.localeCompare(b.submitted_at))) {
-        const d = r.wish.slice(0, 10), o = aptOfAddr(r.addr);
-        if (r.deleted_at || !/^\d{4}-\d{2}-\d{2}/.test(r.wish) || !inRange(d) || !o || o === apt) continue;
-        if (base.some(b => b.day === d) || other.some(b => b.day === d)) continue;
-        other.push({ day: d, reason: o, kind: 'other' });
-      }
-      return delay([...base, ...other].sort((a, b) => a.day.localeCompare(b.day)));
+      void apt;   // v17 호환 인자 — v18 부터 미사용
+      return delay([...Object.entries(HOLIDAYS).filter(([d]) => inRange(d)).map(([day, reason]) => ({ day, reason, kind: 'holiday' as const })),
+        ...Object.entries(closedDays).filter(([d]) => inRange(d) && !HOLIDAYS[d]).map(([day, reason]) => ({ day, reason, kind: 'closed' as const }))].sort((a, b) => a.day.localeCompare(b.day)));
     },
     async adminListApartments() { return delay([...apartments]); },
     async addApartment(name, info) {
       if (apartments.some(a => a.name === name)) throw new Error('이미 있는 단지입니다');
-      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, created_at: now(), ...EMPTY_APT_INFO, sizes: [], ...(info ?? {}) });
+      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, created_at: now(), ...EMPTY_APT_INFO, sizes: [], tech_ids: [], ...(info ?? {}) });
     },
     async setApartment(id, patch) { const a = apartments.find(x => x.id === id); if (a) Object.assign(a, patch); },
     async deleteApartment(id) { const i = apartments.findIndex(x => x.id === id && !x.active); if (i >= 0) apartments.splice(i, 1); },

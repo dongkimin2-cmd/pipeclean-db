@@ -1,7 +1,7 @@
 /** 신청 목록·진행 중 탭 공용 — 일정 순 목록 행(날짜 박스 · 주소 · 상태·연락처) + 누르면 세부 카드가 펼쳐짐 */
 import { useState, type ReactNode } from 'react';
 import { dow, today } from '../lib/format';
-import type { Request } from '../lib/types';
+import { teamLabel, type Request } from '../lib/types';
 
 /** "2026-09-17 11:00~13:00" → { d: '9/17', w: '목', t: '11~13시' } (목록 칸이 좁아 시간대는 짧게) */
 export function splitWish(wish: string) {
@@ -21,7 +21,7 @@ export function JobRow({ r, open, onToggle, children }: { r: Request; open: bool
     <div className={'wjob st-' + r.status + (open ? ' open' : '') + (isToday ? ' today' : '')} data-id={r.id}>
       <button type="button" className={'wrow ' + pillOf(r.status)} onClick={onToggle} aria-expanded={open}>
         <span className="wdate">{isToday ? <b className="tdy">오늘</b> : <b>{w.d}</b>}<small>{w.w ? `(${w.w}) ` : ''}{w.t || (w.w ? '시간 미정' : '')}</small></span>
-        <span className="waddr">{r.addr}<small><span className={'pill ' + pillOf(r.status)}>{r.status}{r.status !== '신규' && r.assignee_name ? ` · ${r.assignee_name}` : ''}</span>{r.phone}</small></span>
+        <span className="waddr">{r.addr}<small><span className={'pill ' + pillOf(r.status)}>{r.status}{r.status !== '신규' && r.assignee_name ? ` · ${teamLabel(r)}` : ''}</span>{r.phone}</small></span>
         <span className="wchev" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
       {open && children}

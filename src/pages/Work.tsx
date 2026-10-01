@@ -8,7 +8,8 @@ import { TIMES } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { today } from '../lib/format';
-import { addDispatchEvent, syncRequests, toRow } from '../lib/google';
+import { addDispatchEvent, soloTeam, syncRequests, toRow } from '../lib/google';
+import { teamOf, useTechs } from '../components/TeamPicker';
 import type { ChecklistKind } from '../lib/checklist';
 import type { Request } from '../lib/types';
 import { useUi } from '../lib/ui';
@@ -17,13 +18,14 @@ import { useUi } from '../lib/ui';
 export function useMyWork() {
   const me = useMe();
   const { requests } = useRequests();
-  return requests.filter(r => (r.status === '접수완료' || r.status === '출동중') && (r.assignee_id === me.id || (!r.assignee_id && r.assignee_name === me.name)));
+  return requests.filter(r => (r.status === '접수완료' || r.status === '출동중') && (r.assignee_id === me.id || r.assignee2_id === me.id || (!r.assignee_id && r.assignee_name === me.name)));   // 28차: 부 기사에게도 보임
 }
 
 /** 진행 중 탭 — 시공일 순 목록(날짜·주소) → 누르면 세부 카드. 접수완료: [출동] → 작업 전 체크 → 출동중 · 출동중: [완료] → 작업 후 체크 → 작업 리포트. 시공 일정 수정 가능 */
 export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   const me = useMe();
   const mine = useMyWork();
+  const techs = useTechs();   // 캘린더 일정 변경 때 정·부 연락처
   const { reload } = useRequests();
   const { toast, confirm } = useUi();
   const t = useListTools(mine, { withAssignee: false, defaultSort: 'wish_asc' });   // 검색 · 단지 · 정렬(기본 일정 빠른순) · 페이지
@@ -47,7 +49,8 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
     const { r, kind } = chk; setBusy(true);
     try {
       await api.saveChecklist(r.id, kind, { done_at: new Date().toISOString(), by: me.name, items });
-      if (kind === 'pre') { await api.setRequestStatus(r.id, '출동중', { id: me.id, name: me.name }); await reload(); toast('출동 중으로 바뀌었습니다'); void syncAfter(r.id); setChk(null); }
+      // 28차: 팀(정·부)은 접수 때 정한 대로 유지 — 부 기사가 눌러도 정이 바뀌지 않음
+      if (kind === 'pre') { await api.setRequestStatus(r.id, '출동중'); await reload(); toast('출동 중으로 바뀌었습니다'); void syncAfter(r.id); setChk(null); }
       else { await reload(); setChk(null); onStart({ ...r, checklist: { ...(r.checklist ?? {}), post: { done_at: '', by: me.name, items } } }); }
     } catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setBusy(false); }
@@ -57,7 +60,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
     setBusy(true);
     try {
       await api.updateRequest(r.id, { wish, extras }); await reload();
-      if (wish !== r.wish) addDispatchEvent({ ...r, wish, extras }, me, true);
+      if (wish !== r.wish) { const tm = teamOf(r, techs); addDispatchEvent({ ...r, wish, extras }, tm.lead ? { lead: tm.lead, sub: tm.sub } : soloTeam(me), true); }
       void syncAfter(r.id);
       toast(wish !== r.wish ? '시공 일정을 바꿨습니다 — 캘린더 일정도 옮겨집니다' : '메모를 저장했습니다'); setEditing(null);
     } catch (e) { toast('실패: ' + (e as Error).message); }

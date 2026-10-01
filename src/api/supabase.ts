@@ -1,11 +1,12 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Apartment, ApartmentPublic, Api, ClosedDay, Profile, Request, SlotStatus } from '../lib/types';
+import type { Apartment, ApartmentPublic, Api, ClosedDay, Profile, Request, SlotStatus, TechRef } from '../lib/types';
+import { authStorage } from '../lib/authStorage';
 
 export function createSupabaseApi(): Api {
   const sb: SupabaseClient = createClient(
     import.meta.env.VITE_SUPABASE_URL as string,
     import.meta.env.VITE_SUPABASE_ANON_KEY as string,
-    { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } },
+    { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: authStorage } },   // 28차: 로그인 유지 on → localStorage, off → sessionStorage
   );
 
   async function loadProfile(): Promise<Profile | null> {
@@ -71,10 +72,13 @@ export function createSupabaseApi(): Api {
       const ch = sb.channel('requests-live').on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, () => cb()).subscribe();
       return () => { sb.removeChannel(ch); };
     },
-    async setRequestStatus(id, status, assignee) {
+    async setRequestStatus(id, status, team) {
       const patch: Partial<Request> = { status };
-      if ((status === '접수완료' || status === '출동중') && assignee) { patch.assignee_id = assignee.id; patch.assignee_name = assignee.name; }
-      if (status === '신규') { patch.assignee_id = null; patch.assignee_name = null; }
+      if ((status === '접수완료' || status === '출동중') && team) {
+        patch.assignee_id = team.lead.id; patch.assignee_name = team.lead.name;
+        patch.assignee2_id = team.sub?.id ?? null; patch.assignee2_name = team.sub?.name ?? null;
+      }
+      if (status === '신규') { patch.assignee_id = null; patch.assignee_name = null; patch.assignee2_id = null; patch.assignee2_name = null; }
       const { error } = await sb.from('requests').update(patch).eq('id', id); fail(error);
     },
     async saveChecklist(id, kind, done) {
@@ -101,6 +105,9 @@ export function createSupabaseApi(): Api {
     },
     async updateRequest(id, input) {
       const { error } = await sb.from('requests').update(input).eq('id', id); fail(error);
+    },
+    async listTechs() {
+      const { data, error } = await sb.rpc('list_techs'); fail(error); return (data ?? []) as TechRef[];
     },
     async deleteRequest(id) {
       const { error } = await sb.from('requests').update({ deleted_at: new Date().toISOString() }).eq('id', id); fail(error);

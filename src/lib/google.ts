@@ -28,14 +28,18 @@ async function post<T = { ok: boolean; error?: string }>(body: object, timeoutMs
 }
 
 /** 기사 접수 → 캘린더 일정 (기사 이메일로 초대). 실패해도 접수 처리에는 영향 없음 */
-export async function addDispatchEvent(r: Request, me: Profile, replace = false): Promise<void> {   // replace: 일정 변경 — 기존 일정을 지우고 다시 만듦(스크립트 v16)
+/** 출동 팀(2인 1조, v18): lead = 정, sub = 부(선택). 스크립트 v19 는 둘 다 캘린더 참석자로 초대 */
+export interface DispatchTeam { lead: { name: string; phone: string; email: string }; sub?: { name: string; phone: string; email: string } | null }
+export const soloTeam = (me: Profile): DispatchTeam => ({ lead: { name: me.name, phone: me.phone, email: me.email ?? '' } });
+export async function addDispatchEvent(r: Request, team: DispatchTeam, replace = false): Promise<void> {   // replace: 일정 변경 — 기존 일정을 지우고 다시 만듦(스크립트 v16)
   if (!URL) return;
   try {
     await fetch(URL, {
       method: 'POST', mode: 'no-cors',
       body: JSON.stringify({
         type: 'dispatch', token: TOKEN, reqId: r.id, name: r.name, phone: r.phone, addr: r.addr,
-        wish: r.wish, extras: r.extras, tech: me.name, techPhone: me.phone, techEmail: me.email ?? '',
+        wish: r.wish, extras: r.extras, tech: team.lead.name, techPhone: team.lead.phone, techEmail: team.lead.email,
+        tech2: team.sub?.name ?? '', techPhone2: team.sub?.phone ?? '', techEmail2: team.sub?.email ?? '',
         submittedAt: r.submitted_at, replace,
       }),
     });
@@ -78,7 +82,8 @@ export interface RequestRow {
 }
 export const toRow = (r: Request, deleted = false): RequestRow => ({
   id: r.id, submitted_at: r.submitted_at, status: r.status, addr: r.addr, phone: r.phone, wish: r.wish, extras: r.extras,
-  assignee: r.assignee_name, source: r.source, report_url: r.report_url, deleted,
+  assignee: r.assignee_name ? (r.assignee2_name ? `${r.assignee_name} · ${r.assignee2_name}` : r.assignee_name) : r.assignee_name,   // 시트 '담당 기사' = 정 · 부
+  source: r.source, report_url: r.report_url, deleted,
 });
 
 /** 신청 행을 '배관세정 신청 목록' 시트에 추가/갱신. wait=false 면 결과를 기다리지 않음(실패해도 앱 동작에는 영향 없음) */

@@ -154,8 +154,9 @@ supabase/
   migration-v15-closed-days.sql      관리자 접수 중지일(closed_days) 표 + day_closed_reason 확장 + public_closed_days — v14 다음에 한 번 실행
   migration-v16-heat-price.sql       평형별 난방배관만 가격(price_heat, 선택) — size_label/size_labels + 접수 함수 평형 검사 — v15 다음에 한 번 실행
   migration-v17-one-apt-per-day.sql  하루 한 단지 규칙(같은 날 다른 단지 접수 불가) — apt_of_addr/day_other_apt + public_slot_status(day, apt) + 접수 함수 — v16 다음에 한 번 실행
+  migration-v18-per-apt-slots-techs.sql  하루 한 단지 규칙 해제 + 시간대 정원 단지별(slot_count apt) + 단지별 담당 기사(tech_ids, 기사 조회 범위 RLS) — v17 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 신청 목록)
-  calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일 · v17 신규 신청 메일 · v18 탁도·사진 없는 리포트)
+  calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일 · v17 신규 신청 메일 · v18 탁도·사진 없는 리포트 · v19 정·부 기사 초대)
 ```
 
 - **목업 모드**: `npm run dev:mock` (또는 `.env` 에 `VITE_MOCK=1`). 서버 없이 가짜 데이터로 모든 화면을 볼 수 있어 디자인 수정 때 편합니다. 로그인 이메일에 `admin` 이 들어가면 관리자, `pending` 이면 승인 대기, 그 외는 기사. 리포트 저장은 전송 없이 가짜 링크를 돌려줍니다.

@@ -25,8 +25,10 @@ export interface Request {
   extras: string;
   status: ReqStatus;
   checklist?: Checklist | null;   // 작업 전/후 체크리스트 완료 기록 (v11)
-  assignee_id: string | null;
+  assignee_id: string | null;      // 정(대표) 기사 — v18 부터 2인 1조: 부 기사는 assignee2_*
   assignee_name: string | null;
+  assignee2_id?: string | null;    // 부(동행) 기사 (v18)
+  assignee2_name?: string | null;
   submitted_at: string;
   created_by: string | null;
   deleted_at: string | null;
@@ -36,8 +38,15 @@ export interface Request {
   completed_at: string | null; // 처음 완료된 시각 (DB 트리거가 찍고 이후 고정)
 }
 
+/** 2인 1조 팀 (v18): lead = 정, sub = 부(선택) */
+export interface TechRef { id: string; name: string; phone: string; email: string | null; role: string }
+export interface Team { lead: { id: string | null; name: string | null }; sub?: { id: string | null; name: string | null } | null }
+/** 담당 표시 "정 김성동 · 부 민동기" (부 없으면 이름만) */
+export const teamLabel = (r: { assignee_name: string | null; assignee2_name?: string | null }) =>
+  r.assignee_name ? (r.assignee2_name ? `정 ${r.assignee_name} · 부 ${r.assignee2_name}` : r.assignee_name) : '';
+
 /** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일 */
-export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' | 'other' }   // other(v17) = 다른 단지 시공일, reason = 그 단지명
+export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' }
 
 /** 시공 완료 결과값 — 리포트 저장 때 requests.record 에 보관 (사진 제외) */
 export interface RecordData {
@@ -70,7 +79,7 @@ export const sizeLabels = (o: SizeOption) => hasHeat(o) ? [`${o.size} 난방배�
 export interface ApartmentInfo { address: string; households: number | null; built_year: number | null; heating: string; ad_cost: number }
 export const HEATINGS = ['개별난방', '지역난방', '중앙난방'];
 export const EMPTY_APT_INFO: ApartmentInfo = { address: '', households: null, built_year: null, heating: '', ad_cost: 0 };
-export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string }
+export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; tech_ids: string[]; created_at: string }   // tech_ids(v18): 담당 기사 profiles.id — 이 기사들만 이 단지 신청을 봄
 export interface ApartmentPublic { name: string; sizes: SizeOption[] }
 
 /** 사진 슬롯: 계통(s=수도, h=난방) × 녹물(dirty)/깨끗한 물(clean) */
@@ -100,7 +109,6 @@ export interface SlotStatus {
   closed: string | null;
   capacity: number;
   slots: Record<string, number>;   // "9:00~11:00": 현재 접수 건수
-  other_apt?: string | null;       // 26차(v17): 그 날 이미 다른 단지의 신청이 있으면 그 단지 이름 (하루 한 단지 규칙 — closed 에 문구도 들어옴)
 }
 
 export interface RequestInput {
@@ -128,7 +136,8 @@ export interface Api {
   // requests
   listRequests(): Promise<Request[]>;
   subscribeRequests(cb: () => void): () => void;
-  setRequestStatus(id: string, status: ReqStatus, assignee?: { id: string | null; name: string | null }): Promise<void>;   // 접수완료·출동중이면 assignee 지정, 신규면 해제
+  setRequestStatus(id: string, status: ReqStatus, team?: Team): Promise<void>;   // 접수완료·출동중에 team 을 주면 정·부 지정(안 주면 유지), 신규면 해제
+  listTechs(): Promise<TechRef[]>;   // 승인된 기사·관리자(동행 기사 선택용, v18 list_techs) — 승인 사용자 누구나
   saveChecklist(id: string, kind: 'pre' | 'post', done: ChecklistDone): Promise<void>;   // 체크리스트 완료 기록 저장(기존 기록과 병합)
   completeRequest(id: string, reportUrl: string | null, record: RecordData): Promise<void>;
   /** 관리자: 완료 기록 결과값 수정 (구글 시트·PDF 갱신은 lib/google.updateReport 로 별도) */
@@ -137,8 +146,8 @@ export interface Api {
   /** 로그인 없는 신청 페이지(#/apply) — 서버 함수 submit_public_request 호출, 신청 id 반환 */
   submitPublicRequest(input: RequestInput): Promise<string>;
   /** 신청 페이지: 날짜별 접수 가능 여부·시간대별 건수 */
-  getSlotStatus(day: string, apt?: string): Promise<SlotStatus>;   // apt 를 주면 "하루 한 단지" 검사(v17): 다른 단지 건이 있는 날은 closed
-  updateRequest(id: string, input: Partial<RequestInput> & { status?: ReqStatus; assignee_name?: string | null; assignee_id?: string | null }): Promise<void>;
+  getSlotStatus(day: string, apt?: string): Promise<SlotStatus>;   // apt 를 주면 그 단지 건만 세어 시간대 정원 판단(v18) — 다른 단지끼리는 같은 시간대도 가능
+  updateRequest(id: string, input: Partial<RequestInput> & { status?: ReqStatus; assignee_name?: string | null; assignee_id?: string | null; assignee2_name?: string | null; assignee2_id?: string | null }): Promise<void>;
   deleteRequest(id: string): Promise<void>;
 
   // 단지 목록
@@ -148,10 +157,10 @@ export interface Api {
   listClosedDays(): Promise<ClosedDay[]>;               // 승인 사용자: 전체(지난 날짜 포함, 화면에서 오늘 이후만 표시)
   addClosedDay(day: string, reason: string): Promise<void>;   // 관리자 (같은 날짜면 사유 덮어씀)
   removeClosedDay(day: string): Promise<void>;          // 관리자
-  publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일(+apt 를 주면 다른 단지 시공일, v17) — 신청 페이지 날짜 칩 회색
+  publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일 — 신청 페이지 날짜 칩 회색 (apt 는 v17 호환용, 미사용)
   adminListApartments(): Promise<Apartment[]>;
-  addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
-  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;
+  addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[]; tech_ids?: string[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격·담당 기사를 한 번에
+  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[]; tech_ids?: string[] }): Promise<void>;
   deleteApartment(id: string): Promise<void>;   // 접수 중지 상태에서만 (화면에서 막음)
 
   // admin

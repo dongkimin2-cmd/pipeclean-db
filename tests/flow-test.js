@@ -114,7 +114,11 @@ const base = process.argv[2];
   await page.click('.req.st-신규 >> text=메모 수정'); await page.waitForTimeout(200);
   await page.fill('.schedit textarea[aria-label="메모"]', '주차는 지하 2층'); await page.click('.schedit button:has-text("메모 저장")'); await page.waitForTimeout(400);
   out.reqMemoAfterEdit = await page.locator('.req.st-신규 >> .rmeta').first().textContent().then(x => x.replace(/\s+/g, ' '));
-  await page.click('.req.st-신규 >> text=접수'); await page.waitForTimeout(400);
+  // 28차: 접수 → 정(기본 나)·부(선택) 패널 → 부 = 민동기 → 접수 확정. 부는 비워도 됨(혼자 출동)
+  await page.click('.req.st-신규 >> text=접수'); await page.waitForTimeout(300);
+  out.acceptPanel = { lead: await page.locator('.acceptpanel select[aria-label="정 기사"] option:checked').textContent(), subOpts: await page.locator('.acceptpanel select[aria-label="부 기사"] option').allTextContents() };
+  await page.selectOption('.acceptpanel select[aria-label="부 기사"]', 'u-min');
+  await page.click('.acceptpanel button:has-text("접수 확정")'); await page.waitForTimeout(400);
   out.newCardsAfter = await page.locator('.dslot.has.st-신규, .dnoslot.st-신규').count();
   // 3. 진행 중: 접수완료 카드 → [출동 · 작업 전 체크] → 13개 모두 확인해야 버튼 활성 → 출동중 → [완료 · 작업 후 체크] 15개 → 작업 리포트 작성
   await page.click('nav button >> nth=0'); await page.waitForTimeout(300);
@@ -254,6 +258,28 @@ const base = process.argv[2];
   await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await gotoSlot();
   out.oddEditSaved = (await page.locator('.dslot.has[aria-label*="106동"]').first().getAttribute('aria-label').catch(() => null));
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200); await backToThisWeek();
+  // 28차: 관리자 수동 추가 — "직접 입력"(미등록 주택) + 담당 기사 정 지정 → 저장 때 접수완료로 배정
+  await page.click('button:has-text("신청 추가")'); await page.waitForTimeout(300);
+  out.modeTabs = await page.locator('form.narrow .modetabs button').allTextContents();
+  await page.click('form.narrow .modetabs button:has-text("직접 입력")'); await page.waitForTimeout(200);
+  const directDate = fmt(new Date(Date.now() + 86400000 * 40));
+  await page.fill('form.narrow input[aria-label="주소 직접 입력"]', '평촌동 123-4 OO빌라 201호'); await page.fill('form.narrow .phonewrap input', '55556666');
+  await page.fill('form.narrow input[aria-label="평형·가격 직접 입력"]', '단독주택 수도+난방(450,000원)'); await page.fill('form.narrow input[aria-label="시공 날짜 직접 입력"]', directDate);
+  await page.click('form.narrow .opt:has-text("시간 미정")'); await page.fill('form.narrow textarea[aria-label="메모 직접 입력"]', '대문 옆 계량기');
+  await page.selectOption('form.narrow select[aria-label="정 기사"]', 'u-kim'); await page.selectOption('form.narrow select[aria-label="부 기사"]', 'u-min');
+  out.directSubOpts = await page.locator('form.narrow select[aria-label="부 기사"] option').allTextContents();   // 정(김성동)은 부 목록에서 빠짐
+  await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(500);
+  out.directToast = await page.textContent('.toast').catch(() => null);
+  await page.click('.statfilter button:has-text("접수완료")'); await page.waitForTimeout(300);
+  await page.fill('.toolbar input.search', 'OO빌라'); await page.waitForTimeout(200);
+  for (let i = 0; i < 3 && !(await page.locator('.dnoslot, .dslot.has').count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
+  out.directRow = await page.locator('.dnoslot, .dslot.has').first().textContent().then(x => x.replace(/\s+/g, ' ')).catch(() => null);   // 시간 미정 → 행 아래 한 줄
+  await page.click('.dnoslot >> nth=0'); await page.waitForTimeout(250);
+  out.directCard = { pill: await page.locator('.req .pill').first().textContent(), addr: await page.textContent('.req .rname') };   // "접수완료 · 정 김성동 · 부 민동기"
+  const directId = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.find(r => r.addr.includes('OO빌라'))?.id));
+  await page.evaluate(id => window.__mockApi.deleteRequest(id), directId);
+  await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200); await backToThisWeek();
+  await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300);
   // 8. 기사 관리: 검색·필터·정렬
   await page.click('nav button:has-text("기사 관리")'); await page.waitForTimeout(400);
   out.techsAll = await page.locator('.techlist .tech').count();
@@ -283,7 +309,9 @@ const base = process.argv[2];
   await page.click('nav button:has-text("현황")'); await page.waitForTimeout(700);
   out.statsHash = page.url().split('#')[1];
   out.statsPeriods = await page.locator('.period button').allTextContents();
-  out.statsPeriodOn = await page.textContent('.period button.on');
+  out.statsPeriodOn = await page.textContent('.period button.on');   // 28차: 기본 주간
+  out.statsTechTable = { head: await page.locator('.techtable thead th').allTextContents(), rows: await page.locator('.techtable tbody tr').evaluateAll(rs => rs.map(r => [...r.querySelectorAll('td')].map(t => t.textContent))) };
+  out.statsFirstBlock = await page.locator('.stats > .chart, .stats > .kpis').first().evaluate(el => el.className);   // 기사별 표가 지표 카드보다 위
   out.statsKpis = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('small').textContent + ':' + k.querySelector('b').textContent + ' (' + k.querySelector('.kchg').textContent.trim() + ')'));
   out.statsCharts = await page.locator('.charts .chart h3').evaluateAll(hs => hs.map(h => h.firstChild.textContent.trim()));
   out.statsCanvas = await page.locator('.charts canvas').count();
@@ -333,6 +361,11 @@ const base = process.argv[2];
   await page.fill('.size-row input[aria-label="평형"]', '30평형'); await page.fill('.size-row input[aria-label="가격"]', '350000');
   await page.click('.sizes-editor button:has-text("평형·가격 저장")'); await page.waitForTimeout(400);
   out.sizesSavedBtn = await page.textContent('.tech:has-text("테스트아파트") button:has-text("평형·가격")').catch(() => null);
+  // 28차: 단지 담당 기사 — 단지 정보에서 김성동 체크 → 저장 → 목록에 "담당 기사 김성동"
+  out.aptTechBefore = await page.locator('.tech:has-text("테스트아파트") .apttech').textContent();
+  await page.click('.tech:has-text("테스트아파트") button:has-text("단지 정보")'); await page.waitForTimeout(200);
+  await page.click('.techchecks label:has-text("김성동")'); await page.click('.sizes-editor button:has-text("단지 정보 저장")'); await page.waitForTimeout(400);
+  out.aptTechAfter = await page.locator('.tech:has-text("테스트아파트") .apttech').textContent();
   await page.fill('.card input[aria-label="단지 검색"]', '테스트'); await page.waitForTimeout(200); out.aptSearch = await page.locator('.tech .tname').allTextContents();
   await page.fill('.card input[aria-label="단지 검색"]', ''); await page.selectOption('.card select[aria-label="단지 필터"]', 'nosize'); await page.waitForTimeout(200); out.aptNoSize = await page.locator('.tech .tname').allTextContents();
   await page.selectOption('.card select[aria-label="단지 필터"]', 'all'); await page.waitForTimeout(200);
@@ -385,12 +418,14 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '테스트아파트'); await page.waitForTimeout(200);
   out.applySizesTestApt = await page.locator('fieldset.opts').nth(0).locator('.opt').allTextContents();   // 25차: ["30평형 난방배관만200,000원", "30평형 수도+난방배관350,000원"]
   await page.click('fieldset.opts >> nth=0 >> .opt:has-text("난방배관만")'); out.applyHeatPicked = await page.inputValue('input[name=size]:checked');
-  // 26차(v17): 하루 한 단지 — ymd 에는 인덕원 건이 있으므로 테스트아파트에서는 그 날 칩이 회색(title "마감", 다른 단지명은 고객에게 안 보임), 현황 closed, 서버 접수도 거절
+  // 28차(v18): 하루 한 단지 규칙 해제 + 시간대 정원은 단지별 — ymd 에 인덕원 건이 있어도 테스트아파트는 그 날·그 시간대에 접수 가능
   await page.fill('.unitwrap input.dong', '101'); await page.fill('.unitwrap input.ho', '101'); await page.fill('.phonewrap input', '88881111'); await page.click('button[type=submit]'); await page.waitForTimeout(500);   // → 2단계(날짜 칩)
-  out.otherAptChip = await page.locator(`.datestrip .day[aria-label="${ymd}"]`).evaluate(b => ({ cls: b.className, disabled: b.disabled, title: b.title }));
-  out.otherAptStatus = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => ({ closed: s.closed, other: s.other_apt })), [ymd, '테스트아파트']);
-  out.otherAptSubmit = await page.evaluate(w => window.__mockApi.submitPublicRequest({ name: '', phone: '010-8888-1111', addr: '테스트아파트 101동 101호', wish: w, extras: '평형·가격: 30평형 수도+난방배관(350,000원)' }).then(() => 'accepted').catch(e => e.message), ymd + ' 9:00~11:00');
-  out.sameAptStatus = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => s.closed), [ymd, '인덕원센트럴자이아파트']);   // 같은 단지는 그대로 열림
+  out.otherAptChip = await page.locator(`.datestrip .day[aria-label="${ymd}"]`).evaluate(b => ({ cls: b.className, disabled: b.disabled }));   // 기대: 회색 아님·선택 가능
+  out.otherAptStatus = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => ({ closed: s.closed, slots: s.slots })), [ymd, '테스트아파트']);   // 기대: closed null, 인덕원이 찬 12~14·15~17 도 0
+  out.mainAptStatus = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => s.slots), [ymd, '인덕원센트럴자이아파트']);   // 인덕원은 12~14·15~17 각 1
+  const otherId = await page.evaluate(w => window.__mockApi.submitPublicRequest({ name: '', phone: '010-8888-1111', addr: '테스트아파트 101동 101호', wish: w, extras: '평형·가격: 30평형 수도+난방배관(350,000원)' }).then(id => id).catch(e => 'ERR ' + e.message), ymd + ' 12:00~14:00');
+  out.otherAptSubmit = String(otherId).startsWith('ERR') ? otherId : 'accepted';   // 인덕원이 12~14 를 쓰고 있어도 다른 단지라 접수됨
+  if (!String(otherId).startsWith('ERR')) await page.evaluate(id => window.__mockApi.deleteRequest(id), otherId);   // 뒤 검사에 영향 없게 정리
   await page.click('.apply-head .linkbtn'); await page.waitForTimeout(300);   // ‹ → 1단계로 (같은 해시로 goto 하면 SPA 가 안 움직임)
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();

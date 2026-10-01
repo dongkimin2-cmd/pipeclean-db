@@ -33,7 +33,7 @@ var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 �
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
 var REQUEST_SHEET_NAME = '배관세정 신청 목록'; // 신청 목록 시트 이름 (리포트 폴더 안에 자동 생성)
 var REQUEST_SHEET_ID = '';
-var SCRIPT_VERSION = 'v18';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var SCRIPT_VERSION = 'v19';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 // v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
 var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
@@ -87,7 +87,7 @@ function createDispatchEvent(d) {
     '시공 일시: ' + (d.wish || '-'),
     '평형·가격: ' + (ex.size || '-'),
     ex.rest ? '메모/항목: ' + ex.rest : '',
-    '담당 기사: ' + (d.tech || '-') + (d.techPhone ? ' (' + d.techPhone + ')' : ''),
+    '담당 기사: ' + (d.tech2 ? '정 ' : '') + (d.tech || '-') + (d.techPhone ? ' (' + d.techPhone + ')' : '') + (d.tech2 ? ' · 부 ' + d.tech2 + (d.techPhone2 ? ' (' + d.techPhone2 + ')' : '') : ''),   // v19: 2인 1조 정·부
     d.submittedAt ? '접수 시각: ' + d.submittedAt : '',
     '',
     '(배관세정 앱 · 출동 시작 시 자동 등록)',
@@ -96,11 +96,12 @@ function createDispatchEvent(d) {
   // 희망 방문 "2026-09-15" → 그 날짜 종일 일정, "2026-09-15 11:00~13:00" → 그 시간대 일정, 그 외 → 오늘 종일 일정
   var w = parseWish(d.wish);
   var opt = { description: desc, location: d.addr || '' };
-  if (d.techEmail && /@/.test(d.techEmail)) { opt.guests = d.techEmail; opt.sendInvites = true; }
+  var guests = [d.techEmail, d.techEmail2].filter(function (e) { return e && /@/.test(e); });   // v19: 정·부 둘 다 초대
+  if (guests.length) { opt.guests = guests.join(','); opt.sendInvites = true; }
   if (w.start && w.end) calendar().createEvent(title, w.start, w.end, opt);
   else calendar().createAllDayEvent(title, w.date || new Date(), opt);
   // 신청 목록 시트의 상태·담당 기사 갱신 (행이 없으면 만들지 않음)
-  if (d.reqId) { try { patchRequestRow(d.reqId, { '상태': '접수완료', '담당 기사': d.tech || '' }); } catch (e) { /* 무시 */ } }   // v15: 접수 시점에 일정을 만들므로 상태는 '접수완료' (출동중은 앱이 request_sync 로 갱신)
+  if (d.reqId) { try { patchRequestRow(d.reqId, { '상태': '접수완료', '담당 기사': (d.tech || '') + (d.tech2 ? ' · ' + d.tech2 : '') }); } catch (e) { /* 무시 */ } }   // v15: 접수 시점에 일정을 만들므로 상태는 '접수완료' (출동중은 앱이 request_sync 로 갱신)
 }
 function substrTime(wish) { var m = /\d{4}-\d{2}-\d{2}\s+(.+)$/.exec(String(wish || '')); return m ? m[1] : ''; }
 /** "평형·가격: 25평형(300,000원) · 메모: …" → { size, rest } */

@@ -556,3 +556,16 @@ form.narrow h3 .preset{font-weight:600;color:var(--muted);font-size:13px}
   .size-row .btn.sm{grid-row:2;justify-self:end;height:30px;padding:0 10px}
   .size-row .btn.sm[aria-label="위로"]{grid-column:1} .size-row .btn.sm[aria-label="아래로"]{grid-column:2;justify-self:start} .size-row .btn.sm[aria-label="삭제"]{grid-column:3}
 }
+/* 28차: 단지가 여럿일 때 칸에 짧은 단지명 한 줄 */
+.dslot .a{font-size:9.5px;font-weight:700;color:#5B6B7C;line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+
+/* ---- 28차: 2인 1조 정·부 선택, 담당 기사 체크, 입력 방식 탭, 직접 입력 ---- */
+.teampick{display:grid;grid-template-columns:1fr 1fr;gap:8px} .teampick label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:700;color:var(--ink2)} .teampick select{font:inherit;padding:9px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface)}
+@media (max-width:359px){.teampick{grid-template-columns:1fr}}
+.acceptpanel{margin:8px 0 0;padding:12px 14px;background:#F3F8FC;border:1.5px solid #CFE3F2}
+.techchecks{display:flex;flex-wrap:wrap;gap:6px} .techchecks .opt{padding:7px 12px;gap:6px} .techchecks .opt input{position:absolute;opacity:0;width:0;height:0} .techchecks .opt small{color:var(--muted);font-weight:500}
+.apttech{margin-top:2px} .apttech.warn-text{color:#96382E}
+.modetabs{display:flex;gap:6px;margin:0 0 12px} .modetabs button{flex:1;font:inherit;font-size:13px;font-weight:700;padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink2);cursor:pointer} .modetabs button.on{background:var(--deep);border-color:var(--deep);color:#fff}
+.direct textarea{width:100%;font:inherit;padding:9px 10px;border-radius:10px;border:1.5px solid var(--line);resize:vertical}
+.techtable{margin-bottom:12px} .techtable td b{font-weight:800}
+label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--ink2);margin:-4px 0 12px} label.keep input{width:18px;height:18px;accent-color:var(--deep)} label.keep small{font-weight:400;color:var(--muted)}

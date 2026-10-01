@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, isMock } from '../api';
 import { fmtPhone } from '../lib/format';
+import { keepLogin, setKeepLogin } from '../lib/authStorage';
 import { PhoneInput } from '../components/RequestFields';
 
 /** 로그인 — 기본은 이메일+비밀번호. 기사 가입은 Gmail 로 고정(아이디만 입력, @gmail.com 자동) — 출동 일정이 그 주소의 구글 캘린더로 초대됨.
@@ -14,6 +15,7 @@ export default function Login() {
   const signupEmail = gid.trim().toLowerCase() + '@gmail.com';
   const [pw, setPw] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [keep, setKeep] = useState(keepLogin());   // 28차 로그인 유지(기본 켜짐)
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export default function Login() {
     setBusy(true);
     try {
       if (mode === 'up') await api.signUp(signupEmail, pw, name.trim(), fmtPhone(digits));
-      else await api.signIn(email.trim(), pw);
+      else { setKeepLogin(keep); await api.signIn(email.trim(), pw); }
     } catch (ex) {
       const m = (ex as Error).message;
       setErr(/invalid login/i.test(m) ? '이메일 또는 비밀번호가 올바르지 않습니다'
@@ -80,6 +82,7 @@ export default function Login() {
               <button type="button" className="pweye" onClick={() => setShowPw(v => !v)} aria-label={showPw ? '비밀번호 숨기기' : '비밀번호 보기'} title={showPw ? '숨기기' : '보기'}>{showPw ? '숨김' : '보기'}</button>
             </div>
           </div>
+          {mode !== 'up' && <label className="keep"><input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} />로그인 유지 <small>(끄면 브라우저 탭을 닫을 때 로그아웃)</small></label>}
           <button className="btn" type="submit" disabled={busy}>{busy ? '처리 중…' : mode === 'up' ? '가입 신청' : '로그인'}</button>
         </form>
         <div className="switch">

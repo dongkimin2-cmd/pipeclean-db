@@ -4,12 +4,13 @@ import { DayGrid } from '../components/DayGrid';
 import { MemoEditor } from '../components/JobList';
 import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
-import RequestFields, { EMPTY_FIELDS, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
+import RequestFields, { DateStrip, EMPTY_FIELDS, MEMO_MAX, PhoneInput, TIMES, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
+import { TeamPicker, teamOf, useTechs } from '../components/TeamPicker';
 import { useMe } from '../lib/auth';
-import { addDispatchEvent, googleEnabled, syncRequests, toRow } from '../lib/google';
+import { addDispatchEvent, googleEnabled, soloTeam, syncRequests, toRow } from '../lib/google';
 import { useRequests } from '../lib/data';
 import { fmtTs, fmtWish, today } from '../lib/format';
-import type { ReqStatus, Request } from '../lib/types';
+import type { ReqStatus, Request, RequestInput, SlotStatus, Team } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 export default function Requests() {
@@ -51,11 +52,17 @@ export default function Requests() {
   const count = (st: '신규' | '접수완료' | '출동중') => requests.filter(r => r.status === st).length;
   const todayCount = requests.filter(r => r.status !== '완료' && r.wish.startsWith(today())).length;   // 오늘 방문 예정
 
-  /** 접수: 신규 → 접수완료(담당 = 나). 출동은 '진행 중' 탭에서 작업 전 체크리스트를 마친 뒤 */
+  /** 접수(28차, 2인 1조): 신규 → 접수완료. "접수" 를 누르면 정(기본 = 나)·부(선택) 를 고르는 패널이 열리고 확정하면 저장. 출동은 '진행 중' 탭에서 작업 전 체크리스트를 마친 뒤 */
+  const techs = useTechs();
+  const [acceptOf, setAcceptOf] = useState<string | null>(null);   // 팀 지정 패널이 열린 건
+  const [team, setTeam] = useState<Team>({ lead: { id: me.id, name: me.name }, sub: null });
+  const openAccept = (r: Request) => { setTeam({ lead: { id: me.id, name: me.name }, sub: null }); setAcceptOf(acceptOf === r.id ? null : r.id); };
   async function accept(r: Request) {
+    if (!team.lead.id) return toast('정(대표) 기사를 선택하세요');
     try {
-      await api.setRequestStatus(r.id, '접수완료', { id: me.id, name: me.name }); await reload();
-      addDispatchEvent(r, me);   // 관리자 캘린더 일정 + 내 구글 캘린더 초대 (설정된 경우, 실패해도 무시)
+      await api.setRequestStatus(r.id, '접수완료', team); await reload(); setAcceptOf(null);
+      const tm = teamOf({ ...r, assignee_id: team.lead.id, assignee_name: team.lead.name, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null }, techs);
+      addDispatchEvent(r, tm.lead ? { lead: tm.lead, sub: tm.sub } : soloTeam(me));   // 관리자 캘린더 일정 + 정·부 구글 캘린더 초대 (설정된 경우, 실패해도 무시)
       void syncOne(r.id);        // 신청 목록 시트 상태 '접수완료'
       toast(googleEnabled ? (admin ? '접수완료 · 캘린더에 일정이 초대됩니다' : "'진행 중' 탭에 추가 · 캘린더에 일정이 초대됩니다") : (admin ? '접수완료로 바뀌었습니다' : "'진행 중' 탭에 추가되었습니다"));
     }
@@ -105,7 +112,7 @@ export default function Requests() {
         onDateClick={admin ? toggleClosed : undefined}
         onEmptyClick={admin ? (d, time) => { setEditing({ date: d, time }); setOpen(null); } : undefined}
         setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
-        onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); }}
+        onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); setAcceptOf(null); }}
         detail={(r, info) => <>
           {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 {admin ? (r.status === '신규' ? '아래 "수정"에서 ' : "기사 '진행 중' 탭 일정 수정으로 ") : '관리자가 '}시공 일정을 조정하세요</div>}
           <RequestCard r={r} showAssignee={admin} actions={admin ? <>
@@ -113,10 +120,17 @@ export default function Requests() {
             {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
             <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
           </> : <>
-            {r.status === '신규' && <button className="btn sm full" onClick={() => accept(r)}>접수</button>}
+            {r.status === '신규' && <button className="btn sm full" onClick={() => openAccept(r)} aria-expanded={acceptOf === r.id}>{acceptOf === r.id ? '접수 취소' : '접수'}</button>}
             <button className="btn sm ghost" onClick={() => setMemoOf(memoOf === r.id ? null : r.id)}>{memoOf === r.id ? '메모 취소' : '메모 수정'}</button>
             <MapLink addr={r.addr} />
           </>} />
+          {acceptOf === r.id && r.status === '신규' && (
+            <div className="card acceptpanel">
+              <div className="note" style={{ marginTop: 0 }}>출동 팀을 정하고 접수합니다. 혼자 출동하면 부는 비워 두세요.</div>
+              <TeamPicker techs={techs} team={team} onChange={setTeam} />
+              <div className="row" style={{ marginTop: 10 }}><button className="btn sm" onClick={() => accept(r)}>접수 확정</button><button className="btn sm ghost" onClick={() => setAcceptOf(null)}>취소</button></div>
+            </div>
+          )}
           {memoOf === r.id && <MemoEditor r={r} busy={memoBusy} onSave={x => saveMemo(r, x)} onCancel={() => setMemoOf(null)} />}
         </>} />
     </section>
@@ -131,27 +145,42 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
   const r = isNew ? null : target as Request;
   const preset = isNew ? target as NewPreset : {};
   const { toast } = useUi();
+  const techs = useTechs();
   const [f, setF] = useState<ReqFields>(r ? parseRequest(r) : { ...EMPTY_FIELDS, date: preset.date ?? '', time: preset.time ?? '' });
+  // 옛 형식(단지명+동·호수로 안 읽히는 주소)이거나 등록 단지가 아닌 주소 → "직접 입력" 모드로 연다 (28차)
+  const legacy = !!r && (!f.dong || !f.ho) && !!r.addr;
+  const [mode, setMode] = useState<'list' | 'direct'>(legacy ? 'direct' : 'list');
+  const [d, setD] = useState<DirectFields>(r ? parseDirect(r) : { addr: '', phone: '', size: '', date: preset.date ?? '', time: preset.time ?? '', memo: '' });
   const formRef = useRef<HTMLFormElement>(null);
   // 격자 칸에서 열린 폼은 화면 위쪽에 있으므로 폼으로 스크롤
   useEffect(() => { if (preset.date) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [status, setStatus] = useState<ReqStatus>(r?.status ?? '신규');
-  const [assignee, setAssignee] = useState(r?.assignee_name ?? '');
+  // 28차: 담당 기사 정·부 — 둘 다 선택(혼자 출동도 있음). 정을 고르면 신규 → 접수완료
+  const [team, setTeam] = useState<Team>({ lead: { id: r?.assignee_id ?? null, name: r?.assignee_name ?? null }, sub: r?.assignee2_id ? { id: r.assignee2_id, name: r.assignee2_name ?? null } : null });
   const [busy, setBusy] = useState(false);
-  const slot = useSlotStatus(f.date, f.apt);
-  // 옛 형식(단지명+동·호수로 안 읽히는 주소)은 되돌려 읽지 못하므로 안내
-  const legacy = !!r && (!f.dong || !f.ho) && !!r.addr;
+  const slot = useSlotStatus(mode === 'list' ? f.date : d.date, mode === 'list' ? f.apt : '');
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const v = validateFields(f); if (v) return toast(v);
+    let input: RequestInput;
+    if (mode === 'list') { const v = validateFields(f); if (v) return toast(v); input = toInput(f, { keepExtras: r?.extras }); }
+    else { const v = validateDirect(d); if (v) return toast(v); input = toDirectInput(d, r?.extras); }
+    const lead = team.lead.id ? team.lead : null;
+    const st: ReqStatus = status === '신규' && lead ? '접수완료' : status;
+    const assign = st === '신규' || !lead
+      ? { assignee_id: null, assignee_name: null, assignee2_id: null, assignee2_name: null }
+      : { assignee_id: lead.id, assignee_name: lead.name, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null };
     setBusy(true);
     try {
-      const input = toInput(f, { keepExtras: r?.extras });
       let id = r?.id ?? '';
-      if (isNew) id = (await api.createRequest(input)).id;
-      else await api.updateRequest(r!.id, { ...input, status, assignee_name: assignee.trim() || null, ...(status === '신규' ? { assignee_id: null, assignee_name: null } : {}) });
-      toast(isNew ? '신청이 추가되었습니다' : '수정되었습니다'); onSaved(id);
+      if (isNew) { id = (await api.createRequest(input)).id; if (st !== '신규') await api.updateRequest(id, { status: st, ...assign }); }
+      else await api.updateRequest(r!.id, { ...input, status: st, ...assign });
+      // 정 기사를 새로 지정해 접수완료가 되면 캘린더 일정(정·부 초대)
+      if (lead && st === '접수완료' && (isNew || r!.status === '신규' || r!.assignee_id !== lead.id)) {
+        const tm = teamOf({ ...(r ?? ({} as Request)), ...input, id, assignee_id: lead.id, assignee_name: lead.name, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null, submitted_at: r?.submitted_at ?? new Date().toISOString() } as Request, techs);
+        if (tm.lead) void addDispatchEvent({ ...(r ?? ({} as Request)), ...input, id, submitted_at: r?.submitted_at ?? new Date().toISOString() } as Request, { lead: tm.lead, sub: tm.sub });
+      }
+      toast(isNew ? (st === '접수완료' ? `신청이 추가되고 ${lead!.name} 기사에게 배정되었습니다` : '신청이 추가되었습니다') : '수정되었습니다'); onSaved(id);
     } catch (ex) { toast('실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -159,15 +188,64 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
   return (
     <form className="card narrow" onSubmit={submit} noValidate ref={formRef}>
       <h3>{isNew ? '신청 수동 추가' : '신청 수정'}{isNew && preset.date && <small className="preset"> — {fmtWish(preset.date)} {preset.time}</small>}</h3>
-      {legacy && <div className="warn">기존 주소 "{r!.addr}" 는 동·호수 형식으로 읽지 못했습니다. 아래에 다시 입력하면 새 형식으로 저장됩니다.</div>}
-      <RequestFields f={f} setF={setF} status={slot.status} statusBusy={slot.busy} enforce={false} autoFocus={isNew} />
-      {!isNew && (
-        <div className="two" style={{ marginBottom: 14 }}>
-          <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)}><option>신규</option><option>접수완료</option><option>출동중</option></select></div>
-          <div><label>담당 기사 (선택)</label><input value={assignee} onChange={e => setAssignee(e.target.value)} placeholder="이름" /></div>
-        </div>
-      )}
-      <div className="row"><button className="btn sm" type="submit" disabled={busy}>저장</button><button className="btn sm ghost" type="button" onClick={onClose}>취소</button></div>
+      <div className="modetabs" role="tablist" aria-label="입력 방식">
+        <button type="button" role="tab" aria-selected={mode === 'list'} className={mode === 'list' ? 'on' : ''} onClick={() => setMode('list')}>등록 단지</button>
+        <button type="button" role="tab" aria-selected={mode === 'direct'} className={mode === 'direct' ? 'on' : ''} onClick={() => setMode('direct')}>직접 입력 (미등록 단지·주택)</button>
+      </div>
+      {legacy && mode === 'list' && <div className="warn">기존 주소 "{r!.addr}" 는 동·호수 형식으로 읽지 못했습니다. "직접 입력" 으로 그대로 두거나 아래에 다시 입력하세요.</div>}
+      {mode === 'list'
+        ? <RequestFields f={f} setF={setF} status={slot.status} statusBusy={slot.busy} enforce={false} autoFocus={isNew} />
+        : <DirectInput d={d} setD={setD} status={slot.status} />}
+      <div className="two" style={{ marginBottom: 10 }}>
+        <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)} aria-label="상태"><option>신규</option><option>접수완료</option><option>출동중</option></select></div>
+        <div className="note" style={{ alignSelf: 'end', margin: 0 }}>{team.lead.id ? (status === '신규' ? '정 기사를 지정하면 저장 때 접수완료로 바뀝니다' : '') : '기사를 지정하지 않으면 신청 목록에 신규로 남습니다'}</div>
+      </div>
+      <TeamPicker techs={techs} team={team} onChange={setTeam} leadLabel="담당 기사 정 (선택)" subLabel="부 (동행, 선택)" />
+      <div className="row" style={{ marginTop: 12 }}><button className="btn sm" type="submit" disabled={busy}>저장</button><button className="btn sm ghost" type="button" onClick={onClose}>취소</button></div>
     </form>
+  );
+}
+
+/* ---- 직접 입력(28차): 등록되지 않은 단지·주택 — 주소·연락처 자유 입력, 평형·가격은 글자 그대로(선택), 시간은 미정 가능 ---- */
+interface DirectFields { addr: string; phone: string; size: string; date: string; time: string; memo: string }
+function parseDirect(r: Request): DirectFields {
+  const w = /^(\d{4}-\d{2}-\d{2})(?:\s+(\S+))?/.exec(r.wish);
+  const sz = /평형·가격:\s*([^·]+)/.exec(r.extras); const mm = /메모:\s*(.+)$/.exec(r.extras);
+  return { addr: r.addr, phone: r.phone, size: sz ? sz[1].trim() : '', date: w ? w[1] : '', time: w?.[2] ?? '', memo: mm ? mm[1].trim() : '' };
+}
+function validateDirect(d: DirectFields): string | null {
+  if (d.addr.trim().length < 2) return '주소를 입력하세요 (예: 평촌동 123-4 단독주택, OO빌라 201호)';
+  const digits = d.phone.replace(/\D/g, '');
+  if (digits.length !== 11 || !/^010/.test(digits)) return '연락처 8자리를 모두 입력하세요 (010-0000-0000)';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return '시공 날짜를 선택하세요';
+  return null;
+}
+function toDirectInput(d: DirectFields, keepExtras?: string): RequestInput {
+  const parts: string[] = [];
+  const size = d.size.replace(/\s+/g, ' ').trim(); if (size) parts.push('평형·가격: ' + size);
+  (keepExtras ?? '').split(' · ').map(s => s.trim()).filter(s => s && !/^(평형·가격|메모):/.test(s)).forEach(s => parts.push(s));
+  const memo = d.memo.replace(/\s+/g, ' ').trim().slice(0, MEMO_MAX); if (memo) parts.push('메모: ' + memo);
+  return { name: '', phone: d.phone, addr: d.addr.replace(/\s+/g, ' ').trim(), wish: d.time ? `${d.date} ${d.time}` : d.date, extras: parts.join(' · ') };
+}
+function DirectInput({ d, setD, status }: { d: DirectFields; setD: (d: DirectFields) => void; status: SlotStatus | null }) {
+  const set = (k: keyof DirectFields, v: string) => setD({ ...d, [k]: v });
+  return (
+    <div className="direct">
+      <div className="field"><label>주소 <span className="req-mark">*</span></label>
+        <input value={d.addr} onChange={e => set('addr', e.target.value)} placeholder="예: 안양시 동안구 평촌동 123-4 OO빌라 201호" aria-label="주소 직접 입력" autoFocus /></div>
+      <div className="field"><label>연락처 <span className="req-mark">*</span></label><PhoneInput value={d.phone} onChange={v => set('phone', v)} /></div>
+      <div className="field"><label>평형·가격 <span style={{ fontWeight: 400 }}>(선택, 글자 그대로 저장)</span></label>
+        <input value={d.size} onChange={e => set('size', e.target.value)} placeholder="예: 32평형 수도+난방배관(380,000원)" aria-label="평형·가격 직접 입력" /></div>
+      <div className="field"><label>시공 날짜 <span className="req-mark">*</span></label>
+        <DateStrip value={d.date} onChange={v => set('date', v)} enforce={false} />
+        <input type="date" value={d.date} onChange={e => set('date', e.target.value)} aria-label="시공 날짜 직접 입력" style={{ marginTop: 6 }} />
+        {status?.closed && <div className="slot-closed">{status.closed} — 관리자는 그대로 저장할 수 있습니다</div>}</div>
+      <fieldset className="field opts"><legend>시간대 <span style={{ fontWeight: 400 }}>(선택)</span></legend>
+        <div className="optgrid">
+          {['', ...TIMES].map(t => <label key={t || 'none'} className={'opt' + (d.time === t ? ' on' : '')}><input type="radio" name="dtime" value={t} checked={d.time === t} onChange={() => set('time', t)} />{t || '시간 미정'}</label>)}
+        </div></fieldset>
+      <div className="field"><label>메모 <span style={{ fontWeight: 400 }}>(선택)</span></label>
+        <textarea value={d.memo} onChange={e => set('memo', e.target.value)} maxLength={MEMO_MAX} rows={2} placeholder="특이사항" aria-label="메모 직접 입력" /></div>
+    </div>
   );
 }

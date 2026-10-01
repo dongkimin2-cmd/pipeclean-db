@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Request } from '../lib/types';
+import { teamLabel, type Request } from '../lib/types';
 import { fmtTs, fmtWish, mapHref, telHref } from '../lib/format';
 
 export function MapLink({ addr }: { addr: string }) {
@@ -15,7 +15,7 @@ export default function RequestCard({ r, showAssignee, actions }: { r: Request; 
   return (
     <div className={'req st-' + r.status}>
       <div className="rtop">
-        <span className={'pill ' + pill}>{r.status}{showAssignee && r.assignee_name && r.status !== '신규' ? ` · ${r.assignee_name}` : ''}</span>
+        <span className={'pill ' + pill}>{r.status}{showAssignee && r.assignee_name && r.status !== '신규' ? ` · ${teamLabel(r)}` : ''}</span>
         <span className="rwhen">신청 {fmtTs(r.submitted_at).slice(5)} · {SOURCE[r.source] ?? r.source}</span>
       </div>
       {/* 이름은 받지 않음 — 주소가 카드 제목 */}
