@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
-import { googleEnabled, syncRequests, toRow } from '../lib/google';
 import { fmtWish, today } from '../lib/format';
 import { useTechs } from '../components/TeamPicker';
 import { EMPTY_APT_INFO, HEATINGS, sizeLabels, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption, type TechRef } from '../lib/types';
@@ -11,7 +10,6 @@ import { useUi } from '../lib/ui';
 /** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 구글 신청 목록 시트 동기화 */
 export default function Settings() {
   const { toast, confirm } = useUi();
-  const { requests } = useRequests();
   const [list, setList] = useState<Apartment[] | null>(null);
   const [name, setName] = useState('');
   const [info, setInfo] = useState<ApartmentInfo>(EMPTY_APT_INFO);   // 새 단지 정보(주소·세대 수·준공연도·난방·광고비)
@@ -21,7 +19,6 @@ export default function Settings() {
   const [addOpen, setAddOpen] = useState(false);   // '단지 추가' 를 누르면 입력란이 펼쳐짐
   const [infoId, setInfoId] = useState<string | null>(null);   // 단지 정보 편집 중인 단지
   const [busy, setBusy] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);   // 평형·가격 편집 중인 단지
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<'all' | 'active' | 'off' | 'nosize'>('all');
@@ -57,15 +54,6 @@ export default function Settings() {
     if (!await confirm(`"${a.name}" 단지를 삭제할까요? 이미 접수된 신청은 그대로 남지만, 그 신청을 수정할 때는 단지를 다시 골라야 합니다.`, '삭제')) return;
     try { await api.deleteApartment(a.id); toast('단지를 삭제했습니다'); await load(); }
     catch (ex) { toast('삭제 실패: ' + (ex as Error).message); }
-  }
-  async function syncAll() {
-    if (!await confirm(`앱의 신청 ${requests.length}건을 구글 '배관세정 신청 목록' 시트에 다시 보낼까요? (같은 건은 덮어쓰고 없는 건은 추가)`, '동기화')) return;
-    setSyncing(true);
-    try {
-      const res = await syncRequests(requests.map(r => toRow(r)), true);
-      toast(`시트 동기화 완료 — 추가 ${res.added ?? 0}건 · 갱신 ${res.updated ?? 0}건`);
-    } catch (ex) { toast('동기화 실패: ' + (ex as Error).message); }
-    finally { setSyncing(false); }
   }
 
   return (
@@ -121,12 +109,7 @@ export default function Settings() {
 
       <ClosedDaysCard />
 
-      <div className="card">
-        <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>구글 신청 목록 시트</h3>
-        <p className="note" style={{ margin: '0 0 12px' }}>신청이 접수·수정·출동·완료·삭제될 때마다 드라이브의 "배관세정 신청 목록" 시트에 자동 반영되고, 완료되거나 삭제되면 그 행은 시트에서 지워집니다(완료 건은 시공 기록 시트에서 관리). 빠진 건이 있으면 아래 버튼으로 전체를 다시 보냅니다.</p>
-        <button className="btn sm" onClick={syncAll} disabled={syncing || !googleEnabled}>{syncing ? '보내는 중…' : `시트 동기화 (${requests.length}건)`}</button>
-        {!googleEnabled && <p className="note">구글 연동(VITE_CAL_WEBHOOK_URL)이 설정되지 않았습니다.</p>}
-      </div>
+
     </section>
   );
 }

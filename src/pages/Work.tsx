@@ -8,7 +8,7 @@ import { TIMES } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { today } from '../lib/format';
-import { addDispatchEvent, soloTeam, syncRequests, toRow } from '../lib/google';
+import { addDispatchEvent, soloTeam } from '../lib/google';
 import { teamOf, useTechs } from '../components/TeamPicker';
 import type { ChecklistKind } from '../lib/checklist';
 import type { Request } from '../lib/types';
@@ -35,12 +35,9 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   const [busy, setBusy] = useState(false);
 
   /** 상태·일정이 바뀐 뒤 최신 행을 구글 '신청 목록' 시트에 반영 (실패해도 무시) */
-  async function syncAfter(id: string) {
-    try { const r = (await api.listRequests()).find(x => x.id === id); if (r) void syncRequests([toRow(r)]); } catch { /* 무시 */ }
-  }
   async function hold(r: Request) {
     if (!await confirm(`${r.addr} 건을 신청 목록(신규)으로 되돌릴까요? 담당이 해제됩니다.`, '되돌리기')) return;
-    try { await api.setRequestStatus(r.id, '신규'); await reload(); toast('신청 목록으로 되돌렸습니다'); setOpen(null); void syncAfter(r.id); }
+    try { await api.setRequestStatus(r.id, '신규'); await reload(); toast('신청 목록으로 되돌렸습니다'); setOpen(null); }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
   /** 체크리스트 모두 확인 → 기록 저장 후 다음 단계 */
@@ -50,7 +47,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
     try {
       await api.saveChecklist(r.id, kind, { done_at: new Date().toISOString(), by: me.name, items });
       // 28차: 팀(정·부)은 접수 때 정한 대로 유지 — 부 기사가 눌러도 정이 바뀌지 않음
-      if (kind === 'pre') { await api.setRequestStatus(r.id, '출동중'); await reload(); toast('출동 중으로 바뀌었습니다'); void syncAfter(r.id); setChk(null); }
+      if (kind === 'pre') { await api.setRequestStatus(r.id, '출동중'); await reload(); toast('출동 중으로 바뀌었습니다'); setChk(null); }
       else { await reload(); setChk(null); onStart({ ...r, checklist: { ...(r.checklist ?? {}), post: { done_at: '', by: me.name, items } } }); }
     } catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setBusy(false); }
@@ -61,7 +58,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
     try {
       await api.updateRequest(r.id, { wish, extras }); await reload();
       if (wish !== r.wish) { const tm = teamOf(r, techs); addDispatchEvent({ ...r, wish, extras }, tm.lead ? { lead: tm.lead, sub: tm.sub } : soloTeam(me), true); }
-      void syncAfter(r.id);
+     
       toast(wish !== r.wish ? '시공 일정을 바꿨습니다 — 캘린더 일정도 옮겨집니다' : '메모를 저장했습니다'); setEditing(null);
     } catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setBusy(false); }

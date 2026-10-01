@@ -1,6 +1,6 @@
 /**
  * 배관세정 앱 — 구글 워크스페이스 연동 웹 앱 (v12)
- *   · 신청 접수/수정 → '배관세정 신청 목록' 시트에 행 추가·갱신 (type:'request_sync', 앱이 신청 id 로 보냄)
+ *   · (v21 부터 꺼짐) 신청 접수/수정 → '배관세정 신청 목록' 시트 — REQUEST_SHEET_ENABLED=false: 신청 목록은 앱(Supabase)에만 두고 드라이브에 저장하지 않음. request_sync 는 알림 메일에만 쓰임
  *   · 신규 신청 알림 메일 (v17) → request_sync 행에 notify:true 가 있으면 NOTIFY_EMAIL 로 "[신규 신청] 주소" 메일 (앱 #/apply 접수 · 구글 폼 apps-script.gs 가 보냄, 같은 신청은 한 번만)
  *   · 출동 시작  → 관리자 캘린더에 일정 생성 + 담당 기사를 참석자로 초대 (기사 본인 구글 캘린더에 표시) + 신청 목록 상태 갱신
  *   · 시공 완료  → 드라이브에 사진·결과 리포트(PDF) 저장, 시공 기록 시트에 한 줄 추가, 완료 메일 발송, 출동 일정 삭제
@@ -33,7 +33,8 @@ var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 �
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
 var REQUEST_SHEET_NAME = '배관세정 신청 목록'; // 신청 목록 시트 이름 (리포트 폴더 안에 자동 생성)
 var REQUEST_SHEET_ID = '';
-var SCRIPT_VERSION = 'v20';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var REQUEST_SHEET_ENABLED = false;         // v21: 신청 목록 시트에 쓰지 않음 (true 로 바꾸면 예전처럼 행 추가·갱신·삭제)
+var SCRIPT_VERSION = 'v21';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 // v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
 var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
@@ -66,7 +67,7 @@ function doPost(e) {
 function pingInfo() {
   var info = { ok: true, version: SCRIPT_VERSION, notifyEmailSet: !!NOTIFY_EMAIL, calendarIdSet: !!CALENDAR_ID };
   try { info.mailQuota = MailApp.getRemainingDailyQuota(); } catch (err) { info.mailError = String(err); }
-  try { info.folderUrl = reportFolder().getUrl(); info.sheetUrl = reportSheet().getUrl(); info.requestSheetUrl = requestSheet().getUrl(); } catch (err) { info.driveError = String(err); }
+  try { info.folderUrl = reportFolder().getUrl(); info.sheetUrl = reportSheet().getUrl(); info.requestSheetUrl = REQUEST_SHEET_ENABLED ? requestSheet().getUrl() : '(v21: 사용 안 함)'; } catch (err) { info.driveError = String(err); }
   return info;
 }
 
@@ -101,7 +102,7 @@ function createDispatchEvent(d) {
   if (w.start && w.end) calendar().createEvent(title, w.start, w.end, opt);
   else calendar().createAllDayEvent(title, w.date || new Date(), opt);
   // 신청 목록 시트의 상태·담당 기사 갱신 (행이 없으면 만들지 않음)
-  if (d.reqId) { try { patchRequestRow(d.reqId, { '상태': '접수완료', '담당 기사': (d.tech || '') + (d.tech2 ? ' · ' + d.tech2 : '') }); } catch (e) { /* 무시 */ } }   // v15: 접수 시점에 일정을 만들므로 상태는 '접수완료' (출동중은 앱이 request_sync 로 갱신)
+  if (REQUEST_SHEET_ENABLED && d.reqId) { try { patchRequestRow(d.reqId, { '상태': '접수완료', '담당 기사': (d.tech || '') + (d.tech2 ? ' · ' + d.tech2 : '') }); } catch (e) { /* 무시 */ } }   // v15: 접수 시점에 일정을 만들므로 상태는 '접수완료' (출동중은 앱이 request_sync 로 갱신)
 }
 function substrTime(wish) { var m = /\d{4}-\d{2}-\d{2}\s+(.+)$/.exec(String(wish || '')); return m ? m[1] : ''; }
 /** "평형·가격: 25평형(300,000원) · 메모: …" → { size, rest } */
@@ -242,19 +243,21 @@ function patchRequestRow(id, patch) {
 function handleRequestSync(d) {
   var rows = d.rows || (d.row ? [d.row] : []);
   if (!rows.length) throw new Error('rows 가 비어 있습니다');
-  var sh = requestSheet().getSheets()[0];
-  var added = 0, updated = 0, deleted = 0;
+  var added = 0, updated = 0, deleted = 0, sheetUrl = '';
   // 삭제는 뒤에서부터 처리해야 행 번호가 밀리지 않음 → 삭제 건을 먼저 모아 행 번호 내림차순으로
   var dels = rows.filter(function (r) { return r && r.id && (r.deleted || r.status === '완료'); }), ups = rows.filter(function (r) { return r && r.id && !r.deleted && r.status !== '완료'; });
-  ups.forEach(function (r) { if (upsertRequestRow(sh, r) === 'added') added++; else updated++; });
-  dels.map(function (r) { return findRowById(sh, r.id); }).filter(Boolean).sort(function (a, b) { return b - a; })
-    .forEach(function (row) { sh.deleteRow(row); deleted++; });
+  if (REQUEST_SHEET_ENABLED) {   // v21: 기본 꺼짐 — 시트 없이 메일만
+    var sh = requestSheet().getSheets()[0]; sheetUrl = sh.getParent().getUrl();
+    ups.forEach(function (r) { if (upsertRequestRow(sh, r) === 'added') added++; else updated++; });
+    dels.map(function (r) { return findRowById(sh, r.id); }).filter(Boolean).sort(function (a, b) { return b - a; })
+      .forEach(function (row) { sh.deleteRow(row); deleted++; });
+  }
   // v17: 신규 신청 알림 — notify:true 인 신규 행만, 같은 신청 id 는 한 번만(6시간 캐시). 메일 실패는 시트 반영에 영향 없음
   var notified = 0, mailError = null;
   ups.filter(function (r) { return r.notify && r.status === '신규'; }).forEach(function (r) {
     try { if (sendNewRequestMail(r) === 'sent') notified++; } catch (err) { mailError = String(err); }
   });
-  var out = { ok: true, added: added, updated: updated, deleted: deleted, notified: notified, sheetUrl: sh.getParent().getUrl() };
+  var out = { ok: true, added: added, updated: updated, deleted: deleted, notified: notified, sheetUrl: sheetUrl, requestSheet: REQUEST_SHEET_ENABLED };
   if (mailError) out.mailError = mailError;
   return out;
 }
@@ -310,7 +313,7 @@ function handleReport(d) {
   var out = { ok: true, folderUrl: jobFolder.getUrl(), pdfUrl: pdfFile.getUrl(), sheetUrl: ss.getUrl(), photos: photoUrls };
   try { out.mail = sendCompleteMail(d, out); } catch (err) { out.mailError = String(err); }
   try { out.calendarRemoved = removeDispatchEvents(d); } catch (err2) { out.calendarError = String(err2); }
-  if (d.reqId) { try { var qs = requestSheet().getSheets()[0], qr = findRowById(qs, d.reqId); if (qr) qs.deleteRow(qr); } catch (err3) { /* 무시 */ } }   // 완료 → 신청 목록에서 제거
+  if (REQUEST_SHEET_ENABLED && d.reqId) { try { var qs = requestSheet().getSheets()[0], qr = findRowById(qs, d.reqId); if (qr) qs.deleteRow(qr); } catch (err3) { /* 무시 */ } }   // 완료 → 신청 목록에서 제거
   return out;
 }
 
@@ -365,7 +368,7 @@ function handleReportUpdate(d) {
     d.completionYear || '', d.material || '', d.memo || '',
     jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm') + ' (수정)', d.reqId || '', cell(num(d.price))];
   if (row) sh.getRange(row, 1, 1, vals.length).setValues([vals]); else sh.appendRow(vals);
-  if (d.reqId) { try { patchRequestRow(d.reqId, { '리포트 폴더': jobFolder.getUrl(), '담당 기사': d.tech || '' }); } catch (e) { /* 무시 */ } }
+  if (REQUEST_SHEET_ENABLED && d.reqId) { try { patchRequestRow(d.reqId, { '리포트 폴더': jobFolder.getUrl(), '담당 기사': d.tech || '' }); } catch (e) { /* 무시 */ } }
   return { ok: true, folderUrl: jobFolder.getUrl(), pdfUrl: pdfFile.getUrl(), sheetUrl: ss.getUrl(), row: row || 'appended', photos: Object.keys(photos) };
 }
 
@@ -502,8 +505,7 @@ function jsonOut(o) {
 function setupReports() {
   var f = reportFolder(), s = reportSheet();
   MailApp.getRemainingDailyQuota(); calendar().getName();
-  var q = requestSheet();
-  Logger.log('리포트 폴더: ' + f.getUrl() + '\n시공 기록 시트: ' + s.getUrl() + '\n신청 목록 시트: ' + q.getUrl() + '\n권한 승인 완료 — 이제 "배포 → 새 배포"를 진행하세요');
+  Logger.log('리포트 폴더: ' + f.getUrl() + '\n시공 기록 시트: ' + s.getUrl() + '\n신청 목록 시트: ' + (REQUEST_SHEET_ENABLED ? requestSheet().getUrl() : '사용 안 함(v21)') + '\n권한 승인 완료 — 이제 "배포 → 새 배포"를 진행하세요');
 }
 /** 리포트 저장 테스트 — 드라이브 폴더 "테스트 주소_…" 와 시트 한 줄이 생김 (확인 후 삭제) */
 function testReport() {

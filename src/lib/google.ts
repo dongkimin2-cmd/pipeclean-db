@@ -1,7 +1,7 @@
 /** 구글 워크스페이스 연동 (supabase/calendar-script.gs 웹 앱 호출)
  *   · 접수(접수완료) → 관리자 캘린더 일정 + 기사 초대 (fire-and-forget)
  *   · 시공 완료 → 드라이브(사진·PDF)·시트 저장 + 완료 메일 + 일정 삭제 (응답을 확인하고 실패하면 오류)
- *   · 신청 접수/수정/삭제 → '배관세정 신청 목록' 시트 행 추가·갱신 (syncRequests) · 공개 신청은 notify:true 로 신규 신청 메일까지 (스크립트 v17)
+ *   · 신규 신청 알림 메일(notifyNewRequest) — 30차부터 '배관세정 신청 목록' 시트 저장은 하지 않음(신청 목록은 앱(Supabase)에만) · 공개 신청은 notify:true 로 신규 신청 메일까지 (스크립트 v17)
  *   · 완료 기록 수정 → 시공 기록 시트 행 갱신 + PDF 재생성 (updateReport)
  *  환경변수 VITE_CAL_WEBHOOK_URL/VITE_CAL_WEBHOOK_TOKEN 이 없으면 캘린더는 조용히 꺼지고, 리포트 저장은 오류를 냄. */
 import { isMock } from '../api';
@@ -87,15 +87,10 @@ export const toRow = (r: Request, deleted = false): RequestRow => ({
   source: r.source, report_url: r.report_url, deleted,
 });
 
-/** 신청 행을 '배관세정 신청 목록' 시트에 추가/갱신. wait=false 면 결과를 기다리지 않음(실패해도 앱 동작에는 영향 없음) */
-export async function syncRequests(rows: RequestRow[], wait = false): Promise<{ ok: boolean; added?: number; updated?: number; sheetUrl?: string }> {
-  if (isMock) { await new Promise(r => setTimeout(r, 200)); return { ok: true, added: rows.length, updated: 0, sheetUrl: 'https://docs.google.com/spreadsheets/mock' }; }
-  if (!URL || !rows.length) return { ok: false };
-  if (!wait) {
-    try { void fetch(URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ type: 'request_sync', token: TOKEN, rows }) }); } catch { /* 무시 */ }
-    return { ok: true };
-  }
-  return post<{ ok: boolean; added: number; updated: number; sheetUrl: string }>({ type: 'request_sync', rows }, 120_000);
+/** 신규 신청 알림 메일(v17) — 앱 #/apply 첫 접수 때만. 스크립트 request_sync 경로를 그대로 쓰지만 v21 부터 시트에는 쓰지 않고 메일만 보냄 (30차: 신청 목록은 드라이브에 저장하지 않음) */
+export function notifyNewRequest(row: RequestRow): void {
+  if (isMock || !URL) return;
+  try { void fetch(URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ type: 'request_sync', token: TOKEN, rows: [{ ...row, notify: true }] }) }); } catch { /* 무시 */ }
 }
 
 /** 관리자가 완료 기록의 결과값을 수정 → 시공 기록 시트 행 갱신 + 기존 사진으로 PDF 재생성. 실패하면 throw */

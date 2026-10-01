@@ -367,7 +367,7 @@ const base = process.argv[2];
   await page.fill('.sizes-editor input[aria-label="준공연도"]', '2010'); await page.click('.sizes-editor button:has-text("단지 정보 저장")'); await page.waitForTimeout(400);
   out.aptMetaAfter = await page.locator('.tech:has-text("테스트아파트") .aptmeta').textContent();
   out.settingsAptsAfter = await page.locator('.tech .tname').allTextContents();
-  out.syncBtn = await page.textContent('button:has-text("시트 동기화")').catch(() => null);
+  out.syncBtn = await page.locator('button:has-text("시트 동기화")').count();   // 30차: 신청 목록 시트 동기화 카드 삭제 → 0
   // 단지별 평형·가격: 테스트아파트의 25평형을 30평형 350,000원으로 바꿈
   await page.click('.tech:has-text("테스트아파트") button:has-text("평형·가격")'); await page.waitForTimeout(200);
   await page.fill('.size-row input[aria-label="평형"]', '30평형'); await page.fill('.size-row input[aria-label="가격"]', '350000');

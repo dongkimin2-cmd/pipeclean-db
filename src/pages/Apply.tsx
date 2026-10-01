@@ -4,7 +4,7 @@ import RequestFields, { EMPTY_FIELDS, cleanPromo, toInput, useApartments, useSlo
 import { today } from '../lib/format';
 import { CheckIcon } from '../components/Logo';
 import { go, useHash } from '../lib/router';
-import { syncRequests } from '../lib/google';
+import { notifyNewRequest } from '../lib/google';
 
 /**
  * 공개 신청 페이지 (#/apply) — 로그인 없이 누구나 접수. 입력 칸은 components/RequestFields (관리자 추가/수정과 공용)
@@ -70,8 +70,8 @@ export default function Apply() {
     setBusy(true);
     try {
       const id = await api.submitPublicRequest(input);
-      // 구글 '신청 목록' 시트에도 한 줄 (실패해도 접수는 완료 — 관리자 설정의 '시트 동기화'로 보완)
-      void syncRequests([{ id, submitted_at: new Date().toISOString(), status: '신규', addr: input.addr, phone: input.phone, wish: input.wish, extras: input.extras, source: 'web', notify: true }]);   // notify → 관리자 신규 신청 메일
+      // 관리자 신규 신청 알림 메일 (실패해도 접수는 완료). 30차부터 신청 목록은 시트에 저장하지 않음
+      notifyNewRequest({ id, submitted_at: new Date().toISOString(), status: '신규', addr: input.addr, phone: input.phone, wish: input.wish, extras: input.extras, source: 'web' });
       setDone({ addr: input.addr, phone: input.phone, wish: input.wish, size: f.size });
       window.scrollTo(0, 0);
     } catch (ex) {

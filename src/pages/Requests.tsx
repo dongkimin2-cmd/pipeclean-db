@@ -7,7 +7,7 @@ import RequestCard, { MapLink } from '../components/RequestCard';
 import RequestFields, { DateStrip, EMPTY_FIELDS, MEMO_MAX, PhoneInput, TIMES, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { TeamPicker, teamOf, useTechs } from '../components/TeamPicker';
 import { useMe } from '../lib/auth';
-import { addDispatchEvent, googleEnabled, soloTeam, syncRequests, toRow } from '../lib/google';
+import { addDispatchEvent, googleEnabled, soloTeam } from '../lib/google';
 import { useRequests } from '../lib/data';
 import { fmtTs, fmtWish, today } from '../lib/format';
 import type { ReqStatus, Request, RequestInput, SlotStatus, Team } from '../lib/types';
@@ -63,27 +63,23 @@ export default function Requests() {
       await api.setRequestStatus(r.id, '접수완료', team); await reload(); setAcceptOf(null);
       const tm = teamOf({ ...r, assignee_id: team.lead.id, assignee_name: team.lead.name, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null }, techs);
       addDispatchEvent(r, tm.lead ? { lead: tm.lead, sub: tm.sub } : soloTeam(me));   // 관리자 캘린더 일정 + 정·부 구글 캘린더 초대 (설정된 경우, 실패해도 무시)
-      void syncOne(r.id);        // 신청 목록 시트 상태 '접수완료'
       toast(googleEnabled ? (admin ? '접수완료 · 캘린더에 일정이 초대됩니다' : "'진행 중' 탭에 추가 · 캘린더에 일정이 초대됩니다") : (admin ? '접수완료로 바뀌었습니다' : "'진행 중' 탭에 추가되었습니다"));
     }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
   async function del(r: Request) {
     if (!await confirm(`${r.addr} 신청을 삭제할까요?`)) return;
-    try { await api.deleteRequest(r.id); await reload(); toast('삭제되었습니다'); void syncRequests([toRow(r, true)]); }
+    try { await api.deleteRequest(r.id); await reload(); toast('삭제되었습니다'); }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
   /** 기사 화면: 메모만 수정 → 항목의 "메모: …" 교체 + 시트 반영 (관리자는 '수정' 폼에 메모 칸이 있음) */
   async function saveMemo(r: Request, extras: string) {
     setMemoBusy(true);
-    try { await api.updateRequest(r.id, { extras }); await reload(); toast('메모를 저장했습니다'); setMemoOf(null); void syncOne(r.id); }
+    try { await api.updateRequest(r.id, { extras }); await reload(); toast('메모를 저장했습니다'); setMemoOf(null); }
     catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setMemoBusy(false); }
   }
   /** 저장·수정 뒤 최신 행을 구글 '신청 목록' 시트에 반영 (실패해도 무시) */
-  async function syncOne(id: string) {
-    try { const r = (await api.listRequests()).find(x => x.id === id); if (r) void syncRequests([toRow(r)]); } catch { /* 무시 */ }
-  }
 
   return (
     <section>
@@ -105,7 +101,7 @@ export default function Requests() {
         {admin && <button className="btn sm" onClick={() => setEditing(editing && !('id' in editing) ? null : {})}>＋ 신청 추가</button>}
       </div>
       {/* 29차: 폼은 누른 자리 근처에 — 카드 "수정" 은 그 카드 자리(detail), 빈 칸 추가는 그 날 행 아래(rowExtra). 상단 "신청 추가" 버튼으로 연 폼만 여기 */}
-      {editing && !('id' in editing) && !editing.date && <RequestForm key="new-top" target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />}
+      {editing && !('id' in editing) && !editing.date && <RequestForm key="new-top" target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       {loading && !requests.length && <div className="loading">불러오는 중…</div>}
       {/* 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말 제외), 2주 단위 ‹ › */}
@@ -115,10 +111,10 @@ export default function Requests() {
         setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
         onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); setAcceptOf(null); if (editing && 'id' in editing && editing.id !== id) setEditing(null); }}
         rowExtra={d => editing && !('id' in editing) && editing.date === d
-          ? <RequestForm key={'new|' + d + '|' + (editing.time ?? '')} target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />
+          ? <RequestForm key={'new|' + d + '|' + (editing.time ?? '')} target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
           : null}
         detail={(r, info) => editing && 'id' in editing && editing.id === r.id
-          ? <RequestForm key={r.id} target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />
+          ? <RequestForm key={r.id} target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
           : <>
           {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 {admin ? (r.status === '신규' ? '아래 "수정"에서 ' : "기사 '진행 중' 탭 일정 수정으로 ") : '관리자가 '}시공 일정을 조정하세요</div>}
           <RequestCard r={r} showAssignee={admin} actions={admin ? <>
