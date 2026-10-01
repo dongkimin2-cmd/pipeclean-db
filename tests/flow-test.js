@@ -175,6 +175,15 @@ const base = process.argv[2];
   out.sysline = (await page.textContent('.sysline')).replace(/\s+/g, ' '); await shot('09-record-form');
   out.photoLabels = await page.locator('.sys').nth(0).locator('.ph label, .ph .lbl, .ph').allTextContents().then(a => a.map(s => s.replace(/\s+/g, ' ').slice(0, 40)));
   // 4. 21차: 탁도·사진은 선택 — 라벨 "(선택)" + 안내 줄. 세정 후 탁도를 지우고(미측정) 사진은 1장만 붙여도 저장됨
+  // 29차: 받은 금액 — 신청 가격(300,000)으로 미리 채워짐 → 할인가 250,000 으로 고침 → 완료 기록·매출에 반영
+  out.pricePrefilled = await page.inputValue('.form-card input[aria-label="받은 금액"]');   // 29차: 선택 — 비어 있고 placeholder 가 신청 가격
+  out.pricePlaceholder = await page.getAttribute('.form-card input[aria-label="받은 금액"]', 'placeholder');
+  await page.click('.discbtns .opt:has-text("후기 작성")'); await page.click('.discbtns .opt:has-text("QR 신청")'); await page.waitForTimeout(150);
+  out.priceAuto = await page.inputValue('.form-card input[aria-label="받은 금액"]');   // 320,000 − 30,000 = 290,000
+  await page.click('.discbtns .opt:has-text("QR 신청")'); await page.waitForTimeout(100);   // QR 끔 → 300,000
+  out.priceAuto2 = await page.inputValue('.form-card input[aria-label="받은 금액"]');
+  await page.fill('.form-card input[aria-label="받은 금액"]', '250000'); await page.waitForTimeout(150);   // 직접 입력이 우선
+  out.priceNote = await page.locator('.form-card .note:has-text("매출 집계")').textContent().catch(() => null);
   out.optionalNote = await page.locator('.form-card .note').last().textContent();
   out.ntuLabels = await page.locator('.sys').nth(0).locator('.ntu label').allTextContents().then(a => a.map(x => x.replace(/\s+/g, ' ')));
   await inputs.nth(1).fill(''); await page.waitForTimeout(150);
@@ -187,6 +196,7 @@ const base = process.argv[2];
   await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(800);
   out.toastSaved = await page.textContent('.toast').catch(() => null);
   out.hash = page.url().split('#')[1];
+  out.recordPrice = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.status === '완료').map(r => [r.addr.slice(-9), r.record?.price ?? null, r.record?.memo ?? ''])));   // 메모 끝에 "할인: 후기 작성 -20,000원" 
   out.workCardsAfter = await page.locator('.wjob').count();
   // 3-1. 기사 내 정보: 출동 중인 건이 남아 있으면 수정 불가 안내
   await page.click('.userchip button:has-text("내 정보")'); await page.waitForTimeout(300);
@@ -327,6 +337,8 @@ const base = process.argv[2];
   await page.click('nav button:has-text("완료 기록")'); await page.waitForTimeout(500);
   out.doneHash = page.url().split('#')[1];
   out.doneRows = await page.locator('table.donetbl tbody tr').count();
+  out.doneSortDefault = await page.inputValue('.done select[aria-label="정렬"]');   // 29차: 기본 시공일 최신순(work_desc) — 오늘 시공한 테스트 건이 9/11 목업 건보다 위
+  out.doneWorkDates = await page.locator('table.donetbl tbody tr').evaluateAll(rs => rs.map(r => r.querySelectorAll('td')[1]?.textContent));
   out.doneFirst = await page.locator('table.donetbl tbody tr').first().locator('td').allTextContents();
   out.doneCsvBtn = await page.textContent('.done .stats-tools .btn');
   await page.fill('.done input[aria-label="완료 검색"]', '104동'); await page.waitForTimeout(250);
@@ -406,7 +418,8 @@ const base = process.argv[2];
   const addCell = page.locator(`.dday[data-date="${closedYmd}"] .dslot.empty.addable`).nth(1);   // 12~14시 칸
   out.gridAddLabel = await addCell.getAttribute('aria-label');
   await addCell.click(); await page.waitForTimeout(400);
-  out.gridAddForm = { title: await page.textContent('form.narrow h3').then(x => x.replace(/\s+/g, ' ')), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=time]:checked').catch(() => null),
+  out.gridAddFormPlace = await page.locator(`.dday[data-date="${closedYmd}"] form.narrow`).count();   // 29차: 폼이 그 날 행 아래에 열림
+  out.gridAddForm = { title: await page.textContent('form.narrow h3').then(x => x.replace(/\s+/g, ' ')), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=dtime]:checked, form.narrow input[name=time]:checked').catch(() => null),   // 29차: 추가는 직접 입력 모드(dtime)가 기본
     closedNote: await page.textContent('form.narrow .slot-closed').catch(() => null), inView: await page.locator('form.narrow').evaluate(el => el.getBoundingClientRect().top >= -5 && el.getBoundingClientRect().top < window.innerHeight) };
   await page.click('form.narrow button:has-text("취소")'); await page.waitForTimeout(200);
   out.techDateBtn = null;   // 기사 화면은 아래 10단계 뒤에 별도 확인 없음(관리자 전용 prop) — 코드에서 admin 조건

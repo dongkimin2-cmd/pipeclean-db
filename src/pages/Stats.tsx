@@ -1,5 +1,5 @@
 /** 관리자 · 현황 대시보드(#/stats) — 사용자 참고 시안(깨집앱/analytics.html, BI 대시보드) 구성을 앱 테마로 옮김
- *  기간(주간 = 이번 주 월~일 · 월간·분기·연간 = 오늘까지 N일 · 전체) — 예약은 신청일, 시공·매출은 **완료일** 기준(28차; 예전엔 모두 신청일 기준이라 지난주 신청 → 이번 주 완료 건이 빠졌음)
+ *  기간(주간 = 이번 주 월~일 · 월간·분기·연간 = 오늘까지 N일 · 전체) — 예약은 신청일, 시공·매출은 **실제 시공일**(리포트 work_date, 29차; 없으면 완료일) 기준
  *  → 맨 위 기사별 완료 실적 표(정·부·매출, 28차) → 지표 카드(총 매출·총 예약·총 시공·완료율·평균 객단가·총 광고비, 이전 기간 대비 증감)
  *  → 그래프(매출 추이 · 예약 추이 · 단지별 매출 · 평형별 예약 · 기사별 실적 · 요일별 예약) → 최근 예약 표 → 단지별 현황 카드(단지 정보 + 매출·예약·시공·광고비)
  *  매출 = 시공 완료 건의 평형 가격("25평형(300,000원)") 합계 · 예약 = 삭제되지 않은 모든 신청 · 시공 = 완료 건 · 광고비 = 설정 탭 단지별 누적(기간 무관) */
@@ -8,7 +8,7 @@ import { api } from '../api';
 import ChartBox, { GRID, SERIES } from '../components/ChartBox';
 import { useRequests } from '../lib/data';
 import { dow, fmtTs, fmtWish, mapQuery } from '../lib/format';
-import type { Apartment, Request } from '../lib/types';
+import { priceOfRequest, type Apartment, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 type Period = 'week' | 'month' | 'quarter' | 'year' | 'all';
@@ -16,7 +16,7 @@ const PERIODS: [Period, string, number][] = [['week', '주간', 7], ['month', '�
 const DOWS = ['월', '화', '수', '목', '금', '토', '일'];
 
 /** 신청 항목에서 가격(원) — "평형·가격: 25평형(300,000원)" → 300000, 없으면 0 */
-export const priceOf = (r: Request) => { const m = /(\d[\d,]*)\s*원\)/.exec(r.extras); return m ? Number(m[1].replace(/,/g, '')) : 0; };
+export const priceOf = (r: Request) => priceOfRequest(r);   // 29차: 기사가 적은 실제 금액 우선
 /** 주소에서 단지명(동·호수 제거) */
 export const aptOf = (r: Request) => mapQuery(r.addr).trim() || '(단지 미상)';
 /** 평형대: "25평형" → "20평대" */
@@ -40,8 +40,8 @@ function ranges(p: Period) {
   return { start, end, prevStart: addDays(start, -days), prevEnd: start };
 }
 const within = (r: Request, a: Date, b: Date) => { const t = new Date(r.submitted_at).getTime(); return t >= a.getTime() && t < b.getTime(); };
-/** 완료 시각 — completed_at(DB 트리거) → 리포트 시공일 → 마지막 갱신 */
-const doneAt = (r: Request) => new Date(r.completed_at ?? (r.record?.work_date ? r.record.work_date + 'T12:00:00' : r.updated_at)).getTime();
+/** 시공 시각(29차) — 리포트의 실제 시공일(work_date) 우선, 없으면 완료 처리 시각 → 마지막 갱신. 완료 처리를 나중에 해도 실제 시공한 날의 실적으로 집계 */
+const doneAt = (r: Request) => new Date(r.record?.work_date ? r.record.work_date + 'T12:00:00' : (r.completed_at ?? r.updated_at)).getTime();
 const doneWithin = (r: Request, a: Date, b: Date) => isDone(r) && doneAt(r) >= a.getTime() && doneAt(r) < b.getTime();
 
 /** 추이 그래프의 구간: 주간·월간 = 일별, 분기 = 주별, 연간·전체 = 월별 */
@@ -140,7 +140,7 @@ export default function Stats() {
   return (
     <section className="stats">
       <div className="stats-head">
-        <div><h2>현황 대시보드</h2><p>예약은 신청일 · 시공·매출은 완료일 기준{rg ? ` · ${rg.start.getMonth() + 1}/${rg.start.getDate()}~${addDays(rg.end, -1).getMonth() + 1}/${addDays(rg.end, -1).getDate()}` : ''}</p></div>
+        <div><h2>현황 대시보드</h2><p>예약은 신청일 · 시공·매출은 시공일 기준{rg ? ` · ${rg.start.getMonth() + 1}/${rg.start.getDate()}~${addDays(rg.end, -1).getMonth() + 1}/${addDays(rg.end, -1).getDate()}` : ''}</p></div>
         <div className="stats-tools">
           <div className="period" role="tablist">{PERIODS.map(([p, label]) => <button key={p} role="tab" aria-selected={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)}>{label}</button>)}</div>
           <button className="btn sm ghost" onClick={() => reload()} disabled={loading}>{loading ? '불러오는 중…' : '새로고침'}</button>
@@ -149,7 +149,7 @@ export default function Stats() {
       {error && <p className="err">{error}</p>}
 
       <div className="chart table-card techtable">
-        <h3>기사별 완료 실적 <small>{isAll ? '누적' : PERIODS.find(x => x[0] === period)![1]} · 완료일 기준 · 정 = 대표 기사, 부 = 동행</small></h3>
+        <h3>기사별 완료 실적 <small>{isAll ? '누적' : PERIODS.find(x => x[0] === period)![1]} · 시공일 기준 · 정 = 대표 기사, 부 = 동행</small></h3>
         <div className="tablewrap">
           <table className="recent">
             <thead><tr><th>기사</th><th className="num">완료</th><th className="num">정</th><th className="num">부</th><th className="num">매출(정 기준)</th></tr></thead>
@@ -174,7 +174,7 @@ export default function Stats() {
 
       <div className="charts">
         <div className="chart wide">
-          <h3>매출 추이 <small>시공 완료 기준 · 만원</small></h3>
+          <h3>매출 추이 <small>시공일 기준 · 만원</small></h3>
           <ChartBox ariaLabel="매출 추이" config={{ type: 'bar', data: { labels: tr.map(b => b.label), datasets: [{ label: '매출(만원)', data: tr.map(b => Math.round(b.sales / 10000)), backgroundColor: SERIES[0], borderRadius: 4, maxBarThickness: 28 }] }, options: { ...legendOff, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12 } }, y: { beginAtZero: true, grid: { color: GRID } } } } }} />
         </div>
         <div className="chart wide">
@@ -182,7 +182,7 @@ export default function Stats() {
           <ChartBox ariaLabel="예약 추이" config={{ type: 'line', data: { labels: tr.map(b => b.label), datasets: [{ label: '예약', data: tr.map(b => b.booked), borderColor: SERIES[2], backgroundColor: 'rgba(27,175,122,.12)', fill: true, tension: .3, pointRadius: 3, borderWidth: 2 }] }, options: { ...legendOff, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12 } }, y: yCount } } }} />
         </div>
         <div className="chart">
-          <h3>단지별 매출 <small>시공 완료 기준</small></h3>
+          <h3>단지별 매출 <small>시공일 기준</small></h3>
           {byApt.labels.length ? <ChartBox ariaLabel="단지별 매출" config={{ type: 'doughnut', data: { labels: byApt.labels, datasets: [{ data: byApt.values, backgroundColor: byApt.labels.map((_, i) => SERIES[i % SERIES.length]), borderWidth: 2, borderColor: '#fff' }] }, options: { cutout: '62%', plugins: { legend: { position: legendPos, labels: { boxWidth: 10, usePointStyle: true } }, tooltip: { callbacks: { label: c => ` ${c.label}: ${won(Number(c.raw))}` } } } } }} /> : <p className="empty small">기간 안에 시공 완료 건이 없습니다</p>}
         </div>
         <div className="chart">
@@ -190,7 +190,7 @@ export default function Stats() {
           {bySize.labels.length ? <ChartBox ariaLabel="평형별 예약" config={{ type: 'doughnut', data: { labels: bySize.labels, datasets: [{ data: bySize.values, backgroundColor: bySize.labels.map((_, i) => SERIES[i % SERIES.length]), borderWidth: 2, borderColor: '#fff' }] }, options: { cutout: '62%', plugins: { legend: { position: legendPos, labels: { boxWidth: 10, usePointStyle: true } }, tooltip: { callbacks: { label: c => ` ${c.label}: ${c.raw}건` } } } } }} /> : <p className="empty small">기간 안에 예약이 없습니다</p>}
         </div>
         <div className="chart">
-          <h3>기사별 실적 <small>정·부 시공 건수(완료일 기준)</small></h3>
+          <h3>기사별 실적 <small>정·부 시공 건수(시공일 기준)</small></h3>
           {byTech.labels.length ? <ChartBox ariaLabel="기사별 실적" config={{ type: 'bar', data: { labels: byTech.labels, datasets: [{ label: '정', data: byTech.lead, backgroundColor: SERIES[1], borderRadius: 4, maxBarThickness: 22 }, { label: '부', data: byTech.sub, backgroundColor: SERIES[4 % SERIES.length], borderRadius: 4, maxBarThickness: 22 }] }, options: { indexAxis: 'y', plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => ` ${c.dataset.label} ${c.raw}건${c.datasetIndex === 0 ? ` · 매출 ${won(byTech.sales[c.dataIndex])}` : ''}` } } }, scales: { x: { ...yCount, stacked: true }, y: { stacked: true, grid: { display: false } } } } }} /> : <p className="empty small">기간 안에 시공 완료 건이 없습니다</p>}
         </div>
         <div className="chart">

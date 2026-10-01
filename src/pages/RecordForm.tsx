@@ -6,7 +6,7 @@ import { systemResults } from '../lib/domain';
 import { num, today } from '../lib/format';
 import { googleEnabled, submitReport } from '../lib/google';
 import { compressPhoto } from '../lib/photo';
-import type { Apartment, PhotoSlot, RecordData, RecordInput, Request } from '../lib/types';
+import { extrasPrice, type Apartment, type PhotoSlot, type RecordData, type RecordInput, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 interface Photo { blob: Blob | null; url: string | null }
@@ -30,14 +30,23 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const [sd, setSd] = useState(''); const [sc, setSc] = useState('');
   const [hd, setHd] = useState(''); const [hc, setHc] = useState('');
   const [memo, setMemo] = useState('');
+  // 29차: 받은 금액(선택) — 비우면 신청의 평형 가격으로 집계. 할인 버튼(후기 작성 −20,000 · QR 신청 −10,000)을 켜면 평형 가격에서 자동 차감, 직접 고치면 그 값 우선
+  const [price, setPrice] = useState('');          // 직접 입력한 금액(숫자만). '' = 직접 입력 없음
+  const [disc, setDisc] = useState({ review: false, qr: false });
+
   const [photos, setPhotos] = useState(EMPTY_SET);
   const [client, setClient] = useState({ name: '', phone: '' });
   const [linkReq, setLinkReq] = useState<Request | null>(null);
   const [busy, setBusy] = useState(false);
+  const DISCOUNTS: [keyof typeof disc, string, number][] = [['review', '후기 작성', 20000], ['qr', 'QR 신청', 10000]];
+  const basePrice = linkReq ? extrasPrice(linkReq.extras) : 0;
+  const discTotal = (disc.review ? 20000 : 0) + (disc.qr ? 10000 : 0);
+  const autoPrice = basePrice ? Math.max(0, basePrice - discTotal) : 0;   // 할인 적용가(평형 가격이 있을 때만)
+  const finalPrice = price ? Number(price) : (discTotal && basePrice ? autoPrice : null);   // 저장값: 직접 입력 > 할인 적용가 > null(평형 가격 그대로)
 
   function reset() {
     setDate(today()); setAddr(''); setMat('');
-    setUseS(true); setUseH(true); setSd(''); setSc(''); setHd(''); setHc(''); setMemo('');
+    setUseS(true); setUseH(true); setSd(''); setSc(''); setHd(''); setHc(''); setMemo(''); setPrice(''); setDisc({ review: false, qr: false });
     setPhotos(EMPTY_SET); setClient({ name: '', phone: '' }); setLinkReq(null);
   }
 
@@ -49,6 +58,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
     if (!task) return;
     reset();
     setAddr(task.addr); setClient({ name: task.name, phone: task.phone }); setLinkReq(task);
+    setPrice(''); setDisc({ review: false, qr: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskSeq]);
 
@@ -84,7 +94,8 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
       worker_name: me.name, client_name: client.name, client_phone: client.phone,
       s_dirty: useS ? num(sd) : null, s_clean: useS ? num(sc) : null,
       h_dirty: useH ? num(hd) : null, h_clean: useH ? num(hc) : null,
-      systems, memo: memo.trim(),
+      systems, price: finalPrice,
+      memo: [memo.trim(), discTotal ? '할인: ' + DISCOUNTS.filter(d => disc[d[0]]).map(d => `${d[1]} −${d[2].toLocaleString('ko-KR')}원`).join(', ') : ''].filter(Boolean).join(' · '),
     };
     setBusy(true);
     try {
@@ -97,7 +108,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
       const rec: RecordData = {
         work_date: input.work_date, completion_year: input.completion_year, pipe_material: input.pipe_material,
         worker_name: input.worker_name, worker_phone: me.phone, client_phone: input.client_phone,
-        s_dirty: input.s_dirty, s_clean: input.s_clean, h_dirty: input.h_dirty, h_clean: input.h_clean, systems, memo: input.memo, pdf_url: res.pdfUrl,
+        s_dirty: input.s_dirty, s_clean: input.s_clean, h_dirty: input.h_dirty, h_clean: input.h_clean, systems, price: input.price, memo: input.memo, pdf_url: res.pdfUrl,
       };
       await api.completeRequest(linkReq.id, res.folderUrl, rec); await reload();
       toast('리포트가 저장되었습니다 — 신청이 완료 처리됩니다');
@@ -138,6 +149,15 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
         <SystemInput name="난방배관" limit="기준 10 NTU" on={useH} setOn={setUseH} d={hd} setD={setHd} c={hc} setC={setHc}
           pd={photos.h_dirty} pc={photos.h_clean} pickD={f => pick('h_dirty', f)} pickC={f => pick('h_clean', f)}
           rmD={() => setPhotos(p => ({ ...p, h_dirty: EMPTY }))} rmC={() => setPhotos(p => ({ ...p, h_clean: EMPTY }))} sys="h" />
+        <div className="field wide" style={{ marginTop: 8 }}><label>받은 금액 (원) <span style={{ fontWeight: 400 }}>(선택 — 비우면 신청 가격 {basePrice ? basePrice.toLocaleString('ko-KR') + '원' : '없음'})</span></label>
+          <div className="discbtns">
+            {DISCOUNTS.map(([k, label, amt]) => (
+              <button key={k} type="button" className={'opt' + (disc[k] ? ' on' : '')} aria-pressed={disc[k]} onClick={() => setDisc(d => ({ ...d, [k]: !d[k] }))}>{label} <small>−{amt.toLocaleString('ko-KR')}원</small></button>
+            ))}
+          </div>
+          <input inputMode="numeric" value={price ? Number(price).toLocaleString('ko-KR') : (discTotal && basePrice ? autoPrice.toLocaleString('ko-KR') : '')} onChange={e => setPrice(e.target.value.replace(/\D/g, ''))}
+            placeholder={basePrice ? basePrice.toLocaleString('ko-KR') : '예: 250,000'} aria-label="받은 금액" />
+          {finalPrice !== null && basePrice > 0 && finalPrice !== basePrice && <p className="note" style={{ margin: '4px 0 0' }}>신청 가격 {basePrice.toLocaleString('ko-KR')}원{discTotal ? ` − 할인 ${discTotal.toLocaleString('ko-KR')}원` : ''} → <b>{finalPrice.toLocaleString('ko-KR')}원</b>으로 매출 집계{price && discTotal ? ' (직접 입력값 우선)' : ''}</p>}</div>
         <div className="field wide" style={{ marginTop: 8 }}><label>비고 <span style={{ fontWeight: 400 }}>(선택)</span></label><input value={memo} onChange={e => setMemo(e.target.value)} placeholder="특이사항" /></div>
         <p className="note">탁도·사진은 선택입니다 — 비워 두면 리포트에 "미측정"으로 표시됩니다</p>
         <button className="btn" onClick={save} disabled={busy}>{busy ? '리포트 저장 중… (사진 전송)' : '시공 완료 · 리포트 저장'}</button>

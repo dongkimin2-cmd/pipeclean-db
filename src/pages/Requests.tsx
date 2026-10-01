@@ -104,7 +104,8 @@ export default function Requests() {
         <button className="btn sm ghost" onClick={async () => { await reload(); toast(`신청 ${requests.length}건`); }}>새로고침</button>
         {admin && <button className="btn sm" onClick={() => setEditing(editing && !('id' in editing) ? null : {})}>＋ 신청 추가</button>}
       </div>
-      {editing && <RequestForm key={'id' in editing ? editing.id : 'new|' + (editing.date ?? '') + '|' + (editing.time ?? '')} target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />}
+      {/* 29차: 폼은 누른 자리 근처에 — 카드 "수정" 은 그 카드 자리(detail), 빈 칸 추가는 그 날 행 아래(rowExtra). 상단 "신청 추가" 버튼으로 연 폼만 여기 */}
+      {editing && !('id' in editing) && !editing.date && <RequestForm key="new-top" target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />}
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       {loading && !requests.length && <div className="loading">불러오는 중…</div>}
       {/* 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말 제외), 2주 단위 ‹ › */}
@@ -112,12 +113,17 @@ export default function Requests() {
         onDateClick={admin ? toggleClosed : undefined}
         onEmptyClick={admin ? (d, time) => { setEditing({ date: d, time }); setOpen(null); } : undefined}
         setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
-        onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); setAcceptOf(null); }}
-        detail={(r, info) => <>
+        onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); setAcceptOf(null); if (editing && 'id' in editing && editing.id !== id) setEditing(null); }}
+        rowExtra={d => editing && !('id' in editing) && editing.date === d
+          ? <RequestForm key={'new|' + d + '|' + (editing.time ?? '')} target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />
+          : null}
+        detail={(r, info) => editing && 'id' in editing && editing.id === r.id
+          ? <RequestForm key={r.id} target={editing} onClose={() => setEditing(null)} onSaved={async (id) => { setEditing(null); await reload(); syncOne(id); }} />
+          : <>
           {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 {admin ? (r.status === '신규' ? '아래 "수정"에서 ' : "기사 '진행 중' 탭 일정 수정으로 ") : '관리자가 '}시공 일정을 조정하세요</div>}
           <RequestCard r={r} showAssignee={admin} actions={admin ? <>
             <MapLink addr={r.addr} />
-            {r.status === '신규' && <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>}
+            <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>
             <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
           </> : <>
             {r.status === '신규' && <button className="btn sm full" onClick={() => openAccept(r)} aria-expanded={acceptOf === r.id}>{acceptOf === r.id ? '접수 취소' : '접수'}</button>}
@@ -149,11 +155,12 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
   const [f, setF] = useState<ReqFields>(r ? parseRequest(r) : { ...EMPTY_FIELDS, date: preset.date ?? '', time: preset.time ?? '' });
   // 옛 형식(단지명+동·호수로 안 읽히는 주소)이거나 등록 단지가 아닌 주소 → "직접 입력" 모드로 연다 (28차)
   const legacy = !!r && (!f.dong || !f.ho) && !!r.addr;
-  const [mode, setMode] = useState<'list' | 'direct'>(legacy ? 'direct' : 'list');
+  // 29차: 새로 추가할 때는 "직접 입력"(모든 칸 수동) 이 기본, 등록 단지 건을 수정할 때만 "등록 단지" 로 열림
+  const [mode, setMode] = useState<'list' | 'direct'>(isNew || legacy ? 'direct' : 'list');
   const [d, setD] = useState<DirectFields>(r ? parseDirect(r) : { addr: '', phone: '', size: '', date: preset.date ?? '', time: preset.time ?? '', memo: '' });
   const formRef = useRef<HTMLFormElement>(null);
   // 격자 칸에서 열린 폼은 화면 위쪽에 있으므로 폼으로 스크롤
-  useEffect(() => { if (preset.date) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, []);   // 29차: 폼이 누른 자리 근처에 열리므로 화면 밖이면 살짝만 끌어옴
   const [status, setStatus] = useState<ReqStatus>(r?.status ?? '신규');
   // 28차: 담당 기사 정·부 — 둘 다 선택(혼자 출동도 있음). 정을 고르면 신규 → 접수완료
   const [team, setTeam] = useState<Team>({ lead: { id: r?.assignee_id ?? null, name: r?.assignee_name ?? null }, sub: r?.assignee2_id ? { id: r.assignee2_id, name: r.assignee2_name ?? null } : null });

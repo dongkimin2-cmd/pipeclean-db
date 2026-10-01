@@ -64,6 +64,7 @@ export async function submitReport(input: RecordInput, me: Profile, photos: Part
     completionYear: input.completion_year, material: input.pipe_material, memo: input.memo,
     s_dirty: input.s_dirty, s_clean: input.s_clean, h_dirty: input.h_dirty, h_clean: input.h_clean,
     systems: input.systems.join(','),   // v18: 시공한 계통 "s,h" — 탁도·사진이 없어도 리포트에 계통 표시
+    price: input.price,   // v20: 실제 받은 금액(원) — 시트 '시공 금액' 열 + PDF
     photos: enc,
   });
 }
@@ -108,6 +109,6 @@ export async function updateReport(r: Request, rec: RecordData): Promise<ReportR
     tech: rec.worker_name, techPhone: rec.worker_phone, clientPhone: rec.client_phone || r.phone,
     completionYear: rec.completion_year, material: rec.pipe_material, memo: rec.memo,
     s_dirty: rec.s_dirty, s_clean: rec.s_clean, h_dirty: rec.h_dirty, h_clean: rec.h_clean,
-    systems: (rec.systems ?? []).join(','),
+    systems: (rec.systems ?? []).join(','), price: rec.price ?? null,
   });
 }

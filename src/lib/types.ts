@@ -59,6 +59,7 @@ export interface RecordData {
   s_dirty: number | null; s_clean: number | null;
   h_dirty: number | null; h_clean: number | null;
   systems?: ('s' | 'h')[];     // 21차: 시공한 계통(수도 s·난방 h) — 탁도가 선택이 되어 값만으로는 알 수 없음. 옛 기록엔 없음
+  price?: number | null;       // 29차: 실제 받은 금액(원) — 할인 등으로 평형 가격과 다를 때 기사가 입력. 없으면 신청의 평형 가격
   memo: string;
   pdf_url: string | null;
 }
@@ -101,8 +102,13 @@ export interface RecordInput {
   h_dirty: number | null;      // 난방
   h_clean: number | null;
   systems: ('s' | 'h')[];      // 21차: 시공한 계통 — 탁도·사진은 선택이라 여기로 리포트에 계통을 표시
+  price: number | null;        // 29차: 실제 받은 금액(원)
   memo: string;
 }
+/** 신청 항목의 평형 가격 — "평형·가격: 25평형(300,000원)" → 300000, 없으면 0 */
+export const extrasPrice = (extras: string) => { const m = /(\d[\d,]*)\s*원\)/.exec(extras); return m ? Number(m[1].replace(/,/g, '')) : 0; };
+/** 매출 집계용 금액: 기사가 적은 실제 금액(record.price) 이 있으면 그것, 없으면 평형 가격 */
+export const priceOfRequest = (r: { extras: string; record?: RecordData | null }) => (r.record?.price ?? null) !== null ? Number(r.record!.price) : extrasPrice(r.extras);
 
 /** 신청 페이지 시간대 현황 — 서버 함수 public_slot_status. closed 가 있으면 그 날은 접수 불가(주말·공휴일) */
 export interface SlotStatus {

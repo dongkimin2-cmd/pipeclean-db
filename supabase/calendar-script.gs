@@ -33,12 +33,12 @@ var REPORT_SHEET_NAME = '배관세정 시공 기록';  // 시공 기록 시트 �
 var REPORT_SHEET_ID = '';                 // 특정 스프레드시트를 쓰려면 그 ID
 var REQUEST_SHEET_NAME = '배관세정 신청 목록'; // 신청 목록 시트 이름 (리포트 폴더 안에 자동 생성)
 var REQUEST_SHEET_ID = '';
-var SCRIPT_VERSION = 'v19';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
+var SCRIPT_VERSION = 'v20';               // 배포본 확인용. 코드 고칠 때마다 올리면 ping 응답으로 새 버전이 배포됐는지 알 수 있음
 
 // v11: 신청자 이름 열 없음(폼·앱 모두 이름을 받지 않음). 옛 시트는 reportSheet() 가 '신청자' 열을 자동으로 지움
 var SHEET_HEADERS = ['시공일', '주소', '연락처', '시공기사', '기사 연락처',
   '수도 녹물 NTU', '수도 세정 후 NTU', '수도 기준 비교', '난방 녹물 NTU', '난방 세정 후 NTU', '난방 기준 비교',
-  '준공연도', '배관 재질', '비고', '리포트 폴더', '리포트 PDF', '등록 시각', '신청 ID'];
+  '준공연도', '배관 재질', '비고', '리포트 폴더', '리포트 PDF', '등록 시각', '신청 ID', '시공 금액'];   // v20: 시공 금액(기사가 적은 실제 받은 금액)
 var REQUEST_HEADERS = ['신청 ID', '접수 시각', '상태', '주소', '연락처', '희망 일시', '평형·가격', '메모/항목', '담당 기사', '출처', '리포트 폴더', '수정 시각'];
 
 function doPost(e) {
@@ -303,7 +303,7 @@ function handleReport(d) {
     s ? cell(s.dirty) : '', s ? cell(s.clean) : '', s ? s.compare : '',
     h ? cell(h.dirty) : '', h ? cell(h.clean) : '', h ? h.compare : '',
     d.completionYear || '', d.material || '', d.memo || '',
-    jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'), d.reqId || '',
+    jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'), d.reqId || '', cell(num(d.price)),
   ]);
 
   // 5. 완료 메일 + 출동 일정 삭제 + 신청 목록 상태 (실패해도 리포트는 이미 저장됨)
@@ -363,7 +363,7 @@ function handleReportUpdate(d) {
   var vals = [date, d.addr || '', d.clientPhone || '', d.tech || '', d.techPhone || '',
     s ? cell(s.dirty) : '', s ? cell(s.clean) : '', s ? s.compare : '', h ? cell(h.dirty) : '', h ? cell(h.clean) : '', h ? h.compare : '',
     d.completionYear || '', d.material || '', d.memo || '',
-    jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm') + ' (수정)', d.reqId || ''];
+    jobFolder.getUrl(), pdfFile.getUrl(), Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm') + ' (수정)', d.reqId || '', cell(num(d.price))];
   if (row) sh.getRange(row, 1, 1, vals.length).setValues([vals]); else sh.appendRow(vals);
   if (d.reqId) { try { patchRequestRow(d.reqId, { '리포트 폴더': jobFolder.getUrl(), '담당 기사': d.tech || '' }); } catch (e) { /* 무시 */ } }
   return { ok: true, folderUrl: jobFolder.getUrl(), pdfUrl: pdfFile.getUrl(), sheetUrl: ss.getUrl(), row: row || 'appended', photos: Object.keys(photos) };
@@ -424,7 +424,7 @@ function reportHtml(d, results, photos) {
   var info = [
     ['시공일', d.date], ['주소', d.addr], ['연락처', d.clientPhone],
     ['시공기사', [d.tech, d.techPhone].filter(String).join(' · ')],
-    ['준공연도', d.completionYear], ['배관 재질', d.material], ['비고', d.memo],
+    ['준공연도', d.completionYear], ['배관 재질', d.material], ['시공 금액', num(d.price) !== null ? Number(d.price).toLocaleString() + '원' : ''], ['비고', d.memo],
   ].filter(function (p) { return p[1]; }).map(function (p) {
     return '<tr><td style="padding:4px 8px 4px 0;color:#6B7A86;white-space:nowrap">' + esc(p[0]) + '</td><td style="padding:4px 0;color:#1B2A36">' + esc(p[1]) + '</td></tr>';
   }).join('');

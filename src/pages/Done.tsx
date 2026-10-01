@@ -10,7 +10,7 @@ import { useUi } from '../lib/ui';
 import { priceOf, won } from './Stats';
 
 type Sort = 'done_desc' | 'done_asc' | 'work_desc' | 'work_asc';
-const SORTS: [Sort, string][] = [['done_desc', '완료일 최신순'], ['done_asc', '완료일 오래된순'], ['work_desc', '시공일 최신순'], ['work_asc', '시공일 오래된순']];
+const SORTS: [Sort, string][] = [['work_desc', '시공일 최신순'], ['work_asc', '시공일 오래된순'], ['done_desc', '완료일 최신순'], ['done_asc', '완료일 오래된순']];
 const sizeOf = (r: Request) => (/(\d+\s*평형)/.exec(r.extras)?.[1]) ?? '';
 const ntu = (d: number | null | undefined, c: number | null | undefined) => (d === null || d === undefined) && (c === null || c === undefined) ? '—' : `${f1(d)} → ${f1(c)}`;
 const monthOf = (r: Request) => (r.completed_at ?? r.updated_at).slice(0, 7);
@@ -21,7 +21,7 @@ export default function Done() {
   const [q, setQ] = useState('');
   const [apt, setApt] = useState('');
   const [month, setMonth] = useState('');
-  const [sort, setSort] = useState<Sort>('done_desc');
+  const [sort, setSort] = useState<Sort>('work_desc');   // 29차: 기본 = 시공일 최근순
   const done = useMemo(() => requests.filter(r => r.status === '완료' && !r.deleted_at), [requests]);
   const apts = useMemo(() => [...new Set(done.map(r => aptOf(r.addr)).filter(Boolean))].sort(), [done]);
   const months = useMemo(() => [...new Set(done.map(monthOf))].sort().reverse(), [done]);
@@ -31,7 +31,7 @@ export default function Done() {
     if (apt) L = L.filter(r => aptOf(r.addr) === apt);
     if (month) L = L.filter(r => monthOf(r) === month);
     if (qq) L = L.filter(r => [r.addr, r.phone, r.assignee_name ?? '', r.record?.worker_name ?? '', r.extras, r.record?.memo ?? ''].join(' ').toLowerCase().includes(qq) || (qd.length >= 3 && r.phone.replace(/\D/g, '').includes(qd)));
-    const key = (r: Request) => sort.startsWith('work') ? (r.record?.work_date ?? '') : (r.completed_at ?? r.updated_at);
+    const key = (r: Request) => sort.startsWith('work') ? (r.record?.work_date || (r.completed_at ?? r.updated_at).slice(0, 10)) : (r.completed_at ?? r.updated_at);   // 시공일이 없으면 완료일
     return [...L].sort((a, b) => sort.endsWith('asc') ? key(a).localeCompare(key(b)) : key(b).localeCompare(key(a)));
   }, [done, q, apt, month, sort]);
   const pg = usePaging(shown, q + apt + month + sort);
