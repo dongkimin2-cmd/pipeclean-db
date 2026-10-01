@@ -37,8 +37,9 @@ const base = process.argv[2];
   await page.fill('input[type=date]', fmt(sat)); await page.waitForTimeout(300);
   out.weekendMsg = await page.textContent('.slot-closed').catch(() => null);
   out.weekendDisabled = await page.locator('input[name=time]:disabled').count();
-  // 평일(2일 뒤부터 첫 평일) → 시간대마다 '가능' 표시(정원 1건, v12) — 날짜 칩으로 선택
-  const d = new Date(Date.now() + 86400000 * 2); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  // 평일(2일 뒤부터 첫 평일, 목업 공휴일 제외) → 시간대마다 '가능' 표시(정원 1건, v12) — 날짜 칩으로 선택
+  const holEarly = await page.evaluate(() => window.__mockApi.listHolidays());
+  const d = new Date(Date.now() + 86400000 * 2); while (d.getDay() === 0 || d.getDay() === 6 || holEarly[fmt(d)]) d.setDate(d.getDate() + 1);
   const ymd = fmt(d);
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
   out.dateChipValue = await page.inputValue('input[type=date]');
@@ -239,7 +240,8 @@ const base = process.argv[2];
   }
   // 21차: 단지명이 목록과 다르고 호가 빠진 옛/폼 주소("인덕원센트럴자이 106동 707")도 수정 폼이 단지를 자동으로 맞춰 저장됨
   //  (예전엔 단지 자동 선택·평형 해제 effect 가 서로 덮어써 단지가 비고 "단지(아파트)를 선택하세요" 로 저장 불가)
-  const oddDate = fmt(new Date(Date.now() + 86400000 * 30));
+  const oddD = new Date(Date.now() + 86400000 * 30); while (oddD.getDay() === 0 || oddD.getDay() === 6 || hol[fmt(oddD)]) oddD.setDate(oddD.getDate() + 1);   // 평일(공휴일 제외) — 주말이면 격자 칸이 아니라 묶음에 들어감
+  const oddDate = fmt(oddD);
   await page.evaluate(async w => { await window.__mockApi.createRequest({ name: '', phone: '010-7777-1234', addr: '인덕원센트럴자이 106동 707', wish: w + ' 9:00~11:00', extras: '평형·가격: 25평형(300,000원)' }); }, oddDate);
   await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500);
   await page.fill('.toolbar input.search', '106동'); await page.waitForTimeout(200); await gotoSlot();

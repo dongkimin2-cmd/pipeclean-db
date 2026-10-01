@@ -88,7 +88,7 @@ export default function Apply() {
         <div className="apply-done">
           <div className="ok"><CheckIcon size={30} stroke="#fff" width={3} /></div>
           <h2>접수되었습니다</h2>
-          <p>담당 기사가 확인 후 연락드립니다.</p>
+          <p>아래 내용으로 접수가 완료되었습니다. 희망 일시에 방문합니다.</p>
         </div>
         <dl className="apply-sum">
           <dt>주소</dt><dd>{done.addr}</dd>
@@ -149,7 +149,7 @@ export default function Apply() {
             <dt>희망 일시</dt><dd>{f.date} {f.time}</dd>
             {f.memo && <><dt>추가 요청</dt><dd>{f.memo}</dd></>}
           </dl>
-          <p className="note" style={{ marginTop: 12 }}>접수 후 담당 기사가 연락드립니다. 내용을 고치려면 ‹ 로 돌아가세요.</p>
+          <p className="note" style={{ marginTop: 12 }}>내용을 고치려면 ‹ 로 돌아가세요.</p>
         </div>
       )}
       <div className="trap" aria-hidden="true"><input tabIndex={-1} autoComplete="off" value={trap} onChange={e => setTrap(e.target.value)} /></div>
