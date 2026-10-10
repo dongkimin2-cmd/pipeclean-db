@@ -1,5 +1,5 @@
 /** 관리자 · 완료 기록(#/done) — 완료 처리된 시공 건 전부를 표로(구글 '시공 기록' 시트와 같은 열 구성).
- *  검색(주소·연락처·기사) · 단지 · 완료 월 · 정렬 · 20건 페이지 · CSV 내려받기. 리포트 폴더/PDF 는 구글 드라이브 링크 */
+ *  검색(주소·연락처·기사 정·부) · 단지 · 완료 월 · 정렬 · 20건 페이지 · CSV 내려받기. 리포트 폴더/PDF 는 구글 드라이브 링크 */
 import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { Pager, usePaging, aptOf } from '../components/ListTools';
@@ -14,6 +14,9 @@ const SORTS: [Sort, string][] = [['work_desc', '시공일 최신순'], ['work_as
 const sizeOf = (r: Request) => (/(\d+\s*평형)/.exec(r.extras)?.[1]) ?? '';
 const ntu = (d: number | null | undefined, c: number | null | undefined) => (d === null || d === undefined) && (c === null || c === undefined) ? '—' : `${f1(d)} → ${f1(c)}`;
 const monthOf = (r: Request) => (r.completed_at ?? r.updated_at).slice(0, 7);
+/** 35차: 기사 칸은 출동 팀(정·부) — 정 = 배정된 대표 기사(없으면 리포트 작성 기사), 부 = 동행 기사(없으면 빈 값). 현황 탭 기사별 실적과 같은 기준 */
+const leadOf = (r: Request) => r.assignee_name || r.record?.worker_name || '';
+const subOf = (r: Request) => r.assignee2_name && r.assignee2_name !== leadOf(r) ? r.assignee2_name : '';
 
 export default function Done() {
   const { requests, loading, reload } = useRequests();
@@ -30,7 +33,7 @@ export default function Done() {
     let L = done;
     if (apt) L = L.filter(r => aptOf(r.addr) === apt);
     if (month) L = L.filter(r => monthOf(r) === month);
-    if (qq) L = L.filter(r => [r.addr, r.phone, r.assignee_name ?? '', r.record?.worker_name ?? '', r.extras, r.record?.memo ?? ''].join(' ').toLowerCase().includes(qq) || (qd.length >= 3 && r.phone.replace(/\D/g, '').includes(qd)));
+    if (qq) L = L.filter(r => [r.addr, r.phone, r.assignee_name ?? '', r.assignee2_name ?? '', r.record?.worker_name ?? '', r.extras, r.record?.memo ?? ''].join(' ').toLowerCase().includes(qq) || (qd.length >= 3 && r.phone.replace(/\D/g, '').includes(qd)));
     const key = (r: Request) => sort.startsWith('work') ? (r.record?.work_date || (r.completed_at ?? r.updated_at).slice(0, 10)) : (r.completed_at ?? r.updated_at);   // 시공일이 없으면 완료일
     return [...L].sort((a, b) => sort.endsWith('asc') ? key(a).localeCompare(key(b)) : key(b).localeCompare(key(a)));
   }, [done, q, apt, month, sort]);
@@ -46,8 +49,8 @@ export default function Done() {
 
   /** CSV 내려받기 — 지금 걸러진 목록 전체(엑셀용 BOM 포함) */
   function csv() {
-    const head = ['완료일', '시공일', '주소', '연락처', '시공기사', '기사 연락처', '평형', '가격(원)', '수도 세정전 NTU', '수도 세정후 NTU', '난방 세정전 NTU', '난방 세정후 NTU', '준공연도', '배관 재질', '비고', '작업 전 체크', '작업 후 체크', '리포트 폴더', 'PDF', '신청 ID'];
-    const rows = shown.map(r => [fmtTs(r.completed_at ?? r.updated_at), r.record?.work_date ?? '', r.addr, r.phone, r.record?.worker_name ?? r.assignee_name ?? '', r.record?.worker_phone ?? '', sizeOf(r), priceOf(r) || '',
+    const head = ['완료일', '시공일', '주소', '연락처', '정 기사', '부 기사', '리포트 작성 기사', '작성 기사 연락처', '평형', '가격(원)', '수도 세정전 NTU', '수도 세정후 NTU', '난방 세정전 NTU', '난방 세정후 NTU', '준공연도', '배관 재질', '비고', '작업 전 체크', '작업 후 체크', '리포트 폴더', 'PDF', '신청 ID'];
+    const rows = shown.map(r => [fmtTs(r.completed_at ?? r.updated_at), r.record?.work_date ?? '', r.addr, r.phone, leadOf(r), subOf(r), r.record?.worker_name ?? '', r.record?.worker_phone ?? '', sizeOf(r), priceOf(r) || '',
       r.record?.s_dirty ?? '', r.record?.s_clean ?? '', r.record?.h_dirty ?? '', r.record?.h_clean ?? '', r.record?.completion_year ?? '', r.record?.pipe_material ?? '', r.record?.memo ?? '',
       r.checklist?.pre?.done_at ? fmtTs(r.checklist.pre.done_at) : '', r.checklist?.post?.done_at ? fmtTs(r.checklist.post.done_at) : '', r.report_url ?? '', r.record?.pdf_url ?? '', r.id]);
     const esc = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -85,7 +88,7 @@ export default function Done() {
                   <td>{r.record?.work_date ?? '—'}</td>
                   <td className="addr">{r.addr}</td>
                   <td><a href={'tel:' + r.phone.replace(/\D/g, '')}>{r.phone}</a></td>
-                  <td>{r.record?.worker_name ?? r.assignee_name ?? '—'}</td>
+                  <td className="team">{leadOf(r) ? <><span><em>정</em>{leadOf(r)}</span>{subOf(r) && <span><em>부</em>{subOf(r)}</span>}</> : '—'}</td>
                   <td>{sizeOf(r) || '—'}</td>
                   <td className="num">{priceOf(r) ? won(priceOf(r)) : '—'}</td>
                   <td className="num">{ntu(r.record?.s_dirty, r.record?.s_clean)}</td>

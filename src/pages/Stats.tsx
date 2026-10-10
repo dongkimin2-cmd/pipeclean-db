@@ -1,13 +1,13 @@
 /** 관리자 · 현황 대시보드(#/stats) — 사용자 참고 시안(깨집앱/analytics.html, BI 대시보드) 구성을 앱 테마로 옮김
  *  기간(34차: 달력 단위 — 주간 = 이번 주 월~일 · 월간 = 이번 달 · 분기 = 이번 분기 · 연간 = 올해, ‹ › 로 앞 기간 · 전체) — 예약은 신청일, 시공·매출은 **실제 시공일**(리포트 work_date, 29차; 없으면 완료일) 기준
  *  → 맨 위 기사별 완료 실적 표(정·부·매출, 28차) → 지표 카드(총 매출·총 예약·총 시공·완료율·평균 객단가·총 광고비, 이전 기간 대비 증감)
- *  → 그래프(매출 추이 · 예약 추이 · 단지별 매출 · 평형별 예약 · 기사별 실적 · 요일별 예약) → 최근 예약 표 → 단지별 현황 카드(32차: 총 접수·예약 중·시공 완료 / 단지 정보 + 매출·예약·시공·광고비)
+ *  → 그래프(매출 추이 · 예약 추이 · 단지별 매출 · 평형별 예약 · 기사별 실적 · 요일별 예약) → 단지별 현황 카드(35차: 최근 예약 표 삭제 · 32차: 총 접수·예약 중·시공 완료 / 단지 정보 + 매출·예약·시공·광고비)
  *  매출 = 시공 완료 건의 평형 가격("25평형(300,000원)") 합계 · 예약 = 삭제되지 않은 모든 신청 · 시공 = 완료 건 · 광고비 = 설정 탭 단지별 누적(기간 무관) */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import ChartBox, { GRID, SERIES } from '../components/ChartBox';
 import { useRequests } from '../lib/data';
-import { dow, fmtTs, fmtWish, mapQuery } from '../lib/format';
+import { dow, mapQuery } from '../lib/format';
 import { priceOfRequest, type Apartment, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
@@ -139,7 +139,6 @@ export default function Stats() {
     return { rows, labels: rows.map(x => x.name), lead: rows.map(x => x.lead), sub: rows.map(x => x.sub), sales: rows.map(x => x.sales) };
   }, [doneL]);
   const byDow = useMemo(() => groupCount(list, r => dow(r.wish.slice(0, 10)) || '미지정', DOWS), [list]);
-  const recent = useMemo(() => [...all].sort((a, b) => b.submitted_at.localeCompare(a.submitted_at)).slice(0, 10), [all]);
 
   // 단지 카드(설정 탭 순서) + 미등록 단지
   const cards = useMemo(() => {
@@ -156,7 +155,6 @@ export default function Stats() {
       ...[...rest.entries()].sort((x, y) => x[0].localeCompare(y[0], 'ko')).map(([name, rs]) => ({ key: 'x' + name, name, a: null, k: kpi(rs) }))];
   }, [apts, all, doneL]);
 
-  const pillCls = (s: Request['status']) => s === '신규' ? 'new' : s === '접수완료' ? 'acc' : s === '출동중' ? 'go' : 'done';
   const legendOff = { plugins: { legend: { display: false } } };
   const legendPos = (typeof window !== 'undefined' && window.innerWidth < 600 ? 'bottom' : 'right') as 'bottom' | 'right';   // 좁은 화면은 범례를 아래로
   const yCount = { beginAtZero: true, ticks: { precision: 0 }, grid: { color: GRID } };
@@ -230,28 +228,6 @@ export default function Stats() {
         <div className="chart">
           <h3>요일별 예약 <small>희망일 기준</small></h3>
           <ChartBox ariaLabel="요일별 예약" config={{ type: 'bar', data: { labels: byDow.labels, datasets: [{ label: '예약', data: byDow.values, backgroundColor: SERIES[3], borderRadius: 4, maxBarThickness: 28 }] }, options: { ...legendOff, scales: { x: { grid: { display: false } }, y: yCount } } }} />
-        </div>
-      </div>
-
-      <div className="chart table-card">
-        <h3>최근 예약 현황 <small>최신 10건</small></h3>
-        <div className="tablewrap">
-          <table className="recent">
-            <thead><tr><th>신청</th><th>주소</th><th>평형</th><th>희망 일시</th><th className="num">금액</th><th>상태</th></tr></thead>
-            <tbody>
-              {!recent.length && <tr><td colSpan={6} className="empty small">예약이 없습니다</td></tr>}
-              {recent.map(r => (
-                <tr key={r.id}>
-                  <td>{fmtTs(r.submitted_at).slice(5, 16)}</td>
-                  <td className="addr">{r.addr}</td>
-                  <td>{(/(\d+\s*평형)/.exec(r.extras)?.[1]) ?? '—'}</td>
-                  <td>{fmtWish(r.wish) || '—'}</td>
-                  <td className="num">{priceOf(r) ? won(priceOf(r)) : '—'}</td>
-                  <td><span className={'pill ' + pillCls(r.status)}>{r.status}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </div>
 

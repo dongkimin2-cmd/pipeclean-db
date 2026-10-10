@@ -336,7 +336,7 @@ const base = process.argv[2];
   out.meHash = page.url().split('#')[1]; out.meEmailType = await page.locator('.acctform input[type=email]').count();
   await page.fill('.acctform input[autocomplete=name]', '관리자B'); await page.click('.acctform button[type=submit]'); await page.waitForTimeout(400);
   out.chipAfterMe = await page.textContent('.userchip span');
-  // 8-3. 현황 탭(BI 대시보드): 기간 탭 · 지표 6개(이전 기간 대비) · 그래프 6개(canvas) · 최근 예약 표 · 단지 카드
+  // 8-3. 현황 탭(BI 대시보드): 기간 탭 · 지표 6개(이전 기간 대비) · 그래프 6개(canvas) · 단지 카드
   await page.click('nav button:has-text("현황")'); await page.waitForTimeout(700);
   out.statsHash = page.url().split('#')[1];
   out.statsPeriods = await page.locator('.period button').allTextContents();
@@ -346,8 +346,7 @@ const base = process.argv[2];
   out.statsKpis = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('small').textContent + ':' + k.querySelector('b').textContent + ' (' + k.querySelector('.kchg').textContent.trim() + ')'));
   out.statsCharts = await page.locator('.charts .chart h3').evaluateAll(hs => hs.map(h => h.firstChild.textContent.trim()));
   out.statsCanvas = await page.locator('.charts canvas').count();
-  out.statsRecentRows = await page.locator('table.recent tbody tr').count();
-  out.statsRecentFirst = await page.locator('table.recent tbody tr').first().locator('td').allTextContents();
+  out.statsRecentGone = { title: await page.locator('.stats h3:has-text("최근 예약")').count(), tables: await page.locator('.stats table.recent').count() };   // 35차: 최근 예약 현황(최신 10건) 표 삭제 — 남는 표는 기사별 완료 실적 하나
   out.statsAptCards = await page.locator('.aptcard').evaluateAll(cs => cs.map(c => ({ name: c.dataset.apt, info: [...c.querySelectorAll('.aptinfo-list dd')].map(d => d.textContent), kpi: [...c.querySelectorAll('.aptkpi b')].map(b => b.textContent) })));
   out.statsAptLabels = await page.locator('.aptcard').first().locator('.aptkpi small').allTextContents();   // 32차: 총 접수 · 예약 중 · 시공 완료 + 매출 · 광고비
   out.statsAptSub = await page.textContent('h2.sec:has-text("단지별 현황") small');
@@ -393,7 +392,9 @@ const base = process.argv[2];
   out.doneSortDefault = await page.inputValue('.done select[aria-label="정렬"]');   // 29차: 기본 시공일 최신순(work_desc) — 오늘 시공한 테스트 건이 9/11 목업 건보다 위
   out.doneWorkDates = await page.locator('table.donetbl tbody tr').evaluateAll(rs => rs.map(r => r.querySelectorAll('td')[1]?.textContent));
   out.doneFirst = await page.locator('table.donetbl tbody tr').first().locator('td').allTextContents();
+  out.doneTeams = await page.locator('table.donetbl tbody tr td.team').evaluateAll(ts => ts.map(t => [...t.querySelectorAll('span')].map(x => x.textContent).join(' / ')));   // 35차: 기사 칸 = 정·부(부가 없으면 정만) — 접수 때 정 김성동·부 민동기로 잡은 건
   out.doneCsvBtn = await page.textContent('.done .stats-tools .btn');
+  await page.fill('.done input[aria-label="완료 검색"]', '민동기'); await page.waitForTimeout(250); out.doneSearchSub = await page.locator('table.donetbl tbody tr td.team').count();   // 부 기사 이름으로도 검색
   await page.fill('.done input[aria-label="완료 검색"]', '104동'); await page.waitForTimeout(250);
   out.doneSearch = await page.locator('table.donetbl tbody tr').count(); out.doneSum = await page.textContent('.done .reqsum');
   await page.fill('.done input[aria-label="완료 검색"]', ''); await page.waitForTimeout(200);
