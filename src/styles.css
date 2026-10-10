@@ -607,3 +607,15 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 @media (max-width:719px){.stats-tools{width:100%} .pnav{flex:1;justify-content:space-between}}
 /* 35차: 완료 기록 기사 칸 — 정·부 두 줄 */
 .donetbl td.team span{display:block;white-space:nowrap} .donetbl td.team em{font-style:normal;font-size:11px;font-weight:800;color:var(--muted);margin-right:4px}
+/* 36차: 완료 기록 수정 창 */
+.sheet.recedit{max-width:520px;max-height:calc(100vh - 32px);overflow:auto;padding:18px}
+.recedit-head{margin-bottom:12px} .recedit-head b{display:block;font-size:17px;font-weight:800} .recedit-head small{display:block;color:var(--muted);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
+.recedit label{font-size:12.5px;font-weight:700;color:var(--ink2)} .recedit input,.recedit select{padding:10px 12px;font-size:15px}
+.recedit .teampick{margin-bottom:10px}
+.recsys-wrap{display:grid;gap:8px;margin-bottom:10px}
+.recsys{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.recsys .recsys-h{display:flex;align-items:center;gap:8px;cursor:pointer} .recsys .recsys-h input{width:18px;height:18px;accent-color:var(--deep);flex:0 0 auto} .recsys .recsys-h b{font-size:14px;color:var(--ink)} .recsys .recsys-h small{color:var(--muted);font-weight:600}
+.recsys.on .recsys-h{margin-bottom:8px}
+.recedit label.keep.recsync{margin:12px 0 0;align-items:flex-start} .recedit label.keep.recsync span{font-weight:700;line-height:1.4} .recedit label.keep.recsync.off{opacity:.6}
+.recedit .err{margin-top:10px}
+.donetbl td.acts{white-space:nowrap} .donetbl td.acts .btn+.btn{margin-left:6px}

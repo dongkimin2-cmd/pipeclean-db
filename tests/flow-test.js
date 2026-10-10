@@ -399,6 +399,22 @@ const base = process.argv[2];
   out.doneSearch = await page.locator('table.donetbl tbody tr').count(); out.doneSum = await page.textContent('.done .reqsum');
   await page.fill('.done input[aria-label="완료 검색"]', ''); await page.waitForTimeout(200);
   await shot('13-done');
+  // 36차: 완료 기록 수정 — 첫 행(오늘 완료한 건: 250,000원 · 정 김성동/부 민동기 · 수도만)의 "수정" → 창에 현재 값 → 계통을 모두 끄면 차단 → 금액·탁도·부 기사·비고를 고쳐 저장 → 표·매출·목업 기록에 반영(구글 시트·PDF 갱신은 목업 응답)
+  const editId = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.status === '완료').sort((a, b) => (b.record?.work_date ?? '').localeCompare(a.record?.work_date ?? ''))[0].id));
+  await page.click('table.donetbl tbody tr >> nth=0 >> button:has-text("수정")'); await page.waitForTimeout(400);
+  const rv = l => page.inputValue(`.recedit [aria-label="${l}"]`);
+  out.recEdit = { title: await page.textContent('.recedit-head b'), addr: await page.textContent('.recedit-head small'), date: await rv('시공일'), price: await rv('받은 금액'), lead: await rv('정 기사'), sub: await rv('부 기사'),
+    sOn: await page.isChecked('.recedit [aria-label="수도 시공함"]'), hOn: await page.isChecked('.recedit [aria-label="난방 시공함"]'), sDirty: await rv('수도 세정 전 탁도'), sClean: await rv('수도 세정 후 탁도'), memo: await rv('비고'), sync: await page.isChecked('.recedit [aria-label="구글 시트·PDF 도 갱신"]') };
+  if (shots) await shot('13b-done-edit');
+  await page.uncheck('.recedit [aria-label="수도 시공함"]'); await page.click('.recedit button[type=submit]'); await page.waitForTimeout(200);
+  out.recEditErr = await page.textContent('.recedit .err').catch(() => null);
+  await page.check('.recedit [aria-label="수도 시공함"]');
+  await page.fill('.recedit [aria-label="받은 금액"]', '240000'); await page.fill('.recedit [aria-label="수도 세정 후 탁도"]', '0.25');
+  await page.selectOption('.recedit [aria-label="부 기사"]', ''); await page.fill('.recedit [aria-label="비고"]', '할인: 후기 작성 −20,000원 · 현장 추가 할인');
+  await page.click('.recedit button[type=submit]'); await page.waitForTimeout(1200);
+  out.recEditSaved = { toast: await page.textContent('.toast').catch(() => null), closed: await page.locator('.recedit').count() === 0,
+    row: (await page.locator('table.donetbl tbody tr').first().locator('td').allTextContents()).slice(4, 13), sum: await page.textContent('.done .reqsum'),
+    mock: await page.evaluate(id => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.id === id); return { price: r.record.price, s: [r.record.s_dirty, r.record.s_clean], systems: r.record.systems, memo: r.record.memo, pdf: r.record.pdf_url, work: r.record.work_date, lead: r.assignee_name, sub: r.assignee2_name ?? null, status: r.status }; }), editId) };
   // 완료 건 삭제(소프트) → 행 감소, 취소하면 그대로
   await page.click('table.donetbl tbody tr >> nth=0 >> button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("취소")'); await page.waitForTimeout(200);
   out.doneRowsAfterCancel = await page.locator('table.donetbl tbody tr').count();

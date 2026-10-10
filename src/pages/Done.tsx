@@ -1,8 +1,10 @@
 /** 관리자 · 완료 기록(#/done) — 완료 처리된 시공 건 전부를 표로(구글 '시공 기록' 시트와 같은 열 구성).
+ *  36차: 행의 "수정" → components/RecordEdit(앱 기록 + 구글 시트·PDF 갱신)
  *  검색(주소·연락처·기사 정·부) · 단지 · 완료 월 · 정렬 · 20건 페이지 · CSV 내려받기. 리포트 폴더/PDF 는 구글 드라이브 링크 */
 import { useMemo, useState } from 'react';
 import { api } from '../api';
 import { Pager, usePaging, aptOf } from '../components/ListTools';
+import RecordEdit from '../components/RecordEdit';
 import { useRequests } from '../lib/data';
 import { f1, fmtTs } from '../lib/format';
 import type { Request } from '../lib/types';
@@ -25,6 +27,8 @@ export default function Done() {
   const [apt, setApt] = useState('');
   const [month, setMonth] = useState('');
   const [sort, setSort] = useState<Sort>('work_desc');   // 29차: 기본 = 시공일 최근순
+  const [editId, setEditId] = useState<string | null>(null);   // 36차: 수정 창이 열린 완료 건
+  const editR = editId ? requests.find(r => r.id === editId) ?? null : null;
   const done = useMemo(() => requests.filter(r => r.status === '완료' && !r.deleted_at), [requests]);
   const apts = useMemo(() => [...new Set(done.map(r => aptOf(r.addr)).filter(Boolean))].sort(), [done]);
   const months = useMemo(() => [...new Set(done.map(monthOf))].sort().reverse(), [done]);
@@ -98,7 +102,7 @@ export default function Done() {
                   <td className="chk">{r.checklist?.pre ? <span className="ok" title={'작업 전 ' + fmtTs(r.checklist.pre.done_at)}>전</span> : <span className="no">전</span>}{r.checklist?.post ? <span className="ok" title={'작업 후 ' + fmtTs(r.checklist.post.done_at)}>후</span> : <span className="no">후</span>}</td>
                   <td className="memo" title={r.record?.memo ?? ''}>{r.record?.memo || '—'}</td>
                   <td className="links">{r.report_url && <a href={r.report_url} target="_blank" rel="noreferrer">폴더</a>}{r.record?.pdf_url && <a href={r.record.pdf_url} target="_blank" rel="noreferrer">PDF</a>}{!r.report_url && !r.record?.pdf_url && '—'}</td>
-                  <td><button type="button" className="btn sm danger" onClick={() => del(r)} aria-label="삭제">삭제</button></td>
+                  <td className="acts"><button type="button" className="btn sm ghost" onClick={() => setEditId(r.id)} aria-label="수정">수정</button><button type="button" className="btn sm danger" onClick={() => del(r)} aria-label="삭제">삭제</button></td>
                 </tr>
               ))}
             </tbody>
@@ -106,7 +110,8 @@ export default function Done() {
         </div>
       </div>
       <Pager t={pg} />
-      <p className="muted small">완료일 = 앱에서 완료 처리된 시각 · 시공일 = 리포트에 적은 날짜 · 사진·PDF 원본은 구글 드라이브 리포트 폴더에 있습니다. 기록 수정은 구글 시트에서 · 삭제는 앱 목록에서만 빠지고 시트·드라이브 기록은 남습니다</p>
+      {editR && <RecordEdit key={editR.id} r={editR} onClose={() => setEditId(null)} onSaved={async msg => { setEditId(null); await reload(); toast(msg); }} />}
+      <p className="muted small">완료일 = 앱에서 완료 처리된 시각 · 시공일 = 리포트에 적은 날짜 · 사진·PDF 원본은 구글 드라이브 리포트 폴더에 있습니다. "수정" 은 시공일·기사(정·부)·받은 금액·탁도·재질·준공연도·비고를 고치고 구글 시공 기록 시트·PDF 도 함께 갱신할 수 있습니다(사진은 그대로) · 삭제는 앱 목록에서만 빠지고 시트·드라이브 기록은 남습니다</p>
     </section>
   );
 }
