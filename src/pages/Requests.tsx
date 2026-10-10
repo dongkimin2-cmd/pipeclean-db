@@ -6,11 +6,12 @@ import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import RequestFields, { DateStrip, EMPTY_FIELDS, MEMO_MAX, PhoneInput, TIMES, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { TeamPicker, teamOf, useTechs } from '../components/TeamPicker';
+import { useAptStaff, useVacations } from '../components/Vacations';
 import { useMe } from '../lib/auth';
 import { addDispatchEvent, googleEnabled, soloTeam } from '../lib/google';
 import { useRequests } from '../lib/data';
 import { fmtTs, fmtWish, today } from '../lib/format';
-import type { ReqStatus, Request, RequestInput, SlotStatus, Team } from '../lib/types';
+import { onVacation, shortStaffed, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 export default function Requests() {
@@ -54,6 +55,17 @@ export default function Requests() {
 
   /** 접수(28차, 2인 1조): 신규 → 접수완료. "접수" 를 누르면 정(기본 = 나)·부(선택) 를 고르는 패널이 열리고 확정하면 저장. 출동은 '진행 중' 탭에서 작업 전 체크리스트를 마친 뒤 */
   const techs = useTechs();
+  // 32차: 휴가 — 격자 행에 "휴가 OOO" 한 줄(+ 기사 부족으로 접수가 막힌 단지), 팀 선택에 "휴가" 표시
+  const vac = useVacations();
+  const aptStaff = useAptStaff();
+  const offOn = (day: string) => new Set(techs.filter(t => onVacation(vac.list, t.id, day)).map(t => t.id));
+  const dayNote = (d: string) => {
+    const off = techs.filter(t => onVacation(vac.list, t.id, d));
+    if (!off.length) return null;
+    const active = new Set(techs.map(t => t.id));
+    const blocked = aptStaff.filter(a => a.active && shortStaffed(a.tech_ids, d, vac.list, active)).map(a => a.name.replace(/아파트$/, ''));
+    return { text: `휴가 ${off.map(t => t.name).join(', ')}` + (blocked.length ? ` · 접수 불가 ${blocked.join(', ')}` : ''), block: blocked.length > 0 };
+  };
   const [acceptOf, setAcceptOf] = useState<string | null>(null);   // 팀 지정 패널이 열린 건
   const [team, setTeam] = useState<Team>({ lead: { id: me.id, name: me.name }, sub: null });
   const openAccept = (r: Request) => { setTeam({ lead: { id: me.id, name: me.name }, sub: null }); setAcceptOf(acceptOf === r.id ? null : r.id); };
@@ -105,7 +117,7 @@ export default function Requests() {
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       {loading && !requests.length && <div className="loading">불러오는 중…</div>}
       {/* 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말 제외), 2주 단위 ‹ › */}
-      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed}
+      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} dayNote={dayNote}
         onDateClick={admin ? toggleClosed : undefined}
         onEmptyClick={admin ? (d, time) => { setEditing({ date: d, time }); setOpen(null); } : undefined}
         setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
@@ -129,7 +141,7 @@ export default function Requests() {
           {acceptOf === r.id && r.status === '신규' && (
             <div className="card acceptpanel">
               <div className="note" style={{ marginTop: 0 }}>출동 팀을 정하고 접수합니다. 혼자 출동하면 부는 비워 두세요.</div>
-              <TeamPicker techs={techs} team={team} onChange={setTeam} />
+              <TeamPicker techs={techs} team={team} onChange={setTeam} offIds={offOn(r.wish.slice(0, 10))} />
               <div className="row" style={{ marginTop: 10 }}><button className="btn sm" onClick={() => accept(r)}>접수 확정</button><button className="btn sm ghost" onClick={() => setAcceptOf(null)}>취소</button></div>
             </div>
           )}
@@ -162,6 +174,9 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
   const [team, setTeam] = useState<Team>({ lead: { id: r?.assignee_id ?? null, name: r?.assignee_name ?? null }, sub: r?.assignee2_id ? { id: r.assignee2_id, name: r.assignee2_name ?? null } : null });
   const [busy, setBusy] = useState(false);
   const slot = useSlotStatus(mode === 'list' ? f.date : d.date, mode === 'list' ? f.apt : '');
+  const vac = useVacations();   // 32차: 고른 날짜에 휴가인 기사는 팀 선택에 "휴가" 표시
+  const pickDay = mode === 'list' ? f.date : d.date;
+  const offIds = new Set(techs.filter(t => pickDay && onVacation(vac.list, t.id, pickDay)).map(t => t.id));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -203,7 +218,7 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
         <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)} aria-label="상태"><option>신규</option><option>접수완료</option><option>출동중</option></select></div>
         <div className="note" style={{ alignSelf: 'end', margin: 0 }}>{team.lead.id ? (status === '신규' ? '정 기사를 지정하면 저장 때 접수완료로 바뀝니다' : '') : '기사를 지정하지 않으면 신청 목록에 신규로 남습니다'}</div>
       </div>
-      <TeamPicker techs={techs} team={team} onChange={setTeam} leadLabel="담당 기사 정 (선택)" subLabel="부 (동행, 선택)" />
+      <TeamPicker techs={techs} team={team} onChange={setTeam} leadLabel="담당 기사 정 (선택)" subLabel="부 (동행, 선택)" offIds={offIds} />
       <div className="row" style={{ marginTop: 12 }}><button className="btn sm" type="submit" disabled={busy}>저장</button><button className="btn sm ghost" type="button" onClick={onClose}>취소</button></div>
     </form>
   );

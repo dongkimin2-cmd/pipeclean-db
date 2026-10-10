@@ -570,3 +570,31 @@ form.narrow h3 .preset{font-weight:600;color:var(--muted);font-size:13px}
 .techtable{margin-bottom:12px} .techtable td b{font-weight:800}
 label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--ink2);margin:-4px 0 12px} label.keep input{width:18px;height:18px;accent-color:var(--deep)} label.keep small{font-weight:400;color:var(--muted)}
 .discbtns{display:flex;gap:6px;margin:0 0 6px} .discbtns .opt{flex:1;justify-content:center;padding:8px 10px;gap:6px;font:inherit;font-weight:700;cursor:pointer} .discbtns .opt small{color:var(--muted);font-weight:600} .discbtns .opt.on small{color:var(--deep)}
+/* 32차: 기사 휴가(v19) — 내 정보·기사 관리의 휴가 편집기, 격자 행의 휴가 한 줄, 팀 선택 경고 */
+.vacform{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end}
+.vacform label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:700;color:var(--ink2);min-width:0}
+.vacform label em{font-style:normal;font-weight:500;color:var(--muted)}
+.vacform input{padding:10px 10px;font-size:15px;min-width:0}
+.vacform .vnote,.vacform .btn{grid-column:1 / -1}
+@media (min-width:640px){.vacform{grid-template-columns:150px 150px 1fr auto}.vacform .vnote,.vacform .btn{grid-column:auto}}
+.vaclist{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.vacrow{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.vacrow.now{border-color:var(--rust-line);background:#FFF8F2}
+.vacrow .vinfo{flex:1;min-width:0;font-size:14px;line-height:1.45}
+.vacrow .vinfo b{font-weight:800;color:var(--ink)}
+.vacrow .btn.sm{white-space:nowrap;flex:0 0 auto}
+.vtag{display:inline-block;margin-left:6px;font-size:11px;font-weight:800;color:#fff;background:var(--rust);border-radius:99px;padding:1px 8px;vertical-align:1px}
+.vmemo{margin-left:8px;color:var(--muted);font-size:12.5px}
+.vimpact{font-size:12.5px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere}
+.vimpact.on{color:#96382E;font-weight:700}
+.tech .tvac{font-size:12.5px;font-weight:700;color:var(--rust-ink);margin-top:3px;overflow-wrap:anywhere}
+.vacbox{margin:-4px 0 10px}
+.aptvac{margin-top:2px;font-weight:700;overflow-wrap:anywhere;color:#96382E}
+.dvac{margin:-2px 12px 8px;font-size:12px;font-weight:600;color:var(--ink2);overflow-wrap:anywhere}
+.dday.free .dvac{margin-top:0}
+.dvac.block{color:#96382E;font-weight:700}
+.teampick .teamoff{grid-column:1 / -1;margin:0;font-size:12.5px;padding:8px 12px}
+/* 32차: 현황 단지 카드 — 총 접수 · 예약 중 · 시공 완료 3칸 + 매출 · 광고비 2칸 */
+.aptkpi.cnt{grid-template-columns:repeat(3,1fr)}
+.aptkpi.money{grid-template-columns:1fr 1fr;margin-top:6px}
+.aptkpi .k-booked b{color:var(--accent)} .aptkpi .k-done b{color:var(--ok-ink)}

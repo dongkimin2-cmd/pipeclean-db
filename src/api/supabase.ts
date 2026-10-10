@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Apartment, ApartmentPublic, Api, ClosedDay, Profile, Request, SlotStatus, TechRef } from '../lib/types';
+import type { Apartment, ApartmentPublic, Api, ClosedDay, Profile, Request, SlotStatus, TechRef, Vacation } from '../lib/types';
 import { authStorage } from '../lib/authStorage';
 
 export function createSupabaseApi(): Api {
@@ -134,6 +134,14 @@ export function createSupabaseApi(): Api {
     async publicClosedDays(apt) {
       const { data, error } = await sb.rpc('public_closed_days', { apt: apt?.trim() || null }); fail(error); return (data ?? []) as ClosedDay[];
     },
+    async listVacations() {
+      // 지난달 1일 이후에 끝나는 휴가(시작일순) — 지난 기록은 화면에서 쓰지 않음
+      const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+      const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+      const { data, error } = await sb.from('tech_vacations').select('*').gte('end_day', from).order('start_day'); fail(error); return (data ?? []) as Vacation[];
+    },
+    async addVacation(v) { const { error } = await sb.from('tech_vacations').insert(v); fail(error); },
+    async removeVacation(id) { const { error } = await sb.from('tech_vacations').delete().eq('id', id); fail(error); },
     async adminListApartments() {
       const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];
     },

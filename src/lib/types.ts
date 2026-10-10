@@ -45,8 +45,22 @@ export interface Team { lead: { id: string | null; name: string | null }; sub?: 
 export const teamLabel = (r: { assignee_name: string | null; assignee2_name?: string | null }) =>
   r.assignee_name ? (r.assignee2_name ? `정 ${r.assignee_name} · 부 ${r.assignee2_name}` : r.assignee_name) : '';
 
-/** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일 */
-export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' }
+/** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일, staff = 그 단지의 출동 가능 기사 부족(휴가, v19 — 신청 페이지용) */
+export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' | 'staff' }
+
+/** 기사 휴가 (v19, 32차) — 기간(start_day~end_day, 하루면 같은 날). 기사 본인(내 정보)·관리자(기사 관리)가 입력 */
+export interface Vacation { id: string; tech_id: string; start_day: string; end_day: string; note: string; created_at: string }
+/** 그 날 휴가인지 */
+export const onVacation = (vs: Vacation[], techId: string, day: string) => vs.some(v => v.tech_id === techId && v.start_day <= day && day <= v.end_day);
+/** 2인 1조 — 단지에 출동 가능한 담당 기사가 이 수보다 적은 날은 신청 페이지에서 접수 불가 */
+export const MIN_CREW = 2;
+/** 그 날 그 단지의 출동 가능 기사가 모자라는지 — 서버 apt_short_staffed(v19) 와 같은 규칙.
+ *  담당 기사(tech_ids 중 승인된 계정 activeIds)가 2명 이상이면 가능 인원 2명 미만일 때, 1명뿐이면 그 1명이 휴가일 때. 담당 기사가 없는 단지는 적용 안 함 */
+export function shortStaffed(techIds: string[], day: string, vs: Vacation[], activeIds?: Set<string>) {
+  const ids = activeIds ? techIds.filter(id => activeIds.has(id)) : techIds;
+  const ok = ids.filter(id => !onVacation(vs, id, day)).length;
+  return ids.length >= 1 && ok < Math.min(MIN_CREW, ids.length);
+}
 
 /** 시공 완료 결과값 — 리포트 저장 때 requests.record 에 보관 (사진 제외) */
 export interface RecordData {
@@ -115,6 +129,7 @@ export interface SlotStatus {
   closed: string | null;
   capacity: number;
   slots: Record<string, number>;   // "9:00~11:00": 현재 접수 건수
+  short_staff?: boolean;           // v19: 그 단지의 출동 가능 기사 부족(휴가)으로 마감 — 고객 문구는 "마감", 관리자 폼에서만 사유 표시
 }
 
 export interface RequestInput {
@@ -163,7 +178,11 @@ export interface Api {
   listClosedDays(): Promise<ClosedDay[]>;               // 승인 사용자: 전체(지난 날짜 포함, 화면에서 오늘 이후만 표시)
   addClosedDay(day: string, reason: string): Promise<void>;   // 관리자 (같은 날짜면 사유 덮어씀)
   removeClosedDay(day: string): Promise<void>;          // 관리자
-  publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일 — 신청 페이지 날짜 칩 회색 (apt 는 v17 호환용, 미사용)
+  publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일 — 신청 페이지 날짜 칩 회색. apt 를 주면 그 단지의 기사 부족일(kind 'staff', v19)도 포함
+  // 기사 휴가 (v19, 32차) — 승인 사용자는 전체 읽기, 쓰기는 본인 것 또는 관리자
+  listVacations(): Promise<Vacation[]>;                  // 지난달 1일 이후에 끝나는 휴가 전부(시작일순)
+  addVacation(v: { tech_id: string; start_day: string; end_day: string; note: string }): Promise<void>;
+  removeVacation(id: string): Promise<void>;
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[]; tech_ids?: string[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격·담당 기사를 한 번에
   setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[]; tech_ids?: string[] }): Promise<void>;

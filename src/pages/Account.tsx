@@ -1,5 +1,6 @@
 import { api } from '../api';
 import { AccountForm, type AccountPatch } from '../components/AccountForm';
+import { VacationEditor, useVacations } from '../components/Vacations';
 import { useAuth } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { go } from '../lib/router';
@@ -10,6 +11,7 @@ export default function Account() {
   const { me, refresh } = useAuth();
   const { toast } = useUi();
   const { requests } = useRequests();
+  const vac = useVacations();
   if (!me) return null;
   // 기사: 출동 중인 건이 있으면 계정 정보를 바꿀 수 없음 (리포트·캘린더에 기사 이름·연락처가 이미 들어감)
   const busy = me.role !== 'admin' ? requests.filter(r => r.status === '출동중' && (r.assignee_id === me.id || (!r.assignee_id && r.assignee_name === me.name))).length : 0;
@@ -30,6 +32,13 @@ export default function Account() {
         {busy
           ? <div className="banner edit acct-busy"><div className="bt"><div className="bk">출동 중인 건이 {busy}건 있어 지금은 수정할 수 없습니다</div><div className="bs">진행 중인 건을 완료한 뒤 다시 시도하세요.</div><div className="row" style={{ marginTop: 8 }}><button type="button" className="btn sm ghost" onClick={() => go('/work')}>진행 중으로</button></div></div></div>
           : <AccountForm key={me.id + me.name + me.phone + me.email} p={me} onSave={save} onCancel={() => history.back()} />}
+      </div>
+      {/* 32차: 내 휴가 — 담당 단지의 출동 가능 기사가 2명 미만이 되는 날은 신청 페이지에서 접수가 막힘 */}
+      <div className="card vaccard">
+        <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>내 휴가</h3>
+        <p className="note" style={{ margin: '0 0 12px' }}>휴가 기간을 등록하면 그 날은 출동 인원에서 빠집니다. 담당 단지에 출동할 수 있는 기사가 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다(이미 잡힌 신청은 그대로).</p>
+        {vac.error && <div className="warn">휴가 목록을 불러오지 못했습니다: {vac.error}</div>}
+        <VacationEditor techId={me.id} techName={me.name} vacations={vac.list} onChanged={vac.reload} mine />
       </div>
     </section>
   );

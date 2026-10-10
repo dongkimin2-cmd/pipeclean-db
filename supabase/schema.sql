@@ -258,24 +258,67 @@ $$;
 
 drop function if exists public.day_other_apt(date, text);   -- v17 하루 한 단지 규칙은 v18 에서 해제
 
--- 신청 페이지가 날짜를 고르면 호출: { closed: 사유|null, capacity: 1, slots: { "9:00~11:00": 1, ... } } (v14: 시간대 3칸, v18: apt 를 주면 그 단지 건만 셈)
+-- 기사 휴가 (v19) — 기사 본인(내 정보)·관리자(기사 관리)가 기간으로 입력. 단지의 담당 기사(apartments.tech_ids) 중
+--  그 날 출동 가능한 사람이 2명 미만이면 그 단지는 그 날 신청 페이지에서 접수 불가(주말·공휴일·접수 중지일과 같은 처리)
+create table if not exists public.tech_vacations (
+  id         uuid primary key default gen_random_uuid(),
+  tech_id    uuid not null references public.profiles(id) on delete cascade,
+  start_day  date not null,
+  end_day    date not null,
+  note       text not null default '',
+  created_at timestamptz not null default now(),
+  constraint tech_vacations_range check (end_day >= start_day)
+);
+create index if not exists tech_vacations_tech_idx on public.tech_vacations (tech_id, start_day);
+alter table public.tech_vacations enable row level security;
+drop policy if exists "tech_vacations_read"  on public.tech_vacations;
+drop policy if exists "tech_vacations_write" on public.tech_vacations;
+-- 읽기: 승인 사용자 전체(동료 휴가를 봐야 팀을 짤 수 있음) · 쓰기: 본인 것 또는 관리자
+create policy "tech_vacations_read"  on public.tech_vacations for select using (public.is_approved());
+create policy "tech_vacations_write" on public.tech_vacations for all
+  using (public.is_approved() and (tech_id = auth.uid() or public.is_admin()))
+  with check (public.is_approved() and (tech_id = auth.uid() or public.is_admin()));
+
+-- 그 날 그 단지에 출동할 수 있는 담당 기사가 모자라면 true (v19)
+--  담당 기사 = apartments.tech_ids 중 승인된 계정. 필요 인원 = 2명(2인 1조) — 담당 기사가 1명뿐인 단지는 1명, 0명인 단지는 이 규칙을 적용하지 않음
+--  예: 담당 2명 → 한 명만 휴가여도 불가 / 담당 5명 → 4명 이상 휴가가 겹친 날만 불가
+create or replace function public.apt_short_staffed(d date, apt text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((
+    select x.n_all >= 1 and x.n_ok < least(2, x.n_all)
+      from (select count(*) as n_all,
+                   count(*) filter (where not exists (select 1 from public.tech_vacations v
+                                                       where v.tech_id = p.id and d between v.start_day and v.end_day)) as n_ok
+              from public.apartments a
+              join public.profiles p on p.id = any(a.tech_ids) and p.approved
+             where a.name = btrim(coalesce(apt, ''))) x
+  ), false)
+$$;
+revoke all on function public.apt_short_staffed(date, text) from public, anon;
+grant execute on function public.apt_short_staffed(date, text) to authenticated;   -- 신청 페이지(anon)는 아래 security definer 함수들을 거쳐서만 씀
+
+-- 신청 페이지가 날짜를 고르면 호출: { closed: 사유|null, capacity: 1, slots: { "9:00~11:00": 1, ... }, short_staff: bool }
+--  (v14: 시간대 3칸, v18: apt 를 주면 그 단지 건만 셈, v19: apt 의 출동 가능 기사가 모자란 날은 closed "마감" + short_staff true)
 drop function if exists public.public_slot_status(date);
 drop function if exists public.public_slot_status(date, text);
 create or replace function public.public_slot_status(day date, apt text default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare t text; slots jsonb := '{}'::jsonb;
+declare t text; slots jsonb := '{}'::jsonb; v_closed text; v_short boolean := false;
 begin
   if day is null then raise exception '날짜가 필요합니다' using errcode = '22023'; end if;
   foreach t in array array['9:00~11:00','12:00~14:00','15:00~17:00'] loop
     slots := slots || jsonb_build_object(t, public.slot_count(day, t, apt));
   end loop;
-  return jsonb_build_object('closed', public.day_closed_reason(day), 'capacity', public.slot_capacity(), 'slots', slots);
+  v_closed := public.day_closed_reason(day);
+  if nullif(btrim(coalesce(apt, '')), '') is not null then v_short := public.apt_short_staffed(day, apt); end if;
+  if v_closed is null and v_short then v_closed := '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요'; end if;   -- 고객에게는 사유 없이 "마감"
+  return jsonb_build_object('closed', v_closed, 'capacity', public.slot_capacity(), 'slots', slots, 'short_staff', v_short);
 end $$;
 revoke all on function public.public_slot_status(date, text) from public;
 grant execute on function public.public_slot_status(date, text) to anon, authenticated;
 
--- 로그인 없는 신청 페이지용 (v15): 오늘부터 60일 안의 접수 불가일 [{ day, reason, kind: 'holiday'|'closed' }] — 날짜 칩을 회색으로
---  (apt 인자는 v17 호환용으로 남김 — v18 부터는 쓰지 않음)
+-- 로그인 없는 신청 페이지용 (v15): 오늘부터 60일 안의 접수 불가일 [{ day, reason, kind: 'holiday'|'closed'|'staff' }] — 날짜 칩을 회색으로
+--  v19: apt 를 주면 그 단지의 출동 가능 기사가 모자란 평일도 kind 'staff'(reason '') 로 포함 (공휴일·접수 중지일과 겹치면 그쪽 우선)
 drop function if exists public.public_closed_days();
 drop function if exists public.public_closed_days(text);
 create or replace function public.public_closed_days(apt text default null)
@@ -285,6 +328,13 @@ returns table (day date, reason text, kind text) language sql stable security de
   union all
   select c.day, c.reason, 'closed' from public.closed_days c, rng
    where c.day between rng.d0 and rng.d1 and not exists (select 1 from public.holidays h where h.day = c.day)
+  union all
+  select g.d::date, ''::text, 'staff' from rng, generate_series(rng.d0::timestamp, rng.d1::timestamp, interval '1 day') g(d)
+   where nullif(btrim(coalesce(apt, '')), '') is not null
+     and extract(isodow from g.d) < 6
+     and not exists (select 1 from public.holidays h where h.day = g.d::date)
+     and not exists (select 1 from public.closed_days c where c.day = g.d::date)
+     and public.apt_short_staffed(g.d::date, apt)
   order by 1
 $$;
 revoke all on function public.public_closed_days(text) from public;
@@ -365,6 +415,9 @@ begin
   end if;
   v_reason := public.day_closed_reason(v_day);
   if v_reason is not null then raise exception '%', v_reason using errcode = '22023'; end if;
+  if public.apt_short_staffed(v_day, v_apt) then   -- v19: 그 날 출동 가능한 담당 기사가 모자람(휴가) — 고객에게는 사유 없이 마감
+    raise exception '% 는 마감되었습니다. 다른 날짜를 선택해 주세요', to_char(v_day, 'YYYY-MM-DD') using errcode = '22023';
+  end if;
 
   if (select count(*) from public.requests where source = 'web' and submitted_at > now() - interval '1 hour') >= 30 then
     raise exception '접수가 몰려 잠시 후 다시 시도해 주세요' using errcode = '22023';

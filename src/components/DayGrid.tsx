@@ -38,9 +38,10 @@ export interface DayGridProps {
   onDateClick?: (d: string) => void;    // 23차(관리자): 날짜 박스를 누르면 그 날 접수 중지/재개 (오늘 이후 행만)
   onEmptyClick?: (d: string, time: string) => void;   // 23차(관리자): 빈 시간대 칸을 누르면 그 날·시간대로 신청 추가 폼
   rowExtra?: (d: string) => ReactNode;   // 29차: 행 아래에 끼워 넣을 내용(빈 칸에서 연 추가 폼 — 누른 자리 근처에 뜨게)
+  dayNote?: (d: string) => { text: string; block: boolean } | null;   // 32차: 그 날 휴가인 기사·기사 부족으로 접수가 막힌 단지 — 행 아래 한 줄(오늘 이후 행만)
 }
 
-export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, onDateClick, onEmptyClick, rowExtra }: DayGridProps) {
+export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, onDateClick, onEmptyClick, rowExtra, dayNote }: DayGridProps) {
   const t0 = today();
   const mStart = monthStart(t0, offset), end = monthEnd(mStart);   // 달의 1일 ~ 말일
   const start = offset === 0 ? t0 : mStart;                          // 이번 달은 오늘부터(지난 날짜 숨김)
@@ -88,6 +89,7 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     const rest = list.filter(r => !TIMES.includes(wishTime(r.wish)));   // 시간 미정 · 격자에 없는 시간대(옛 11~13시 등)
     const o = openReq(list);
     const act = d >= t0 && !cls.includes('past');   // 지난 날짜 행은 관리자 동작 없음
+    const vn = act && dayNote ? dayNote(d) : null;
     const dateInner = <><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{d in closed && <em className="lock">중지</em>}</>;
     return (
       <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '') + (d in closed ? ' closed' : '')} data-date={d}
@@ -110,6 +112,7 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
             ))}
           </div>
         </div>
+        {vn && <div className={'dvac' + (vn.block ? ' block' : '')}>{vn.text}</div>}
         {rest.map(r => <NoSlotBtn key={r.id} r={r} on={open === r.id} onClick={() => onToggle(r.id)} />)}
         {TIMES.map((T, i) => openGroup === d + '|' + T && cells[i].length > 1 && sameAptClash(cells[i]) && (
           <div key={'g' + T} className="dclash" data-time={T}>

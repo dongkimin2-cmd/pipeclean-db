@@ -19,9 +19,12 @@ export function teamOf(r: Request, techs: TechRef[]) {
 }
 
 /** 정·부 기사 선택 (2인 1조, 28차). 부는 선택 — 정과 같은 사람은 고를 수 없음 */
-export function TeamPicker({ techs, team, onChange, leadLabel = '정 (대표 기사)', subLabel = '부 (동행 기사, 선택)' }: {
+export function TeamPicker({ techs, team, onChange, leadLabel = '정 (대표 기사)', subLabel = '부 (동행 기사, 선택)', offIds }: {
   techs: TechRef[]; team: Team; onChange: (t: Team) => void; leadLabel?: string; subLabel?: string;
+  offIds?: Set<string>;   // 32차: 그 일정 날짜에 휴가인 기사 — 이름 옆에 "휴가" 표시(고를 수는 있음)
 }) {
+  const off = (t: TechRef) => offIds?.has(t.id) ? ' · 휴가' : '';
+  const picked = [team.lead.id, team.sub?.id].filter((id): id is string => !!id && !!offIds?.has(id)).map(id => techs.find(t => t.id === id)?.name ?? '');
   const pick = (id: string) => { const t = techs.find(x => x.id === id); return t ? { id: t.id, name: t.name } : { id: null, name: null }; };
   const leadId = team.lead.id ?? '', subId = team.sub?.id ?? '';
   // 목록에 없는 이름(옛 건·수동 입력)은 그대로 보이게 옵션 하나 추가
@@ -32,14 +35,15 @@ export function TeamPicker({ techs, team, onChange, leadLabel = '정 (대표 기
         <select value={leadId} onChange={e => { const l = pick(e.target.value); onChange({ lead: l, sub: team.sub && team.sub.id === l.id ? null : team.sub }); }} aria-label="정 기사">
           <option value="">선택</option>
           {extra(team.lead.id, team.lead.name)}
-          {techs.map(t => <option key={t.id} value={t.id}>{t.name}{t.role === 'admin' ? ' (관리자)' : ''}</option>)}
+          {techs.map(t => <option key={t.id} value={t.id}>{t.name}{t.role === 'admin' ? ' (관리자)' : ''}{off(t)}</option>)}
         </select></label>
       <label><span>{subLabel}</span>
         <select value={subId} onChange={e => onChange({ ...team, sub: e.target.value ? pick(e.target.value) : null })} aria-label="부 기사">
           <option value="">없음</option>
           {extra(team.sub?.id, team.sub?.name)}
-          {techs.filter(t => t.id !== leadId).map(t => <option key={t.id} value={t.id}>{t.name}{t.role === 'admin' ? ' (관리자)' : ''}</option>)}
+          {techs.filter(t => t.id !== leadId).map(t => <option key={t.id} value={t.id}>{t.name}{t.role === 'admin' ? ' (관리자)' : ''}{off(t)}</option>)}
         </select></label>
+      {picked.length > 0 && <div className="warn teamoff">⚠ {picked.join(', ')} 기사는 이 날 휴가로 등록되어 있습니다</div>}
     </div>
   );
 }

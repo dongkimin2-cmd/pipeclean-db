@@ -4,6 +4,7 @@ import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { fmtWish, today } from '../lib/format';
 import { useTechs } from '../components/TeamPicker';
+import { blockedBy, fmtDays, useVacations } from '../components/Vacations';
 import { EMPTY_APT_INFO, HEATINGS, sizeLabels, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption, type TechRef } from '../lib/types';
 import { useUi } from '../lib/ui';
 
@@ -16,6 +17,9 @@ export default function Settings() {
   const [newRows, setNewRows] = useState<SizeRow[]>([{ size: '', price: '', heat: '' }]);   // 새 단지 평형·가격
   const [newTechs, setNewTechs] = useState<string[]>([]);   // 새 단지 담당 기사(28차)
   const techs = useTechs();
+  // 32차: 휴가로 출동 가능 기사가 모자라 접수가 막히는 날(앞으로 60일) — 단지 행에 표시
+  const vac = useVacations();
+  const blockedDays = (a: Apartment) => { const t = new Date(); t.setDate(t.getDate() + 60); const end = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; return blockedBy([{ ...a, active: true }], vac.list, new Set(techs.map(x => x.id)), today(), end)[0]?.days ?? []; };
   const [addOpen, setAddOpen] = useState(false);   // '단지 추가' 를 누르면 입력란이 펼쳐짐
   const [infoId, setInfoId] = useState<string | null>(null);   // 단지 정보 편집 중인 단지
   const [busy, setBusy] = useState(false);
@@ -68,7 +72,7 @@ export default function Settings() {
           <AptInfoFields v={info} onChange={setInfo} />
           <div className="note" style={{ margin: '6px 0 6px' }}>평형·가격 — 숫자만 입력합니다. 수도+난방 통합 가격은 필수, "난방만" 은 난방배관만 따로 받을 때만 적습니다(비우면 신청 페이지에 통합 가격 하나만).</div>
           <SizeRows rows={newRows} setRows={setNewRows} />
-          <div className="note" style={{ margin: '10px 0 4px' }}>담당 기사 — 체크한 기사만 이 단지 신청을 봅니다(관리자는 전부). 나중에 "단지 정보" 에서 바꿀 수 있습니다.</div>
+          <div className="note" style={{ margin: '10px 0 4px' }}>담당 기사 — 체크한 기사만 이 단지 신청을 봅니다(관리자는 전부). 휴가로 출동 가능한 담당 기사가 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다. 나중에 "단지 정보" 에서 바꿀 수 있습니다.</div>
           <TechChecks techs={techs} value={newTechs} onChange={setNewTechs} />
           <div className="row" style={{ marginTop: 10 }}>
             <button type="button" className="btn sm ghost" onClick={() => setAddOpen(false)} disabled={busy}>취소</button>
@@ -96,6 +100,7 @@ export default function Settings() {
                 <div className="note" style={{ marginTop: 2 }}>{a.active ? '접수 중' : '접수 중지'}{!a.sizes.length && ' · 평형·가격 미등록(접수 불가)'}</div>
                 <div className="note aptmeta">{aptMeta(a)}</div>
                 <div className={'note apttech' + (a.tech_ids?.length ? '' : ' warn-text')}>{a.tech_ids?.length ? `담당 기사 ${a.tech_ids.map(id => techs.find(t => t.id === id)?.name ?? '?').join(', ')}` : '담당 기사 없음 — 기사에게 안 보임(관리자만)'}</div>
+                {blockedDays(a).length > 0 && <div className="note aptvac warn-text">휴가로 접수 불가 — {fmtDays(blockedDays(a))}</div>}
               </div>
               <button className="btn sm ghost" onClick={() => { setInfoId(infoId === a.id ? null : a.id); setOpenId(null); }}>{infoId === a.id ? '닫기' : '단지 정보'}</button>
               <button className={'btn sm ' + (a.sizes.length ? 'ghost' : '')} onClick={() => { setOpenId(openId === a.id ? null : a.id); setInfoId(null); }}>{openId === a.id ? '닫기' : a.sizes.length ? `평형·가격 (${a.sizes.length})` : '평형·가격 등록'}</button>
@@ -231,7 +236,7 @@ function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<vo
     <div className="sizes-editor">
       <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 현황 탭의 단지 카드에 표시됩니다. 광고비는 이 단지에 쓴 누적 금액을 적습니다.</div>
       <AptInfoFields v={v} onChange={setV} />
-      <div className="note" style={{ margin: '10px 0 4px' }}>담당 기사 — 체크한 기사만 이 단지 신청을 봅니다(관리자는 전부, 배정된 건은 그 기사도 봄).</div>
+      <div className="note" style={{ margin: '10px 0 4px' }}>담당 기사 — 체크한 기사만 이 단지 신청을 봅니다(관리자는 전부, 배정된 건은 그 기사도 봄). 휴가로 출동 가능한 담당 기사가 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다(담당이 1명뿐이면 그 기사가 휴가인 날).</div>
       <TechChecks techs={techs} value={techIds} onChange={setTechIds} />
       <div className="row" style={{ marginTop: 8 }}><span style={{ flex: 1 }} /><button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '단지 정보 저장'}</button></div>
     </div>

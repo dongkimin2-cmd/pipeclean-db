@@ -125,20 +125,23 @@ function nextDays(n: number): string[] {
 }
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 
-/** 접수 불가일(공휴일 + 관리자 접수 중지일, 오늘부터 60일) — 로그인 없이 읽음(v15). { 'YYYY-MM-DD': 표시 문구 } */
-export function useClosedDays(apt = '') {
+/** 접수 불가일(공휴일 + 관리자 접수 중지일 + 그 단지의 기사 부족일(v19), 오늘부터 60일) — 로그인 없이 읽음(v15). { 'YYYY-MM-DD': 표시 문구 }
+ *  기사 부족일은 고객에게 사유 없이 "마감", 관리자 폼(detail)에서만 사유를 덧붙임 */
+export function useClosedDays(apt = '', detail = false) {
   const [map, setMap] = useState<Record<string, string>>({});
   useEffect(() => {
     api.publicClosedDays(apt).then(l => setMap(Object.fromEntries(l.map(c => [c.day,
-      c.kind === 'holiday' ? '공휴일' + (c.reason ? ' · ' + c.reason : '') : '접수 중지' + (c.reason ? ' · ' + c.reason : '')])))).catch(() => setMap({}));
-  }, [apt]);
+      c.kind === 'holiday' ? '공휴일' + (c.reason ? ' · ' + c.reason : '')
+        : c.kind === 'staff' ? '마감' + (detail ? ' · 출동 가능 기사 부족(휴가)' : '')
+        : '접수 중지' + (c.reason ? ' · ' + c.reason : '')])))).catch(() => setMap({}));
+  }, [apt, detail]);
   return map;
 }
 
 /** 날짜 칩 스트립 — 오늘부터 4주, 주말·공휴일·접수 중지일은 흐리게(고객 화면은 선택 불가). 아래 달력 입력과 같은 값을 씀 */
 export function DateStrip({ value, onChange, enforce, apt = '' }: { value: string; onChange: (d: string) => void; enforce: boolean; apt?: string }) {
   const days = nextDays(28);
-  const closedMap = useClosedDays(apt);
+  const closedMap = useClosedDays(apt, !enforce);
   return (
     <div className="datestrip" role="listbox" aria-label="받으실 날짜">
       {days.map((d, i) => {
@@ -261,7 +264,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
             onPaste={e => e.preventDefault()} onClick={openPicker} />
         </div>
         {status?.closed
-          ? <div className="slot-closed">{status.closed}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
+          ? <div className="slot-closed">{status.closed}{!enforce && status.short_staff && ' (출동 가능 기사 부족 — 휴가)'}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
           : <p className="note">주말·공휴일·회색 날짜는 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대</p>}
       </div>
       <fieldset className="field opts">

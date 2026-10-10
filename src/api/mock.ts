@@ -3,7 +3,7 @@
  *  - 이메일에 'admin' 이 들어가면 관리자, 'pending' 이 들어가면 승인 대기 상태로 로그인됨. Google 버튼은 기사(김성동)
  *  - 데이터는 메모리에만 있으며 새로고침하면 초기화됨
  */
-import { EMPTY_APT_INFO, type Apartment, type Api, type Profile, type Request, type SizeOption } from '../lib/types';
+import { EMPTY_APT_INFO, shortStaffed, type Apartment, type Api, type Profile, type Request, type SizeOption, type Vacation } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 // 목업 접수 중지일(v15) — 처음엔 없음, 설정 탭에서 추가
@@ -30,6 +30,10 @@ export function createMockApi(): Api {
   // 주소 앞의 단지명 (목업 단지 목록에서 가장 긴 접두어) — 없으면 ''. 하루 한 단지 규칙(v17) 판정용
   const aptOfAddr = (addr: string) => apartments.filter(a => addr === a.name || addr.startsWith(a.name + ' ')).sort((a, b) => b.name.length - a.name.length)[0]?.name ?? '';
   const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, tech_ids: ['u-kim', 'u-min'], created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000 }];
+  // 기사 휴가(v19) — 처음엔 없음. 내 정보·기사 관리에서 추가
+  let vacations: Vacation[] = [];
+  /** 그 단지의 출동 가능 기사가 모자란 날인지 (서버 apt_short_staffed 와 같은 규칙) */
+  const shortOn = (apt: string | undefined, day: string) => { const a = apartments.find(x => x.name === (apt ?? '').trim()); return !!a && shortStaffed(a.tech_ids, day, vacations, new Set(profiles.filter(p => p.approved).map(p => p.id))); };
   let me: Profile | null = null;
   const listeners = new Set<(p: Profile | null) => void>();
   const reqListeners = new Set<() => void>();
@@ -102,10 +106,11 @@ export function createMockApi(): Api {
       const dow = new Date(day + 'T00:00:00').getDay();
       const closed = dow === 0 || dow === 6 ? '주말에는 접수할 수 없습니다' : HOLIDAYS[day] ? `공휴일(${HOLIDAYS[day]})에는 접수할 수 없습니다`
         : day in closedDays ? '이 날은 접수를 받지 않습니다' + (closedDays[day] ? ` (${closedDays[day]})` : '') : null;
+      const short = shortOn(apt, day);   // v19: 출동 가능 기사 부족(휴가) — 고객에게는 사유 없이 "마감"
       const slots: Record<string, number> = {};
       // v18: apt 를 주면 그 단지 건만 셈 — 다른 단지끼리는 같은 시간대에 겹쳐도 됨
       for (const t of TIMES) slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t && (!apt || aptOfAddr(r.addr) === apt)).length;
-      return delay({ closed, capacity: 1, slots });
+      return delay({ closed: closed ?? (short ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: short });
     },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
@@ -118,10 +123,22 @@ export function createMockApi(): Api {
     async publicClosedDays(apt) {
       const t = new Date(); t.setHours(0, 0, 0, 0); const end = new Date(t.getTime() + 60 * 86400000);
       const inRange = (d: string) => { const x = new Date(d + 'T00:00:00'); return x >= t && x <= end; };
-      void apt;   // v17 호환 인자 — v18 부터 미사용
+      // v19: apt 를 주면 그 단지의 기사 부족일(평일·공휴일 아님·접수 중지일 아님)도 kind 'staff' 로
+      const staff: { day: string; reason: string; kind: 'staff' }[] = [];
+      if (apt) for (let x = new Date(t); x <= end; x = new Date(x.getTime() + 86400000)) {
+        const d = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+        if (x.getDay() !== 0 && x.getDay() !== 6 && !HOLIDAYS[d] && !(d in closedDays) && shortOn(apt, d)) staff.push({ day: d, reason: '', kind: 'staff' });
+      }
       return delay([...Object.entries(HOLIDAYS).filter(([d]) => inRange(d)).map(([day, reason]) => ({ day, reason, kind: 'holiday' as const })),
-        ...Object.entries(closedDays).filter(([d]) => inRange(d) && !HOLIDAYS[d]).map(([day, reason]) => ({ day, reason, kind: 'closed' as const }))].sort((a, b) => a.day.localeCompare(b.day)));
+        ...Object.entries(closedDays).filter(([d]) => inRange(d) && !HOLIDAYS[d]).map(([day, reason]) => ({ day, reason, kind: 'closed' as const })), ...staff].sort((a, b) => a.day.localeCompare(b.day)));
     },
+    async listVacations() { return delay([...vacations].sort((a, b) => a.start_day.localeCompare(b.start_day))); },
+    async addVacation(v) {
+      if (!me || !me.approved || (me.role !== 'admin' && v.tech_id !== me.id)) throw new Error('본인 휴가만 입력할 수 있습니다');
+      if (v.end_day < v.start_day) throw new Error('종료일이 시작일보다 빠릅니다');
+      vacations = [...vacations, { id: 'v' + uid(), created_at: now(), ...v }]; await delay(undefined);
+    },
+    async removeVacation(id) { vacations = vacations.filter(v => v.id !== id || !(me && (me.role === 'admin' || v.tech_id === me.id))); await delay(undefined); },
     async adminListApartments() { return delay([...apartments]); },
     async addApartment(name, info) {
       if (apartments.some(a => a.name === name)) throw new Error('이미 있는 단지입니다');

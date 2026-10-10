@@ -1,7 +1,7 @@
 /** 관리자 · 현황 대시보드(#/stats) — 사용자 참고 시안(깨집앱/analytics.html, BI 대시보드) 구성을 앱 테마로 옮김
  *  기간(주간 = 이번 주 월~일 · 월간·분기·연간 = 오늘까지 N일 · 전체) — 예약은 신청일, 시공·매출은 **실제 시공일**(리포트 work_date, 29차; 없으면 완료일) 기준
  *  → 맨 위 기사별 완료 실적 표(정·부·매출, 28차) → 지표 카드(총 매출·총 예약·총 시공·완료율·평균 객단가·총 광고비, 이전 기간 대비 증감)
- *  → 그래프(매출 추이 · 예약 추이 · 단지별 매출 · 평형별 예약 · 기사별 실적 · 요일별 예약) → 최근 예약 표 → 단지별 현황 카드(단지 정보 + 매출·예약·시공·광고비)
+ *  → 그래프(매출 추이 · 예약 추이 · 단지별 매출 · 평형별 예약 · 기사별 실적 · 요일별 예약) → 최근 예약 표 → 단지별 현황 카드(32차: 총 접수·예약 중·시공 완료 / 단지 정보 + 매출·예약·시공·광고비)
  *  매출 = 시공 완료 건의 평형 가격("25평형(300,000원)") 합계 · 예약 = 삭제되지 않은 모든 신청 · 시공 = 완료 건 · 광고비 = 설정 탭 단지별 누적(기간 무관) */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
@@ -122,15 +122,17 @@ export default function Stats() {
   // 단지 카드(설정 탭 순서) + 미등록 단지
   const cards = useMemo(() => {
     const A = apts ?? [];
-    const of = (name: string) => list.filter(r => r.addr === name || r.addr.startsWith(name + ' '));
+    // 32차: 예약 중 = 지금 완료되지 않은 건(신규·접수완료·출동중, 기간 무관) · 시공 완료 = 이 기간에 시공한 완료 건 · 총 접수 = 둘의 합
+    const base = [...all.filter(r => !isDone(r)), ...doneL];
+    const of = (name: string) => base.filter(r => r.addr === name || r.addr.startsWith(name + ' '));
     const known = A.map(a => ({ a, rs: of(a.name) }));
     const seen = new Set(known.flatMap(x => x.rs.map(r => r.id)));
     const rest = new Map<string, Request[]>();
-    for (const r of list) if (!seen.has(r.id)) { const n = aptOf(r); rest.set(n, [...(rest.get(n) ?? []), r]); }
-    const kpi = (rs: Request[]) => { const ids = new Set(booked.map(r => r.id)); const dn = rs.filter(r => doneL.some(d => d.id === r.id)); return { sales: revenue(dn), booked: rs.filter(r => ids.has(r.id)).length, done: dn.length }; };
+    for (const r of base) if (!seen.has(r.id)) { const n = aptOf(r); rest.set(n, [...(rest.get(n) ?? []), r]); }
+    const kpi = (rs: Request[]) => { const dn = rs.filter(isDone); return { sales: revenue(dn), total: rs.length, booked: rs.length - dn.length, done: dn.length }; };
     return [...known.map(x => ({ key: x.a.id, name: x.a.name, a: x.a as Apartment | null, k: kpi(x.rs) })),
       ...[...rest.entries()].sort((x, y) => x[0].localeCompare(y[0], 'ko')).map(([name, rs]) => ({ key: 'x' + name, name, a: null, k: kpi(rs) }))];
-  }, [apts, list, booked, doneL]);
+  }, [apts, all, doneL]);
 
   const pillCls = (s: Request['status']) => s === '신규' ? 'new' : s === '접수완료' ? 'acc' : s === '출동중' ? 'go' : 'done';
   const legendOff = { plugins: { legend: { display: false } } };
@@ -221,7 +223,7 @@ export default function Stats() {
         </div>
       </div>
 
-      <h2 className="sec">단지별 현황 <small>{isAll ? '누적' : PERIODS.find(x => x[0] === period)![1] + ' 기준'} · 광고비는 누적</small></h2>
+      <h2 className="sec">단지별 현황 <small>시공 완료·매출은 {isAll ? '누적' : PERIODS.find(x => x[0] === period)![1] + ' 시공분'} · 예약 중은 현재 미완료 건 · 광고비는 누적</small></h2>
       {apts && !cards.length && <div className="empty"><b>등록된 단지가 없습니다</b>설정 탭에서 단지를 추가하세요.</div>}
       <div className="aptcards">
         {cards.map(c => (
@@ -235,16 +237,19 @@ export default function Stats() {
                 <dt>난방방식</dt><dd>{c.a.heating || '—'}</dd>
               </dl>
             ) : <p className="note">설정 탭에 없는 단지명으로 접수된 건입니다. 설정에서 같은 이름으로 단지를 등록하면 정보가 표시됩니다.</p>}
-            <div className="aptkpi">
+            <div className="aptkpi cnt">
+              <div className="k-total"><small>총 접수</small><b>{c.k.total}건</b></div>
+              <div className="k-booked"><small>예약 중</small><b>{c.k.booked}건</b></div>
+              <div className="k-done"><small>시공 완료</small><b>{c.k.done}건</b></div>
+            </div>
+            <div className="aptkpi money">
               <div><small>매출</small><b>{won(c.k.sales)}</b></div>
-              <div><small>예약</small><b>{c.k.booked}건</b></div>
-              <div><small>시공</small><b>{c.k.done}건</b></div>
               <div><small>광고비</small><b>{won(c.a?.ad_cost ?? 0)}</b></div>
             </div>
           </div>
         ))}
       </div>
-      <p className="muted small">매출은 시공 완료 건의 평형 가격 합계 · 예약은 삭제되지 않은 모든 신청(신규·접수완료·출동중·완료) · 평균 객단가 = 매출 ÷ 시공 건수 · 광고비는 설정 탭 단지 정보의 누적 금액</p>
+      <p className="muted small">매출은 시공 완료 건의 받은 금액(없으면 평형 가격) 합계 · 위 지표의 총 예약은 기간 안에 들어온 모든 신청(완료 포함) · 단지별 현황의 예약 중은 지금 완료되지 않은 건(신규·접수완료·출동중), 시공 완료는 기간 안에 시공한 건, 총 접수 = 예약 중 + 시공 완료 · 평균 객단가 = 매출 ÷ 시공 건수 · 광고비는 설정 탭 단지 정보의 누적 금액</p>
     </section>
   );
 }
