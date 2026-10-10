@@ -598,3 +598,6 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 .aptkpi.cnt{grid-template-columns:repeat(3,1fr)}
 .aptkpi.money{grid-template-columns:1fr 1fr;margin-top:6px}
 .aptkpi .k-booked b{color:var(--accent)} .aptkpi .k-done b{color:var(--ok-ink)}
+/* 33차: 신청 목록 — 달 넘기기를 화면 맨 위로, 요약 카드 3칸(접수 · 예약중 · 완료, 현황판과 같은 색) */
+.dnav.top{margin:0 0 12px}
+.reqstat .k-booked b{color:var(--accent)} .reqstat .k-done b{color:var(--ok-ink)}

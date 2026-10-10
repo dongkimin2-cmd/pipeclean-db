@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { DayGrid } from '../components/DayGrid';
+import { DayGrid, MonthNav } from '../components/DayGrid';
 import { MemoEditor } from '../components/JobList';
 import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
@@ -42,15 +42,15 @@ export default function Requests() {
     }
     await loadClosed();
   }
-  const [filter, setFilter] = useState<'진행' | '신규' | '접수완료' | '출동중'>('진행');   // 관리자용 상태 필터. 기본 = 신규+접수완료+출동중. 완료 건은 앱에 표시하지 않음(구글 워크스페이스에서 관리)
-  const changeFilter = (k: typeof filter) => setFilter(k);
-  let base = requests.filter(r => r.status !== '완료');   // 완료 건은 앱에서 안 보임 — 리포트·기록은 구글 시트·드라이브에서
-  if (admin) base = base.filter(r => filter === '진행' || r.status === filter);
-  else base = base.filter(r => r.status === '신규');   // 기사: 접수완료·출동중 건은 '진행 중' 탭에서
+  // 33차: 상태 필터(전체·신규·접수완료·출동중 카드 4개) 삭제 — 관리자 목록은 예약중(완료되지 않은 건) 전부. 상단 카드는 현황판과 같은 접수·예약중·완료 3개(숫자만)
+  let base = requests.filter(r => r.status !== '완료');   // 완료 건은 격자에 안 보임 — '완료 기록' 탭에서
+  if (!admin) base = base.filter(r => r.status === '신규');   // 기사: 접수완료·출동중 건은 '진행 중' 탭에서
   // 검색 · 단지 · 정렬 · 페이지 (기사 화면 검색에는 담당 기사 제외)
   const t = useListTools(base, { withAssignee: admin, defaultSort: 'wish_asc' });   // 검색·단지만 씀(정렬은 날짜 격자가 대신함) — 페이지 대신 2주 단위 격자
   const L = t.all;
-  const count = (st: '신규' | '접수완료' | '출동중') => requests.filter(r => r.status === st).length;
+  // 접수 = 삭제되지 않은 모든 신청(예약중 + 완료) · 예약중 = 완료되지 않은 건(신규·접수완료·출동중) · 완료 = 시공 완료 — 현황 탭 단지 카드(전체 기간)와 같은 기준
+  const doneCount = requests.filter(r => r.status === '완료').length;
+  const sum = { total: requests.length, booked: requests.length - doneCount, done: doneCount };
   const todayCount = requests.filter(r => r.status !== '완료' && r.wish.startsWith(today())).length;   // 오늘 방문 예정
 
   /** 접수(28차, 2인 1조): 신규 → 접수완료. "접수" 를 누르면 정(기본 = 나)·부(선택) 를 고르는 패널이 열리고 확정하면 저장. 출동은 '진행 중' 탭에서 작업 전 체크리스트를 마친 뒤 */
@@ -95,14 +95,14 @@ export default function Requests() {
 
   return (
     <section>
+      {/* 33차: 달 넘기기를 화면 맨 위로 (격자 안에는 그리지 않음) */}
+      <MonthNav className="top" offset={offset} setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }} />
       {admin && (
-        <div className="stat four statfilter" role="tablist" aria-label="상태 필터">
-          {/* 요약 숫자 카드가 곧 필터 — 누르면 그 상태만 표시(전체 = 신규+접수완료+출동중). 오늘 방문 건수는 검색창 옆 안내로 */}
-          {([['진행', '전체', count('신규') + count('접수완료') + count('출동중'), ''], ['신규', '신규', count('신규'), 'new'], ['접수완료', '접수완료', count('접수완료'), 'acc'], ['출동중', '출동 중', count('출동중'), 'go']] as const).map(([k, label, n, cls]) => (
-            <button key={k} type="button" role="tab" aria-selected={filter === k} className={cls + (filter === k ? ' on' : '')} onClick={() => changeFilter(k)}>
-              <b>{n}</b><small>{label}</small>
-            </button>
-          ))}
+        <div className="stat reqstat" aria-label="신청 요약">
+          {/* 33차: 현황판과 같은 3칸 — 접수(예약중 + 완료) · 예약중(신규·접수완료·출동중) · 완료. 숫자만(필터 아님), 아래 격자는 예약중 건 */}
+          <div className="k-total"><b>{sum.total}</b><small>접수</small></div>
+          <div className="k-booked"><b>{sum.booked}</b><small>예약중</small></div>
+          <div className="k-done"><b>{sum.done}</b><small>완료</small></div>
         </div>
       )}
       <ListToolbar t={t} noSort placeholder={admin ? '검색: 동·호수, 연락처, 평형, 기사' : '검색: 동·호수, 연락처, 평형'} />
@@ -117,7 +117,7 @@ export default function Requests() {
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       {loading && !requests.length && <div className="loading">불러오는 중…</div>}
       {/* 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말 제외), 2주 단위 ‹ › */}
-      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} dayNote={dayNote}
+      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} dayNote={dayNote} nav={false}
         onDateClick={admin ? toggleClosed : undefined}
         onEmptyClick={admin ? (d, time) => { setEditing({ date: d, time }); setOpen(null); } : undefined}
         setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}

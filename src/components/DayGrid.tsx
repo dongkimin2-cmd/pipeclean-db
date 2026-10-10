@@ -39,13 +39,26 @@ export interface DayGridProps {
   onEmptyClick?: (d: string, time: string) => void;   // 23차(관리자): 빈 시간대 칸을 누르면 그 날·시간대로 신청 추가 폼
   rowExtra?: (d: string) => ReactNode;   // 29차: 행 아래에 끼워 넣을 내용(빈 칸에서 연 추가 폼 — 누른 자리 근처에 뜨게)
   dayNote?: (d: string) => { text: string; block: boolean } | null;   // 32차: 그 날 휴가인 기사·기사 부족으로 접수가 막힌 단지 — 행 아래 한 줄(오늘 이후 행만)
+  nav?: boolean;                        // 33차: false 면 달 넘기기를 격자 안에 그리지 않음(화면 맨 위에 MonthNav 를 따로 둘 때)
 }
 
-export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, onDateClick, onEmptyClick, rowExtra, dayNote }: DayGridProps) {
+/** 달 넘기기 — ‹ 2026년 10월 [이번 달] › (33차: 신청 목록 화면 맨 위에 따로 둘 수 있게 분리). offset 0 = 이번 달 */
+export function MonthNav({ offset, setOffset, className = '' }: { offset: number; setOffset: (n: number) => void; className?: string }) {
+  const mStart = monthStart(today(), offset);
+  const ym = `${Number(mStart.slice(0, 4))}년 ${Number(mStart.slice(5, 7))}월`;
+  return (
+    <div className={'dnav' + (className ? ' ' + className : '')} role="navigation" aria-label="기간">
+      <button type="button" onClick={() => setOffset(offset - 1)} disabled={offset <= 0} aria-label="이전 달">‹</button>
+      <span className="drange"><b>{ym}</b>{offset === 0 ? <span className="dtag">이번 달</span> : offset === 1 ? <span className="dtag">다음 달</span> : <button type="button" className="linkbtn" onClick={() => setOffset(0)}>이번 달로</button>}</span>
+      <button type="button" onClick={() => setOffset(offset + 1)} aria-label="다음 달">›</button>
+    </div>
+  );
+}
+
+export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, onDateClick, onEmptyClick, rowExtra, dayNote, nav = true }: DayGridProps) {
   const t0 = today();
   const mStart = monthStart(t0, offset), end = monthEnd(mStart);   // 달의 1일 ~ 말일
   const start = offset === 0 ? t0 : mStart;                          // 이번 달은 오늘부터(지난 날짜 숨김)
-  const ym = `${Number(mStart.slice(0, 4))}년 ${Number(mStart.slice(5, 7))}월`;
   const days: string[] = [];
   const byDate = new Map<string, Request[]>();
   const undated: Request[] = [];
@@ -129,11 +142,7 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
 
   return (
     <div className="dgrid">
-      <div className="dnav" role="navigation" aria-label="기간">
-        <button type="button" onClick={() => setOffset(offset - 1)} disabled={offset <= 0} aria-label="이전 달">‹</button>
-        <span className="drange"><b>{ym}</b>{offset === 0 ? <span className="dtag">이번 달</span> : offset === 1 ? <span className="dtag">다음 달</span> : <button type="button" className="linkbtn" onClick={() => setOffset(0)}>이번 달로</button>}</span>
-        <button type="button" onClick={() => setOffset(offset + 1)} aria-label="다음 달">›</button>
-      </div>
+      {nav && <MonthNav offset={offset} setOffset={setOffset} />}
       {(before > 0 || after > 0) && <p className="dhint">{before > 0 && `이전 기간 ${before}건`}{before > 0 && after > 0 && ' · '}{after > 0 && `이후 기간 ${after}건`} — ‹ › 로 넘겨 보세요</p>}
       {clashCount > 0 && <p className="dhint clash">⚠ 시간 중복 {clashCount}건 — 빨간 "중복" 칸을 누르면 같은 시간대의 신청이 모두 펼쳐집니다</p>}
       {pastDays.length > 0 && <>

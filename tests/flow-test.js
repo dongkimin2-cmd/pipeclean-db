@@ -224,7 +224,11 @@ const base = process.argv[2];
   await page.click('.home-login'); await page.waitForTimeout(300);
   await page.fill('input[type=email]', 'admin@example.com'); await page.fill('input[type=password]', 'secret1');
   await page.click('button[type=submit]'); await page.waitForTimeout(500);
-  out.adminFilters = await page.locator('.statfilter button').evaluateAll(bs => bs.map(b => b.querySelector('small').textContent + ':' + b.querySelector('b').textContent + (b.classList.contains('on') ? '*' : '')));   // 요약 카드 = 필터
+  // 33차: 요약 카드 3칸(접수 = 예약중 + 완료 · 예약중 · 완료, 숫자만 — 상태 필터 없음) + 달 넘기기가 화면 맨 위(격자 안에는 없음)
+  out.adminFilters = await page.locator('.reqstat > div').evaluateAll(bs => bs.map(b => b.querySelector('small').textContent + ':' + b.querySelector('b').textContent));
+  out.adminSumOk = await page.evaluate(() => { const n = [...document.querySelectorAll('.reqstat b')].map(b => Number(b.textContent)); return n.length === 3 && n[0] === n[1] + n[2]; });
+  out.oldFilterGone = await page.locator('.statfilter, .stat.four').count();
+  out.topNav = await page.evaluate(() => { const sec = document.querySelector('main section'); const navs = document.querySelectorAll('.dnav'); return { count: navs.length, first: sec.firstElementChild.className, inGrid: document.querySelectorAll('.dgrid .dnav').length, aboveCards: !!(navs[0].compareDocumentPosition(document.querySelector('.reqstat')) & Node.DOCUMENT_POSITION_FOLLOWING), label: navs[0].querySelector('.drange').textContent }; });
   // 행 목록(상태) + 첫 행을 열어 세부 카드 버튼 확인
   // 칸 목록(상태) + 첫 칸을 열어 세부 카드 버튼 확인 (열린 칸 .on → 그 날 .ddetail 의 버튼)
   // 월 단위 격자: 검색 결과가 이번 달에 없으면 다음 달로 넘겨 찾음(최대 3달), 끝나면 이번 달로 복귀
@@ -250,9 +254,10 @@ const base = process.argv[2];
   await page.click('.dnav .linkbtn:has-text("이번 달로")'); await page.waitForTimeout(200); out.gridBack = await page.textContent('.dnav .drange b');
   out.completedHidden = await page.locator('.dslot.has.st-완료, .dnoslot.st-완료').count();   // 완료 건은 앱에 표시 안 함
   
-  await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300); await gotoSlot();   // 신규 접수 건은 다음 달(오늘+2일 평일)에 있을 수 있음
-  if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
-  out.newCardsAdmin = await cardInfo();
+  // 33차: 상태 필터가 없어져 신규 칸(.st-신규)을 직접 찾아 엶 — 신규 접수 건은 다음 달(오늘+2일 평일)에 있을 수 있음
+  for (let i = 0; i < 3 && !(await page.locator('.dslot.has.st-신규').count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
+  if (await page.locator('.dslot.has.st-신규').count()) { await page.click('.dslot.has.st-신규 >> nth=0'); await page.waitForTimeout(250); }
+  out.newCardsAdmin = (await cardInfo()).filter(c => c.st === 'st-신규');
   // 신규 건이 없으면 수동 추가 후 수정 버튼 확인
   if (out.newCardsAdmin.length === 0) {
     await page.click('button:has-text("추가")'); await page.waitForTimeout(300);
@@ -298,7 +303,6 @@ const base = process.argv[2];
   out.directSubOpts = await page.locator('form.narrow select[aria-label="부 기사"] option').allTextContents();   // 정(김성동)은 부 목록에서 빠짐
   await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(500);
   out.directToast = await page.textContent('.toast').catch(() => null);
-  await page.click('.statfilter button:has-text("접수완료")'); await page.waitForTimeout(300);
   await page.fill('.toolbar input.search', 'OO빌라'); await page.waitForTimeout(200);
   for (let i = 0; i < 3 && !(await page.locator('.dnoslot, .dslot.has').count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
   out.directRow = await page.locator('.dnoslot, .dslot.has').first().textContent().then(x => x.replace(/\s+/g, ' ')).catch(() => null);   // 시간 미정 → 행 아래 한 줄
@@ -307,7 +311,6 @@ const base = process.argv[2];
   const directId = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.find(r => r.addr.includes('OO빌라'))?.id));
   await page.evaluate(id => window.__mockApi.deleteRequest(id), directId);
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200); await backToThisWeek();
-  await page.click('.statfilter button:has-text("신규")'); await page.waitForTimeout(300);
   // 8. 기사 관리: 검색·필터·정렬
   await page.click('nav button:has-text("기사 관리")'); await page.waitForTimeout(400);
   out.techsAll = await page.locator('.techlist .tech').count();
