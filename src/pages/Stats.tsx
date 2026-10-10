@@ -1,5 +1,5 @@
 /** 관리자 · 현황 대시보드(#/stats) — 사용자 참고 시안(깨집앱/analytics.html, BI 대시보드) 구성을 앱 테마로 옮김
- *  기간(주간 = 이번 주 월~일 · 월간·분기·연간 = 오늘까지 N일 · 전체) — 예약은 신청일, 시공·매출은 **실제 시공일**(리포트 work_date, 29차; 없으면 완료일) 기준
+ *  기간(34차: 달력 단위 — 주간 = 이번 주 월~일 · 월간 = 이번 달 · 분기 = 이번 분기 · 연간 = 올해, ‹ › 로 앞 기간 · 전체) — 예약은 신청일, 시공·매출은 **실제 시공일**(리포트 work_date, 29차; 없으면 완료일) 기준
  *  → 맨 위 기사별 완료 실적 표(정·부·매출, 28차) → 지표 카드(총 매출·총 예약·총 시공·완료율·평균 객단가·총 광고비, 이전 기간 대비 증감)
  *  → 그래프(매출 추이 · 예약 추이 · 단지별 매출 · 평형별 예약 · 기사별 실적 · 요일별 예약) → 최근 예약 표 → 단지별 현황 카드(32차: 총 접수·예약 중·시공 완료 / 단지 정보 + 매출·예약·시공·광고비)
  *  매출 = 시공 완료 건의 평형 가격("25평형(300,000원)") 합계 · 예약 = 삭제되지 않은 모든 신청 · 시공 = 완료 건 · 광고비 = 설정 탭 단지별 누적(기간 무관) */
@@ -12,7 +12,7 @@ import { priceOfRequest, type Apartment, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 type Period = 'week' | 'month' | 'quarter' | 'year' | 'all';
-const PERIODS: [Period, string, number][] = [['week', '주간', 7], ['month', '월간', 30], ['quarter', '분기', 91], ['year', '연간', 365], ['all', '전체', 0]];
+const PERIODS: [Period, string][] = [['week', '주간'], ['month', '월간'], ['quarter', '분기'], ['year', '연간'], ['all', '전체']];   // 34차: 달력 단위(이번 주 월~일 · 이번 달 · 이번 분기 · 올해) — ranges()
 const DOWS = ['월', '화', '수', '목', '금', '토', '일'];
 
 /** 신청 항목에서 가격(원) — "평형·가격: 25평형(300,000원)" → 300000, 없으면 0 */
@@ -27,33 +27,44 @@ const revenue = (list: Request[]) => list.filter(isDone).reduce((s, r) => s + pr
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
-/** 기간 시작/끝. 주간 = 이번 주 월요일 0시 ~ 다음 주 월요일 0시(이전 기간 = 지난주), 그 외 = 오늘 포함 N일. 이전 기간 = 같은 길이만큼 앞 */
-function ranges(p: Period) {
-  const days = PERIODS.find(x => x[0] === p)![2];
-  if (!days) return null;
+/** 기간 시작/끝 — 34차: 모두 달력 단위. 주간 = 월~일, 월간 = 그 달 1일~말일(10월), 분기 = 1~3·4~6·7~9·10~12월(4분기), 연간 = 1/1~12/31(2026년).
+ *  off = 0 이면 오늘이 속한 기간, -1 이면 바로 앞 기간 … (‹ › 로 넘김). 이전 기간(증감 비교) = 바로 앞 주·달·분기·해. end·prevEnd 는 다음 기간 첫날 0시(미포함) */
+function ranges(p: Period, off = 0) {
+  if (p === 'all') return null;
+  const t = startOfDay(new Date());
+  const md = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`;
   if (p === 'week') {
-    const t = startOfDay(new Date()); const mon = addDays(t, -((t.getDay() + 6) % 7));
-    return { start: mon, end: addDays(mon, 7), prevStart: addDays(mon, -7), prevEnd: mon };
+    const mon = addDays(t, -((t.getDay() + 6) % 7) + off * 7);
+    return { start: mon, end: addDays(mon, 7), prevStart: addDays(mon, -7), prevEnd: mon, label: `${md(mon)}(월)~${md(addDays(mon, 6))}(일)`, now: '이번 주' };
   }
-  const end = addDays(startOfDay(new Date()), 1);   // 내일 0시 (오늘 포함)
-  const start = addDays(end, -days);
-  return { start, end, prevStart: addDays(start, -days), prevEnd: start };
+  if (p === 'month') {
+    const s = new Date(t.getFullYear(), t.getMonth() + off, 1);
+    return { start: s, end: new Date(s.getFullYear(), s.getMonth() + 1, 1), prevStart: new Date(s.getFullYear(), s.getMonth() - 1, 1), prevEnd: s, label: `${s.getFullYear()}년 ${s.getMonth() + 1}월`, now: '이번 달' };
+  }
+  if (p === 'quarter') {
+    const s = new Date(t.getFullYear(), Math.floor(t.getMonth() / 3) * 3 + off * 3, 1);
+    return { start: s, end: new Date(s.getFullYear(), s.getMonth() + 3, 1), prevStart: new Date(s.getFullYear(), s.getMonth() - 3, 1), prevEnd: s, label: `${s.getFullYear()}년 ${Math.floor(s.getMonth() / 3) + 1}분기`, now: '이번 분기' };
+  }
+  const s = new Date(t.getFullYear() + off, 0, 1);
+  return { start: s, end: new Date(s.getFullYear() + 1, 0, 1), prevStart: new Date(s.getFullYear() - 1, 0, 1), prevEnd: s, label: `${s.getFullYear()}년`, now: '올해' };
 }
 const within = (r: Request, a: Date, b: Date) => { const t = new Date(r.submitted_at).getTime(); return t >= a.getTime() && t < b.getTime(); };
 /** 시공 시각(29차) — 리포트의 실제 시공일(work_date) 우선, 없으면 완료 처리 시각 → 마지막 갱신. 완료 처리를 나중에 해도 실제 시공한 날의 실적으로 집계 */
 const doneAt = (r: Request) => new Date(r.record?.work_date ? r.record.work_date + 'T12:00:00' : (r.completed_at ?? r.updated_at)).getTime();
 const doneWithin = (r: Request, a: Date, b: Date) => isDone(r) && doneAt(r) >= a.getTime() && doneAt(r) < b.getTime();
 
-/** 추이 그래프의 구간: 주간·월간 = 일별, 분기 = 주별, 연간·전체 = 월별 */
-function buckets(list: Request[], p: Period) {   // list = 예약(신청일 기준) ∪ 완료(완료일 기준) 를 합친 목록
-  const rg = ranges(p);
+/** 추이 그래프의 구간: 주간·월간 = 일별, 분기 = 주별(분기 첫날부터 7일씩, 마지막 구간은 분기 끝까지), 연간 = 그 해 1~12월, 전체 = 첫 신청 달부터 이번 달까지 월별 */
+function buckets(list: Request[], p: Period, off = 0) {   // list = 예약(신청일 기준) ∪ 완료(완료일 기준) 를 합친 목록
+  const rg = ranges(p, off);
   const out: { label: string; from: Date; to: Date }[] = [];
   if (p === 'week' || p === 'month') {
     for (let d = rg!.start; d < rg!.end; d = addDays(d, 1)) out.push({ label: `${d.getMonth() + 1}/${d.getDate()}`, from: d, to: addDays(d, 1) });
   } else if (p === 'quarter') {
-    for (let d = rg!.start; d < rg!.end; d = addDays(d, 7)) out.push({ label: `${d.getMonth() + 1}/${d.getDate()}~`, from: d, to: addDays(d, 7) });
+    for (let d = rg!.start; d < rg!.end; d = addDays(d, 7)) { const to = addDays(d, 7) < rg!.end ? addDays(d, 7) : rg!.end; out.push({ label: `${d.getMonth() + 1}/${d.getDate()}~`, from: d, to }); }
+  } else if (p === 'year') {
+    for (let m = 0; m < 12; m++) out.push({ label: `${m + 1}월`, from: new Date(rg!.start.getFullYear(), m, 1), to: new Date(rg!.start.getFullYear(), m + 1, 1) });
   } else {
-    const first = p === 'year' ? rg!.start : (list.length ? new Date(Math.min(...list.map(r => new Date(r.submitted_at).getTime()))) : new Date());
+    const first = list.length ? new Date(Math.min(...list.map(r => new Date(r.submitted_at).getTime()))) : new Date();
     let d = new Date(first.getFullYear(), first.getMonth(), 1); const end = new Date();
     while (d <= end) { const n = new Date(d.getFullYear(), d.getMonth() + 1, 1); out.push({ label: `${String(d.getFullYear()).slice(2)}.${d.getMonth() + 1}`, from: d, to: n }); d = n; }
   }
@@ -80,19 +91,30 @@ function Change({ cur, prev, pct, all }: { cur: number; prev: number; pct?: bool
 export default function Stats() {
   const { requests, loading, error, reload } = useRequests();
   const { toast } = useUi();
-  const [period, setPeriod] = useState<Period>('week');   // 28차: 기본 주간
+  const [period, setPeriodRaw] = useState<Period>('week');   // 28차: 기본 주간
+  const [off, setOff] = useState(0);   // 34차: 0 = 오늘이 속한 주·달·분기·해, -1 = 그 앞 … (탭을 바꾸면 0 으로)
+  const setPeriod = (p: Period) => { setPeriodRaw(p); setOff(0); };
   const [apts, setApts] = useState<Apartment[] | null>(null);
   useEffect(() => { api.adminListApartments().then(setApts).catch(e => toast('단지 목록 불러오기 실패: ' + e.message)); }, [requests.length]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const all = useMemo(() => requests.filter(r => !r.deleted_at), [requests]);
-  const rg = ranges(period);
+  const rg = ranges(period, off);
   // 예약(booked) = 신청일이 기간 안 · 완료(doneL) = 완료일이 기간 안 (28차 — 지난주 신청해 이번 주 완료한 건도 이번 주 실적)
-  const booked = useMemo(() => rg ? all.filter(r => within(r, rg.start, rg.end)) : all, [all, period]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const doneL = useMemo(() => rg ? all.filter(r => doneWithin(r, rg.start, rg.end)) : all.filter(isDone), [all, period]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const prevB = useMemo(() => rg ? all.filter(r => within(r, rg.prevStart, rg.prevEnd)) : [], [all, period]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const prevD = useMemo(() => rg ? all.filter(r => doneWithin(r, rg.prevStart, rg.prevEnd)) : [], [all, period]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const booked = useMemo(() => rg ? all.filter(r => within(r, rg.start, rg.end)) : all, [all, period, off]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const doneL = useMemo(() => rg ? all.filter(r => doneWithin(r, rg.start, rg.end)) : all.filter(isDone), [all, period, off]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const prevB = useMemo(() => rg ? all.filter(r => within(r, rg.prevStart, rg.prevEnd)) : [], [all, period, off]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const prevD = useMemo(() => rg ? all.filter(r => doneWithin(r, rg.prevStart, rg.prevEnd)) : [], [all, period, off]);   // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => { const ids = new Set(booked.map(r => r.id)); return [...booked, ...doneL.filter(r => !ids.has(r.id))]; }, [booked, doneL]);   // 그래프·카드용 합집합
   const isAll = period === 'all';
+  // 34차: 기간 선택 목록(월간·분기·연간) — 가장 오래된 기록이 있는 기간부터 이번 기간까지 "2026년 10월 / 2026년 4분기 / 2026년". 주간은 ‹ › 만
+  const periodOpts = useMemo(() => {
+    if (period === 'week' || period === 'all') return [];
+    const first = all.reduce((m, r) => Math.min(m, new Date(r.submitted_at).getTime(), isDone(r) ? doneAt(r) : Infinity), Date.now());
+    const out: { off: number; label: string }[] = [];
+    for (let o = 0; o > -240; o--) { const x = ranges(period, o)!; out.push({ off: o, label: x.label }); if (x.start.getTime() <= first) break; }
+    if (off < out[out.length - 1].off) for (let o = out[out.length - 1].off - 1; o >= off; o--) out.push({ off: o, label: ranges(period, o)!.label });   // ‹ 로 더 앞까지 넘긴 경우
+    return out;
+  }, [all, period, off]);
 
   // 지표
   const k = { sales: revenue(doneL), booked: booked.length, done: doneL.length };
@@ -102,7 +124,7 @@ export default function Stats() {
   const adTotal = (apts ?? []).reduce((s, a) => s + (a.ad_cost || 0), 0);
 
   // 그래프 데이터
-  const tr = useMemo(() => buckets(list, period), [list, period]);
+  const tr = useMemo(() => buckets(list, period, off), [list, period, off]);
   const byApt = useMemo(() => { const m = new Map<string, number>(); for (const r of doneL) { const a = aptOf(r); m.set(a, (m.get(a) ?? 0) + priceOf(r)); } const keys = [...m.keys()].sort((a, b) => m.get(b)! - m.get(a)!); return { labels: keys, values: keys.map(x => m.get(x)!) }; }, [list]);
   const bySize = useMemo(() => groupCount(list, sizeBandOf, [...new Set(list.map(sizeBandOf))].sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999))), [list]);
   // 기사별 완료 실적(28차): 정 = assignee_name(없으면 리포트 작성 기사), 부 = assignee2_name. 매출은 정 기준(중복 합산 방지)
@@ -145,13 +167,23 @@ export default function Stats() {
         <div><h2>현황 대시보드</h2><p>예약은 신청일 · 시공·매출은 시공일 기준{rg ? ` · ${rg.start.getMonth() + 1}/${rg.start.getDate()}~${addDays(rg.end, -1).getMonth() + 1}/${addDays(rg.end, -1).getDate()}` : ''}</p></div>
         <div className="stats-tools">
           <div className="period" role="tablist">{PERIODS.map(([p, label]) => <button key={p} role="tab" aria-selected={period === p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)}>{label}</button>)}</div>
+          {/* 34차: 달력 단위 기간 넘기기 — ‹ 2026년 10월 [이번 달] › (앞으로는 못 넘김: 이번 기간이 끝) */}
+          {rg && (
+            <div className="dnav pnav" role="navigation" aria-label="기간 넘기기">
+              <button type="button" onClick={() => setOff(off - 1)} aria-label="이전 기간">‹</button>
+              <span className="drange">{periodOpts.length
+                ? <select className="psel" value={off} onChange={e => setOff(Number(e.target.value))} aria-label="기간 선택">{periodOpts.map(o => <option key={o.off} value={o.off}>{o.label}</option>)}</select>
+                : <b>{rg.label}</b>}{off === 0 ? <span className="dtag">{rg.now}</span> : <button type="button" className="linkbtn" onClick={() => setOff(0)}>{rg.now}로</button>}</span>
+              <button type="button" onClick={() => setOff(off + 1)} disabled={off >= 0} aria-label="다음 기간">›</button>
+            </div>
+          )}
           <button className="btn sm ghost" onClick={() => reload()} disabled={loading}>{loading ? '불러오는 중…' : '새로고침'}</button>
         </div>
       </div>
       {error && <p className="err">{error}</p>}
 
       <div className="chart table-card techtable">
-        <h3>기사별 완료 실적 <small>{isAll ? '누적' : PERIODS.find(x => x[0] === period)![1]} · 시공일 기준 · 정 = 대표 기사, 부 = 동행</small></h3>
+        <h3>기사별 완료 실적 <small>{rg ? rg.label : '누적'} · 시공일 기준 · 정 = 대표 기사, 부 = 동행</small></h3>
         <div className="tablewrap">
           <table className="recent">
             <thead><tr><th>기사</th><th className="num">완료</th><th className="num">정</th><th className="num">부</th><th className="num">매출(정 기준)</th></tr></thead>
@@ -223,7 +255,7 @@ export default function Stats() {
         </div>
       </div>
 
-      <h2 className="sec">단지별 현황 <small>시공 완료·매출은 {isAll ? '누적' : PERIODS.find(x => x[0] === period)![1] + ' 시공분'} · 예약 중은 현재 미완료 건 · 광고비는 누적</small></h2>
+      <h2 className="sec">단지별 현황 <small>시공 완료·매출은 {rg ? rg.label + ' 시공분' : '누적'} · 예약 중은 현재 미완료 건 · 광고비는 누적</small></h2>
       {apts && !cards.length && <div className="empty"><b>등록된 단지가 없습니다</b>설정 탭에서 단지를 추가하세요.</div>}
       <div className="aptcards">
         {cards.map(c => (

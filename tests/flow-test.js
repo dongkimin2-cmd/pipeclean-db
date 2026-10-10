@@ -356,6 +356,36 @@ const base = process.argv[2];
   await shot('12-stats');
   await page.click('.period button:has-text("주간")'); await page.waitForTimeout(400);
   out.statsKpisWeek = await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('b').textContent));
+  // 34차: 월간·분기·연간은 달력 단위(이번 달 · 이번 분기 · 올해) + ‹ › 로 앞 기간. 목업 완료 건(시공일 9/11, 300,000원)은 9월·3분기에, 오늘 완료한 건(250,000원)은 이번 달·이번 분기에 잡힘
+  const pInfo = async () => ({ label: await page.evaluate(() => { const x = document.querySelector('.pnav select.psel'); return x ? x.selectedOptions[0].textContent : document.querySelector('.pnav .drange b').textContent; }), tag: await page.textContent('.pnav .dtag, .pnav .linkbtn'), nextOff: await page.locator('.pnav button[aria-label="다음 기간"]').isDisabled(),
+    sub: (await page.textContent('.stats-head p')).split(' · ').pop(), sales: await page.textContent('.kpi.k-sales b'), done: await page.textContent('.kpi.k-done b'), bars: await page.evaluate(() => document.querySelectorAll('.charts canvas').length) });
+  const Y = now.getFullYear(), Mo = now.getMonth(), lastDay = new Date(Y, Mo + 1, 0).getDate(), pm = new Date(Y, Mo - 1, 1), q = Math.floor(Mo / 3), pq = new Date(Y, q * 3 - 3, 1);
+  out.statsWeekNav = await pInfo();   // 주간: "M/D(월)~M/D(일)" · 이번 주
+  out.statsWeekSelect = await page.locator('.pnav select.psel').count();   // 주간은 목록 없이 ‹ › 만
+  await page.click('.period button:has-text("월간")'); await page.waitForTimeout(400);
+  out.statsMonth = await pInfo(); out.statsMonthExpect = { label: `${Y}년 ${Mo + 1}월`, sub: `${Mo + 1}/1~${Mo + 1}/${lastDay}` };
+  await page.click('.pnav button[aria-label="이전 기간"]'); await page.waitForTimeout(400);
+  out.statsPrevMonth = await pInfo(); out.statsPrevMonthExpect = `${pm.getFullYear()}년 ${pm.getMonth() + 1}월`;
+  await page.click('.pnav .linkbtn'); await page.waitForTimeout(300); out.statsMonthBack = (await pInfo()).label;
+  // 기간 선택 목록: 가장 오래된 기록(목업 신청 8월)부터 이번 달까지 — 목록에서 9월을 고르면 ‹ 와 같은 결과
+  out.statsMonthOptions = await page.locator('.pnav select.psel option').allTextContents();
+  await page.selectOption('.pnav select.psel', { label: out.statsPrevMonthExpect }); await page.waitForTimeout(400);
+  out.statsPickMonth = await pInfo(); if (shots) await shot('12c-stats-month-picked');
+  await page.selectOption('.pnav select.psel', '0'); await page.waitForTimeout(300);
+  await page.click('.period button:has-text("분기")'); await page.waitForTimeout(400);
+  out.statsQuarterOptions = await page.locator('.pnav select.psel option').allTextContents();
+  out.statsQuarter = await pInfo(); out.statsQuarterExpect = { label: `${Y}년 ${q + 1}분기`, sub: `${q * 3 + 1}/1~${q * 3 + 3}/${new Date(Y, q * 3 + 3, 0).getDate()}` };
+  await page.click('.pnav button[aria-label="이전 기간"]'); await page.waitForTimeout(400);
+  out.statsPrevQuarter = await pInfo(); out.statsPrevQuarterExpect = `${pq.getFullYear()}년 ${Math.floor(pq.getMonth() / 3) + 1}분기`;
+  await page.click('.period button:has-text("연간")'); await page.waitForTimeout(400);   // 탭을 바꾸면 올해로 돌아옴
+  out.statsYear = await pInfo(); out.statsYearExpect = { label: `${Y}년`, sub: '1/1~12/31' };
+  out.statsYearOptions = await page.locator('.pnav select.psel option').allTextContents();
+  out.statsYearSecLabels = [await page.textContent('.techtable h3 small'), await page.textContent('h2.sec:has-text("단지별 현황") small')].map(x => x.split(' · ')[0]);
+  await page.click('.pnav button[aria-label="이전 기간"]'); await page.waitForTimeout(400);
+  out.statsPrevYear = await pInfo();
+  if (shots) await shot('12b-stats-year');
+  await page.click('.period button:has-text("전체")'); await page.waitForTimeout(300); out.statsAllNoNav = await page.locator('.pnav').count();
+  await page.click('.period button:has-text("주간")'); await page.waitForTimeout(400);
   // 8-4. 완료 기록 탭: 완료 건 표(리포트 저장한 건 + 목업 완료 건) · 검색 · CSV 버튼
   await page.click('nav button:has-text("완료 기록")'); await page.waitForTimeout(500);
   out.doneHash = page.url().split('#')[1];
