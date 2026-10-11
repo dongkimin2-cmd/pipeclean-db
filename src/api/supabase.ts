@@ -129,14 +129,25 @@ export function createSupabaseApi(): Api {
       return Object.fromEntries(((data ?? []) as { day: string; name: string }[]).map(h => [h.day, h.name]));
     },
     async listClosedDays() {
-      const { data, error } = await sb.from('closed_days').select('day,reason').order('day'); fail(error);
-      return ((data ?? []) as { day: string; reason: string }[]).map(c => ({ ...c, kind: 'closed' as const }));
+      // v20: apt 열('' = 전체 단지). v20 SQL 실행 전이면 apt 열이 없어 실패(42703) → 예전 모양으로 다시 읽음(전부 전체 단지)
+      type Row = { day: string; reason: string; apt?: string };
+      const cur = await sb.from('closed_days').select('day,reason,apt').order('day').order('apt');
+      let rows = cur.data as Row[] | null;
+      if (cur.error) {
+        if (cur.error.code !== '42703') fail(cur.error);
+        const old = await sb.from('closed_days').select('day,reason').order('day'); fail(old.error); rows = old.data as Row[] | null;
+      }
+      return (rows ?? []).map(c => ({ day: c.day, reason: c.reason, apt: c.apt ?? '', kind: 'closed' as const }));
     },
-    async addClosedDay(day, reason) {
-      const { error } = await sb.from('closed_days').upsert({ day, reason }); fail(error);
+    async addClosedDay(day, reason, apt = '') {
+      const { error } = await sb.from('closed_days').upsert({ day, reason, apt }, { onConflict: 'day,apt' });
+      if (error && /apt|42703|PGRST204|42P10/.test(error.code + ' ' + error.message)) throw new Error('단지별 접수 중지는 Supabase 에서 migration-v20 SQL 을 먼저 실행해야 합니다');
+      fail(error);
     },
-    async removeClosedDay(day) {
-      const { error } = await sb.from('closed_days').delete().eq('day', day); fail(error);
+    async removeClosedDay(day, apt = '') {
+      let { error } = await sb.from('closed_days').delete().eq('day', day).eq('apt', apt);
+      if (error?.code === '42703' && !apt) ({ error } = await sb.from('closed_days').delete().eq('day', day));   // v20 SQL 실행 전(apt 열 없음)
+      fail(error);
     },
     async publicClosedDays(apt) {
       const { data, error } = await sb.rpc('public_closed_days', { apt: apt?.trim() || null }); fail(error); return (data ?? []) as ClosedDay[];

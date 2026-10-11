@@ -178,11 +178,17 @@ insert into public.holidays (day, name) values
 on conflict (day) do nothing;
 
 -- 접수 중지일 (v15) — 관리자가 설정 탭에서 하루씩 잠금(예: 10-06 "장비 점검"). 주말·공휴일과 같이 접수 불가, 신청 목록 격자에는 행이 남고 "접수 중지" 표시
+--  v20: 단지별 중지 — apt '' = 전체 단지, 단지명 = 그 단지만(예: 인덕원은 막고 송파삼성래미안은 열어 둠). 한 날짜에 여러 줄 가능 → 기본 키 (day, apt)
 create table if not exists public.closed_days (
-  day        date primary key,
+  day        date not null,
+  apt        text not null default '',
   reason     text not null default '',
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint closed_days_pkey primary key (day, apt)
 );
+alter table public.closed_days add column if not exists apt text not null default '';
+alter table public.closed_days drop constraint if exists closed_days_pkey;   -- v15 의 (day) → (day, apt). 여러 번 실행해도 같은 결과
+alter table public.closed_days add constraint closed_days_pkey primary key (day, apt);
 alter table public.closed_days enable row level security;
 drop policy if exists "closed_days_admin" on public.closed_days;
 create policy "closed_days_admin" on public.closed_days for all using (public.is_admin()) with check (public.is_admin());
@@ -193,15 +199,20 @@ create policy "closed_days_read" on public.closed_days for select using (public.
 create or replace function public.slot_capacity() returns int language sql immutable as $$ select 1 $$;
 
 -- 날짜가 접수 가능한지 (주말·공휴일·접수 중지일 아님). 불가면 사유 문자열, 가능하면 null
-create or replace function public.day_closed_reason(d date)
+--  v20: p_apt 를 주면 전체 단지 중지('') 또는 그 단지 중지가 있는 날이 불가. 안 주면 전체 단지 중지만 봄
+--  (매개변수 이름이 p_apt 인 이유: closed_days.apt 열과 이름이 겹치면 SQL 함수 안에서 열이 우선이라 조건이 항상 참이 됨)
+drop function if exists public.day_closed_reason(date);
+create or replace function public.day_closed_reason(d date, p_apt text default null)
 returns text language sql stable security definer set search_path = public as $$
   select case
     when extract(isodow from d) >= 6 then '주말에는 접수할 수 없습니다'
     when exists (select 1 from public.holidays h where h.day = d) then
       '공휴일(' || (select name from public.holidays h where h.day = d) || ')에는 접수할 수 없습니다'
-    when exists (select 1 from public.closed_days c where c.day = d) then
-      '이 날은 접수를 받지 않습니다' || coalesce(nullif(' (' || (select reason from public.closed_days c where c.day = d) || ')', ' ()'), '')
-    else null end
+    else (select '이 날은 접수를 받지 않습니다' || case when c.reason <> '' then ' (' || c.reason || ')' else '' end
+            from public.closed_days c
+           where c.day = d and c.apt in ('', btrim(coalesce(p_apt, '')))
+           order by (c.apt = '') desc limit 1)   -- 전체 단지 중지와 단지 중지가 같이 있으면 전체 쪽 사유
+  end
 $$;
 
 
@@ -298,7 +309,8 @@ revoke all on function public.apt_short_staffed(date, text) from public, anon;
 grant execute on function public.apt_short_staffed(date, text) to authenticated;   -- 신청 페이지(anon)는 아래 security definer 함수들을 거쳐서만 씀
 
 -- 신청 페이지가 날짜를 고르면 호출: { closed: 사유|null, capacity: 1, slots: { "9:00~11:00": 1, ... }, short_staff: bool }
---  (v14: 시간대 3칸, v18: apt 를 주면 그 단지 건만 셈, v19: apt 의 출동 가능 기사가 모자란 날은 closed "마감" + short_staff true)
+--  (v14: 시간대 3칸, v18: apt 를 주면 그 단지 건만 셈, v19: apt 의 출동 가능 기사가 모자란 날은 closed "마감" + short_staff true,
+--   v20: 접수 중지일이 단지별 — apt 를 주면 전체 단지 중지 + 그 단지 중지를 봄)
 drop function if exists public.public_slot_status(date);
 drop function if exists public.public_slot_status(date, text);
 create or replace function public.public_slot_status(day date, apt text default null)
@@ -309,7 +321,7 @@ begin
   foreach t in array array['9:00~11:00','12:00~14:00','15:00~17:00'] loop
     slots := slots || jsonb_build_object(t, public.slot_count(day, t, apt));
   end loop;
-  v_closed := public.day_closed_reason(day);
+  v_closed := public.day_closed_reason(day, apt);   -- v20: 전체 단지 중지 + 이 단지만 중지
   if nullif(btrim(coalesce(apt, '')), '') is not null then v_short := public.apt_short_staffed(day, apt); end if;
   if v_closed is null and v_short then v_closed := '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요'; end if;   -- 고객에게는 사유 없이 "마감"
   return jsonb_build_object('closed', v_closed, 'capacity', public.slot_capacity(), 'slots', slots, 'short_staff', v_short);
@@ -319,6 +331,7 @@ grant execute on function public.public_slot_status(date, text) to anon, authent
 
 -- 로그인 없는 신청 페이지용 (v15): 오늘부터 60일 안의 접수 불가일 [{ day, reason, kind: 'holiday'|'closed'|'staff' }] — 날짜 칩을 회색으로
 --  v19: apt 를 주면 그 단지의 출동 가능 기사가 모자란 평일도 kind 'staff'(reason '') 로 포함 (공휴일·접수 중지일과 겹치면 그쪽 우선)
+--  v20: 접수 중지일은 전체 단지 중지 + apt 로 준 단지의 중지만(다른 단지만 막은 날은 안 나옴). 함수 안에서는 매개변수를 public_closed_days.apt 로 씀(closed_days.apt 열과 구분)
 drop function if exists public.public_closed_days();
 drop function if exists public.public_closed_days(text);
 create or replace function public.public_closed_days(apt text default null)
@@ -326,15 +339,18 @@ returns table (day date, reason text, kind text) language sql stable security de
   with rng as (select (now() at time zone 'Asia/Seoul')::date as d0, (now() at time zone 'Asia/Seoul')::date + 60 as d1)
   select h.day, h.name as reason, 'holiday'::text as kind from public.holidays h, rng where h.day between rng.d0 and rng.d1
   union all
-  select c.day, c.reason, 'closed' from public.closed_days c, rng
-   where c.day between rng.d0 and rng.d1 and not exists (select 1 from public.holidays h where h.day = c.day)
+  select x.day, x.reason, 'closed' from (
+    select distinct on (c.day) c.day, c.reason from public.closed_days c, rng
+     where c.day between rng.d0 and rng.d1 and c.apt in ('', btrim(coalesce(public_closed_days.apt, '')))   -- v20: 전체 단지 중지 + 이 단지 중지
+       and not exists (select 1 from public.holidays h where h.day = c.day)
+     order by c.day, (c.apt = '') desc) x
   union all
   select g.d::date, ''::text, 'staff' from rng, generate_series(rng.d0::timestamp, rng.d1::timestamp, interval '1 day') g(d)
-   where nullif(btrim(coalesce(apt, '')), '') is not null
+   where nullif(btrim(coalesce(public_closed_days.apt, '')), '') is not null
      and extract(isodow from g.d) < 6
      and not exists (select 1 from public.holidays h where h.day = g.d::date)
-     and not exists (select 1 from public.closed_days c where c.day = g.d::date)
-     and public.apt_short_staffed(g.d::date, apt)
+     and not exists (select 1 from public.closed_days c where c.day = g.d::date and c.apt in ('', btrim(coalesce(public_closed_days.apt, ''))))
+     and public.apt_short_staffed(g.d::date, public_closed_days.apt)
   order by 1
 $$;
 revoke all on function public.public_closed_days(text) from public;
@@ -413,7 +429,7 @@ begin
   if v_day < (now() at time zone 'Asia/Seoul')::date then
     raise exception '오늘 이후 날짜를 선택하세요' using errcode = '22023';
   end if;
-  v_reason := public.day_closed_reason(v_day);
+  v_reason := public.day_closed_reason(v_day, v_apt);   -- v20: 전체 단지 중지 + 이 단지만 중지
   if v_reason is not null then raise exception '%', v_reason using errcode = '22023'; end if;
   if public.apt_short_staffed(v_day, v_apt) then   -- v19: 그 날 출동 가능한 담당 기사가 모자람(휴가) — 고객에게는 사유 없이 마감
     raise exception '% 는 마감되었습니다. 다른 날짜를 선택해 주세요', to_char(v_day, 'YYYY-MM-DD') using errcode = '22023';

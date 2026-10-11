@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api';
+import { DayCloseSheet } from '../components/DayClose';
 import { DayGrid, MonthNav } from '../components/DayGrid';
 import { MemoEditor } from '../components/JobList';
 import { ListToolbar, useListTools } from '../components/ListTools';
@@ -11,7 +12,7 @@ import { useMe } from '../lib/auth';
 import { addDispatchEvent, googleEnabled, soloTeam } from '../lib/google';
 import { useAptNames, useRequests } from '../lib/data';
 import { fmtTs, fmtWish, today } from '../lib/format';
-import { isOffBooks, onVacation, shortStaffed, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
+import { isOffBooks, onVacation, shortStaffed, type ClosedDay, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 export default function Requests() {
@@ -25,29 +26,21 @@ export default function Requests() {
   const [memoBusy, setMemoBusy] = useState(false);
   const [offset, setOffset] = useState(0);   // 날짜 격자 2주 단위 넘기기 (0 = 오늘부터)
   const [holidays, setHolidays] = useState<Record<string, string>>({});   // 공휴일 — 격자에서 주말처럼 숨김(v13 읽기 정책)
-  const [closed, setClosed] = useState<Record<string, string>>({});   // 접수 중지일(v15) — 행은 남기고 "중지" 표시
+  const [closedRows, setClosedRows] = useState<ClosedDay[]>([]);   // 접수 중지일(v15) — v20(40차): 단지별('' = 전체 단지)
+  const [closeDay, setCloseDay] = useState<string | null>(null);   // 접수 중지 단지 선택 창이 열린 날짜
   useEffect(() => { api.listHolidays().then(setHolidays).catch(() => setHolidays({})); }, []);
-  const loadClosed = () => api.listClosedDays().then(l => setClosed(Object.fromEntries(l.map(c => [c.day, c.reason])))).catch(() => setClosed({}));
+  const loadClosed = () => api.listClosedDays().then(setClosedRows).catch(() => setClosedRows([]));
   useEffect(() => { loadClosed(); }, [requests]);   // 새로고침·변경 때 같이 다시 읽음
-  /** 23차: 격자 날짜 박스 클릭 — 그 날 접수 중지 ↔ 재개 (사유는 설정 탭에서 적을 수 있음) */
-  async function toggleClosed(d: string) {
-    const label = fmtWish(d);
-    if (d in closed) {
-      if (!await confirm(`${label} 접수를 다시 받을까요?`, '다시 받기')) return;
-      try { await api.removeClosedDay(d); toast(`${label} 접수를 다시 받습니다`); } catch (ex) { toast('실패: ' + (ex as Error).message); }
-    } else {
-      const n = requests.filter(r => r.status !== '완료' && r.wish.startsWith(d)).length;
-      if (!await confirm(`${label} 접수를 중지할까요?${n ? ` 이미 잡힌 신청 ${n}건은 그대로 두고 새 접수만 막습니다.` : ''} 신청 페이지에서 이 날은 회색으로 표시됩니다.`, '중지')) return;
-      try { await api.addClosedDay(d, ''); toast(`${label} 접수를 중지했습니다 — 사유는 설정 탭에서 적을 수 있습니다`); } catch (ex) { toast('실패: ' + (ex as Error).message); }
-    }
-    await loadClosed();
-  }
   // 33차: 상태 필터(전체·신규·접수완료·출동중 카드 4개) 삭제 — 관리자 목록은 예약중(완료되지 않은 건) 전부. 상단 카드는 현황판과 같은 접수·예약중·완료 3개(숫자만)
   let base = requests.filter(r => r.status !== '완료');   // 완료 건은 격자에 안 보임 — '완료 기록' 탭에서
   if (!admin) base = base.filter(r => r.status === '신규');   // 기사: 접수완료·출동중 건은 '진행 중' 탭에서
   // 검색 · 단지 · 정렬 · 페이지 (기사 화면 검색에는 담당 기사 제외)
   const t = useListTools(base, { withAssignee: admin, defaultSort: 'wish_asc' });   // 검색·단지만 씀(정렬은 날짜 격자가 대신함) — 페이지 대신 2주 단위 격자
   const L = t.all;
+  // 40차: 격자의 접수 중지 표시 — 전체 단지 중지(또는 위 단지 필터로 고른 단지의 중지)는 행 전체 "중지", 다른 단지만 막힌 날은 "일부 중지" + 단지명 한 줄
+  const closed: Record<string, string> = {}; const partClosed: Record<string, string[]> = {};
+  for (const c of closedRows) { if (!c.apt || c.apt === t.apt) closed[c.day] = closed[c.day] || c.reason; }
+  for (const c of closedRows) { if (c.apt && !(c.day in closed)) (partClosed[c.day] ??= []).push(c.apt); }
   // 접수 = 삭제되지 않은 모든 신청(예약중 + 완료) · 예약중 = 완료되지 않은 건(신규·접수완료·출동중) · 완료 = 시공 완료 — 현황 탭 단지 카드(전체 기간)와 같은 기준
   const aptNames = useAptNames();
   const counted = requests.filter(r => !isOffBooks(r, aptNames));   // 39차: 등록되지 않은 단지를 수동 추가한 건은 세지 않음(격자에는 그대로 보임)
@@ -119,8 +112,8 @@ export default function Requests() {
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       {loading && !requests.length && <div className="loading">불러오는 중…</div>}
       {/* 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말 제외), 2주 단위 ‹ › */}
-      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} dayNote={dayNote} nav={false}
-        onDateClick={admin ? toggleClosed : undefined}
+      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} partClosed={partClosed} dayNote={dayNote} nav={false}
+        onDateClick={admin ? d => setCloseDay(d) : undefined}
         onEmptyClick={admin ? (d, time) => { setEditing({ date: d, time }); setOpen(null); } : undefined}
         setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
         onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); setAcceptOf(null); if (editing && 'id' in editing && editing.id !== id) setEditing(null); }}
@@ -150,6 +143,12 @@ export default function Requests() {
           )}
           {memoOf === r.id && <MemoEditor r={r} busy={memoBusy} onSave={x => saveMemo(r, x)} onCancel={() => setMemoOf(null)} />}
         </>} />
+      {/* 40차: 날짜 박스를 누르면 — 그 날 접수를 중지할 단지 선택(전체 단지 / 단지별) */}
+      {admin && closeDay && <DayCloseSheet key={closeDay} day={closeDay} rows={closedRows.filter(c => c.day === closeDay)}
+        apts={aptStaff.filter(a => a.active).map(a => a.name)}
+        pending={apt => requests.filter(r => r.status !== '완료' && r.wish.startsWith(closeDay) && (!apt || r.addr === apt || r.addr.startsWith(apt + ' '))).length}
+        onClose={() => setCloseDay(null)}
+        onSaved={async msg => { await loadClosed(); setCloseDay(null); toast(msg); }} />}
     </section>
   );
 }

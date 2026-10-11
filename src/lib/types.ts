@@ -46,7 +46,8 @@ export const teamLabel = (r: { assignee_name: string | null; assignee2_name?: st
   r.assignee_name ? (r.assignee2_name ? `정 ${r.assignee_name} · 부 ${r.assignee2_name}` : r.assignee_name) : '';
 
 /** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일, staff = 그 단지의 출동 가능 기사 부족(휴가, v19 — 신청 페이지용) */
-export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' | 'staff' }
+/** apt (v20, 40차): 접수 중지 범위 — '' (또는 없음) = 전체 단지, 단지명 = 그 단지만. 관리자 목록(listClosedDays)에만 들어 있음 */
+export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' | 'staff'; apt?: string }
 
 /** 기사 휴가 (v19, 32차) — 기간(start_day~end_day, 하루면 같은 날). 기사 본인(내 정보)·관리자(기사 관리)가 입력 */
 export interface Vacation { id: string; tech_id: string; start_day: string; end_day: string; note: string; created_at: string }
@@ -183,8 +184,8 @@ export interface Api {
   listHolidays(): Promise<Record<string, string>>;      // 공휴일 { 'YYYY-MM-DD': 이름 } — 승인 사용자(v13). 신청 목록 격자에서 공휴일 행 숨김
   // 접수 중지일 (v15, 22차) — 관리자가 하루씩 잠금. 격자에는 행이 남고 "접수 중지" 표시
   listClosedDays(): Promise<ClosedDay[]>;               // 승인 사용자: 전체(지난 날짜 포함, 화면에서 오늘 이후만 표시)
-  addClosedDay(day: string, reason: string): Promise<void>;   // 관리자 (같은 날짜면 사유 덮어씀)
-  removeClosedDay(day: string): Promise<void>;          // 관리자
+  addClosedDay(day: string, reason: string, apt?: string): Promise<void>;   // 관리자 (같은 날짜·같은 범위면 사유 덮어씀). apt '' = 전체 단지, 단지명 = 그 단지만(v20)
+  removeClosedDay(day: string, apt?: string): Promise<void>;                // 관리자 — 그 날짜의 그 범위 한 줄만 지움
   publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일 — 신청 페이지 날짜 칩 회색. apt 를 주면 그 단지의 기사 부족일(kind 'staff', v19)도 포함
   // 기사 휴가 (v19, 32차) — 승인 사용자는 전체 읽기, 쓰기는 본인 것 또는 관리자
   listVacations(): Promise<Vacation[]>;                  // 지난달 1일 이후에 끝나는 휴가 전부(시작일순)

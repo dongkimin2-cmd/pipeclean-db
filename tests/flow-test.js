@@ -599,6 +599,25 @@ const base = process.argv[2];
   if (await page.locator('.modal .sheet button:has-text("중지")').count()) { await page.click('.modal .sheet button:has-text("중지")'); await page.waitForTimeout(300); }
   out.closedToast = await page.textContent('.toast').catch(() => null);
   out.closedList = await page.locator('.closedlist .tech.closed').evaluateAll(rs => rs.map(r => r.querySelector('.tname').textContent + ' | ' + r.querySelector('.note').textContent));
+  // 40차(v20): 설정 카드 — 단지를 골라 그 단지만 중지(다음 평일 partYmd · 테스트아파트) → 목록에 범위 표시 → 전체 중지인 날에는 단지별 추가 거절 → 그 줄만 "다시 받기"
+  const pd = new Date(cd); do { pd.setDate(pd.getDate() + 1); } while (pd.getDay() === 0 || pd.getDay() === 6 || hol[fmt(pd)] || fmt(pd) === ymd);
+  const partYmd = fmt(pd), IN = '인덕원센트럴자이아파트';
+  const cmask = x => x == null ? x : x.replace(/\s+/g, ' ').replace(/\d+\/\d+\([월화수목금토일]\)/g, 'M/D(요)');
+  out.closedAptOptions = await page.locator('.closedform select[aria-label="중지할 단지"] option').allTextContents();
+  await page.waitForTimeout(2200);
+  await page.fill('.closedform input[aria-label="중지할 날짜"]', partYmd); await page.selectOption('.closedform select[aria-label="중지할 단지"]', '테스트아파트'); await page.fill('.closedform input[aria-label="중지 사유"]', '소독');
+  await page.click('.closedform button:has-text("접수 중지")'); await page.waitForTimeout(400);
+  out.closedAptToast = cmask(await page.textContent('.toast').catch(() => null));
+  out.closedAptList = await page.locator('.closedlist .tech.closed').evaluateAll(rs => rs.map(r => r.dataset.apt + ' | ' + r.querySelector('.ctag').textContent + ' | ' + r.querySelector('.note').textContent));
+  await page.waitForTimeout(2200);
+  await page.fill('.closedform input[aria-label="중지할 날짜"]', closedYmd); await page.click('.closedform button:has-text("접수 중지")'); await page.waitForTimeout(300);   // 단지 = 테스트아파트 그대로
+  out.closedAptOnAllDay = { toast: cmask(await page.textContent('.toast').catch(() => null)), rows: await page.locator('.closedlist .tech.closed').count() };
+  out.closedAptStatus = await page.evaluate(d => Promise.all([window.__mockApi.getSlotStatus(d, '테스트아파트'), window.__mockApi.getSlotStatus(d, '인덕원센트럴자이아파트')]).then(([a, b]) => ({ test: a.closed, main: b.closed })), partYmd);
+  await page.click(`.closedlist .tech.closed[data-day="${partYmd}"][data-apt="테스트아파트"] button:has-text("다시 받기")`); await page.waitForTimeout(200);
+  out.closedAptRemoveConfirm = cmask(await page.textContent('.modal .sheet p').catch(() => null));
+  await page.click('.modal .sheet button:has-text("다시 받기")'); await page.waitForTimeout(400);
+  out.closedAptRemoved = { rows: await page.locator('.closedlist .tech.closed').count(), left: await page.evaluate(() => window.__mockApi.listClosedDays().then(l => l.map(c => c.apt || '전체'))) };
+  await page.selectOption('.closedform select[aria-label="중지할 단지"]', ''); await page.fill('.closedform input[aria-label="중지할 날짜"]', '');
   await page.click('nav button >> nth=0'); await page.waitForTimeout(500);   // 신청 목록
   for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${closedYmd}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
   out.closedRow = { rows: await page.locator(`.dday[data-date="${closedYmd}"]`).count(), closed: await page.locator(`.dday.closed[data-date="${closedYmd}"]`).count(), lock: await page.locator(`.dday[data-date="${closedYmd}"] .ddate em.lock`).textContent().catch(() => null), title: await page.getAttribute(`.dday[data-date="${closedYmd}"]`, 'title') };
@@ -606,11 +625,59 @@ const base = process.argv[2];
   out.gridDateBtn = await page.getAttribute(`.dday[data-date="${closedYmd}"] button.ddate.act`, 'aria-label');
   await page.click(`.dday[data-date="${closedYmd}"] button.ddate.act`); await page.waitForTimeout(200);
   out.gridReopenConfirm = await page.textContent('.modal .sheet').then(x => x.replace(/\s+/g, ' ').slice(0, 80)).catch(() => null);
+  // 40차: 날짜 박스 → 단지 선택 창(전체 단지 + 등록 단지 체크). 전체 단지 체크를 풀고 "다시 받기"
+  out.dcSheet = { opts: await page.locator('.dayclose .dc-opt span').allTextContents(), checked: await page.locator('.dayclose .dc-opt input:checked').count(), disabled: await page.locator('.dayclose .dc-opt input:disabled').count(),
+    reason: await page.inputValue('.dayclose .dc-reason').catch(() => null), btn: await page.locator('.dayclose button[type=submit]').evaluate(b => b.textContent + (b.disabled ? ' (disabled)' : '')) };
+  await page.uncheck('.dayclose .dc-opt.all input'); await page.waitForTimeout(100);
   await page.click('.modal .sheet button:has-text("다시 받기")'); await page.waitForTimeout(500);
   out.gridReopened = { closed: await page.locator(`.dday.closed[data-date="${closedYmd}"]`).count(), label: await page.getAttribute(`.dday[data-date="${closedYmd}"] button.ddate.act`, 'aria-label') };
   await page.click(`.dday[data-date="${closedYmd}"] button.ddate.act`); await page.waitForTimeout(200);
+  out.dcOpenDay = { checked: await page.locator('.dayclose .dc-opt input:checked').count(), btn: await page.locator('.dayclose button[type=submit]').evaluate(b => b.textContent + (b.disabled ? ' (disabled)' : '')) };   // 열린 날: 체크 없음 · 저장 비활성
+  await page.check('.dayclose .dc-opt.all input'); await page.waitForTimeout(100);
   await page.click('.modal .sheet button:has-text("중지")'); await page.waitForTimeout(500);
   out.gridReclosed = { closed: await page.locator(`.dday.closed[data-date="${closedYmd}"]`).count(), toast: await page.textContent('.toast').catch(() => null) };
+  // 40차(v20): 단지별 접수 중지 — 다음 평일(partYmd)에 인덕원만 막음 → 격자 "일부 중지" + 단지명 한 줄(행 빗금 없음), 인덕원은 접수 불가·테스트아파트는 그대로
+  for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${partYmd}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
+  await page.click(`.dday[data-date="${partYmd}"] button.ddate.act`); await page.waitForTimeout(200);
+  await page.check(`.dayclose .dc-opt input[aria-label="${IN}"]`); await page.waitForTimeout(100);
+  out.dcPartPick = { on: await page.locator('.dayclose .dc-opt.on span').allTextContents(), state: await page.locator('.dayclose .dc-opt em').allTextContents(), btn: await page.textContent('.dayclose button[type=submit]') };
+  if (shots) { await shot('16-dayclose-sheet'); }
+  await page.click('.dayclose button[type=submit]'); await page.waitForTimeout(500);
+  out.dcPartToast = await page.textContent('.toast').then(x => x.replace(/\d+\/\d+\([월화수목금토일]\)/g, 'M/D(요)')).catch(() => null);
+  const partRow = `.dday[data-date="${partYmd}"]`;
+  out.dcPartRow = { closed: await page.locator(`.dday.closed[data-date="${partYmd}"]`).count(), part: await page.locator(`.dday.partclosed[data-date="${partYmd}"]`).count(), lock: await page.locator(partRow + ' .ddate em.lock').textContent().catch(() => null),
+    line: await page.locator(partRow + ' .dpart').textContent().catch(() => null), title: await page.getAttribute(partRow, 'title'), label: await page.getAttribute(partRow + ' button.ddate.act', 'aria-label').then(x => x.replace(/^\S+ /, '')) };
+  if (shots) { await page.locator(partRow).scrollIntoViewIfNeeded(); await shot('17-grid-part-closed'); }
+  out.dcPartApi = await page.evaluate(async ([d, a]) => {
+    const A = window.__mockApi; const st = async apt => (await A.getSlotStatus(d, apt)).closed;
+    const days = async apt => (await A.publicClosedDays(apt)).filter(c => c.day === d).map(c => c.kind + ':' + c.reason).join();
+    const sub = await A.submitPublicRequest({ name: '', phone: '010-8888-2222', addr: a + ' 101동 202호', wish: d + ' 9:00~11:00', extras: '평형·가격: 25평형(300,000원)' }).then(() => 'accepted').catch(e => 'ERR ' + e.message);
+    return { main: await st(a), other: await st('테스트아파트'), none: await st(), daysMain: await days(a), daysOther: await days('테스트아파트'), daysNone: await days(), submitMain: sub,
+      rows: (await A.listClosedDays()).filter(c => c.day === d).map(c => c.apt + ':' + c.reason) };
+  }, [partYmd, IN]);
+  // 위 단지 필터로 인덕원을 고르면 그 단지 기준 → 행 전체 "중지"
+  if (await page.locator(`.toolbar select[aria-label="단지"] option[value="${IN}"]`).count()) {
+    await page.selectOption('.toolbar select[aria-label="단지"]', IN); await page.waitForTimeout(300);
+    out.dcPartFiltered = { closed: await page.locator(`.dday.closed[data-date="${partYmd}"]`).count(), part: await page.locator(`.dday.partclosed[data-date="${partYmd}"]`).count() };
+    await page.selectOption('.toolbar select[aria-label="단지"]', ''); await page.waitForTimeout(300);
+  } else out.dcPartFiltered = 'no apt option';
+  // 창을 다시 열어 테스트아파트도 추가(사유 입력) → 두 단지 중지, 그 다음 전체 단지로 바꾸면 단지별 줄은 정리됨 → 다시 인덕원만
+  await page.click(partRow + ' button.ddate.act'); await page.waitForTimeout(200);
+  out.dcPartReopen = { checked: await page.locator('.dayclose .dc-opt input:checked').evaluateAll(xs => xs.map(x => x.getAttribute('aria-label') || '전체')), btn: await page.locator('.dayclose button[type=submit]').evaluate(b => b.textContent + (b.disabled ? ' (disabled)' : '')) };
+  await page.check('.dayclose .dc-opt input[aria-label="테스트아파트"]'); await page.fill('.dayclose .dc-reason', '단지 행사'); await page.click('.dayclose button[type=submit]'); await page.waitForTimeout(500);
+  out.dcTwoApts = { line: await page.locator(partRow + ' .dpart').textContent().catch(() => null), rows: await page.evaluate(d => window.__mockApi.listClosedDays().then(l => l.filter(c => c.day === d).map(c => c.apt + ':' + c.reason)), partYmd),
+    other: await page.evaluate(d => window.__mockApi.getSlotStatus(d, '테스트아파트').then(s => s.closed), partYmd) };
+  await page.click(partRow + ' button.ddate.act'); await page.waitForTimeout(200);
+  await page.check('.dayclose .dc-opt.all input'); await page.waitForTimeout(100);
+  out.dcAllOver = { disabled: await page.locator('.dayclose .dc-opt input:disabled').count(), on: await page.locator('.dayclose .dc-opt.on').count() };
+  await page.click('.dayclose button[type=submit]'); await page.waitForTimeout(500);
+  out.dcAllSaved = { closed: await page.locator(`.dday.closed[data-date="${partYmd}"]`).count(), rows: await page.evaluate(d => window.__mockApi.listClosedDays().then(l => l.filter(c => c.day === d).map(c => c.apt + ':' + c.reason)), partYmd) };
+  await page.click(partRow + ' button.ddate.act'); await page.waitForTimeout(200);
+  await page.uncheck('.dayclose .dc-opt.all input'); await page.check(`.dayclose .dc-opt input[aria-label="${IN}"]`); await page.click('.dayclose button[type=submit]'); await page.waitForTimeout(500);
+  out.dcBackToPart = await page.evaluate(d => window.__mockApi.listClosedDays().then(l => l.filter(c => c.day === d).map(c => c.apt + ':' + c.reason)), partYmd);
+  // 취소·바깥 클릭은 저장하지 않음
+  await page.click(partRow + ' button.ddate.act'); await page.waitForTimeout(200); await page.uncheck(`.dayclose .dc-opt input[aria-label="${IN}"]`); await page.click('.dayclose button:has-text("취소")'); await page.waitForTimeout(200);
+  out.dcCancel = { open: await page.locator('.dayclose').count(), part: await page.locator(`.dday.partclosed[data-date="${partYmd}"]`).count() };
   const addCell = page.locator(`.dday[data-date="${closedYmd}"] .dslot.empty.addable`).nth(1);   // 12~14시 칸
   out.gridAddLabel = await addCell.getAttribute('aria-label');
   await addCell.click(); await page.waitForTimeout(400);
@@ -630,6 +697,7 @@ const base = process.argv[2];
   // 28차(v18): 하루 한 단지 규칙 해제 + 시간대 정원은 단지별 — ymd 에 인덕원 건이 있어도 테스트아파트는 그 날·그 시간대에 접수 가능
   await page.fill('.unitwrap input.dong', '101'); await page.fill('.unitwrap input.ho', '101'); await page.fill('.phonewrap input', '88881111'); await page.click('button[type=submit]'); await page.waitForTimeout(500);   // → 2단계(날짜 칩)
   out.otherAptChip = await page.locator(`.datestrip .day[aria-label="${ymd}"]`).evaluate(b => ({ cls: b.className, disabled: b.disabled }));   // 기대: 회색 아님·선택 가능
+  out.dcChipOther = await page.locator(`.datestrip .day[aria-label="${partYmd}"]`).evaluate(b => ({ cls: b.className, disabled: b.disabled, title: b.title }));   // 40차: 인덕원만 막은 날 — 테스트아파트는 선택 가능
   out.otherAptStatus = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => ({ closed: s.closed, slots: s.slots })), [ymd, '테스트아파트']);   // 기대: closed null, 인덕원이 찬 12~14·15~17 도 0
   out.mainAptStatus = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => s.slots), [ymd, '인덕원센트럴자이아파트']);   // 인덕원은 12~14·15~17 각 1
   const otherId = await page.evaluate(w => window.__mockApi.submitPublicRequest({ name: '', phone: '010-8888-1111', addr: '테스트아파트 101동 101호', wish: w, extras: '평형·가격: 30평형 수도+난방배관(350,000원)' }).then(id => id).catch(e => 'ERR ' + e.message), ymd + ' 12:00~14:00');
@@ -661,7 +729,9 @@ const base = process.argv[2];
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트').catch(() => null); await page.waitForTimeout(200);
   await page.click('.opt:has-text("25평형")'); await page.click('button[type=submit]'); await page.waitForTimeout(300);
   out.closedChip = await page.locator(`.datestrip .day[aria-label="${closedYmd}"]`).evaluate(b => ({ cls: b.className, disabled: b.disabled, title: b.title }));   // 22차: 접수 중지일 칩 회색·선택 불가
-  out.holidayChip = await page.locator('.datestrip .day.closed').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label') + ' ' + b.title));   // 공휴일도 같이 회색(4주 안의 공휴일)
+  out.dcChipMain = await page.locator(`.datestrip .day[aria-label="${partYmd}"]`).evaluate(b => ({ cls: b.className, disabled: b.disabled, title: b.title }));   // 40차: 인덕원 신청 화면에서는 회색·선택 불가
+  await page.evaluate(([d, a]) => window.__mockApi.removeClosedDay(d, a), [partYmd, IN]);   // 뒤 단계에 영향이 없게 단지별 중지 정리
+  out.holidayChip = await page.locator('.datestrip .day.closed').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label') + ' ' + b.title)).then(l => l.filter(x => !x.startsWith(partYmd)));   // 공휴일도 같이 회색(4주 안의 공휴일)
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
   await page.click('.opt:has-text("9:00~11:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);   // 12~14·15~17 은 앞에서 접수됨
   out.promoDone = await page.textContent('.apply-done h2').catch(() => null);

@@ -624,3 +624,22 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 .recedit-head .ptag{margin-left:8px;vertical-align:2px} .ptag.on{color:var(--ok-ink);background:var(--ok-bg)}
 .offnote{color:#6B4FB5;font-weight:700}
 .recedit .phonewrap{height:44px} .recedit .phonewrap .prefix{padding-left:12px;font-size:15px} .recedit .phonewrap input{padding:0 8px 0 2px}
+
+/* ---- 40차(v20): 접수 중지일 단지별 — 격자 "일부 중지", 단지 선택 창, 설정 카드 단지 선택 ---- */
+.ddate em.lock.part{color:#8A5A12;font-size:9.5px;letter-spacing:-.03em;padding:1px 2px}
+.dday.partclosed .ddate{box-shadow:inset 0 -4px 0 #E3A63B}
+.dvac.dpart{color:#8A5A12}
+.sheet.dayclose{max-width:440px;max-height:calc(100vh - 32px);overflow:auto;padding:18px}
+.dc-head{margin-bottom:12px} .dc-head b{display:block;font-size:17px;font-weight:800} .dc-head small{display:block;color:var(--muted);font-size:12.5px;line-height:1.45;margin-top:3px}
+.dc-list{display:flex;flex-direction:column;gap:6px}
+.dc-opt{display:grid;grid-template-columns:22px 1fr;column-gap:10px;align-items:center;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;margin:0}
+.dc-opt input{width:20px;height:20px;grid-row:1 / span 2;accent-color:#B4473A;margin:0}
+.dc-opt span{font-size:15px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.dc-opt em{grid-column:2;font-style:normal;font-size:12px;color:var(--muted);font-weight:600}
+.dc-opt.on{border-color:#D9A39B;background:#FDF4F2} .dc-opt.on em{color:#96382E}
+.dc-opt.all{margin-bottom:4px} .dc-opt.dim{opacity:.6;cursor:default}
+.dayclose .dc-reason{margin-top:10px;padding:10px 12px;font-size:15px}
+.dayclose .err{margin-top:10px}
+.closedform select{flex:1 1 110px;min-width:110px;padding-left:10px;padding-right:6px}
+.tech.closed .ctag{display:inline-block;margin-left:8px;font-size:11.5px;font-weight:800;border-radius:99px;padding:1px 9px;background:#F1E4E2;color:#7B2F27;vertical-align:1px}
+.tech.closed .ctag.apt{background:#FBF0DA;color:#8A5A12}

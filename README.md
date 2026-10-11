@@ -156,6 +156,7 @@ supabase/
   migration-v17-one-apt-per-day.sql  하루 한 단지 규칙(같은 날 다른 단지 접수 불가) — apt_of_addr/day_other_apt + public_slot_status(day, apt) + 접수 함수 — v16 다음에 한 번 실행
   migration-v18-per-apt-slots-techs.sql  하루 한 단지 규칙 해제 + 시간대 정원 단지별(slot_count apt) + 단지별 담당 기사(tech_ids, 기사 조회 범위 RLS) — v17 다음에 한 번 실행
   migration-v19-tech-vacations.sql   기사 휴가(tech_vacations) + 단지의 출동 가능 담당 기사가 2명 미만인 날 접수 차단(apt_short_staffed → public_slot_status·public_closed_days·접수 함수) — v18 다음에 한 번 실행
+  migration-v20-closed-days-per-apt.sql  접수 중지일을 단지별로(closed_days.apt, '' = 전체 단지 · 기본 키 (day, apt)) — day_closed_reason(d, p_apt)·public_slot_status·public_closed_days·접수 함수 — v19 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 앱 신청 목록 + 신규 알림 메일)
   calendar-script.gs           구글 워크스페이스 웹 앱 (캘린더 초대 · 드라이브/시트 리포트 · 완료 메일 · v17 신규 신청 메일 · v18 탁도·사진 없는 리포트 · v19 정·부 기사 초대 · v20 시공 금액 열 · v21 신청 목록 시트 저장 안 함)
 ```
