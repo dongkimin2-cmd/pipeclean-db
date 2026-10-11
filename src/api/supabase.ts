@@ -89,6 +89,13 @@ export function createSupabaseApi(): Api {
     async completeRequest(id, reportUrl, record) {
       const { error } = await sb.from('requests').update({ status: '완료', report_url: reportUrl, record }).eq('id', id); fail(error);
     },
+    async createDoneRecord(input, record, team) {
+      // 한 번의 insert 로 바로 '완료' — completed_at 은 update 트리거가 찍는 값이라 여기서는 직접 넣음. RLS: insert 는 관리자만
+      const { data: { user } } = await sb.auth.getUser();
+      const { data, error } = await sb.from('requests').insert({ ...input, source: 'manual', status: '완료', record, completed_at: new Date().toISOString(), created_by: user?.id,
+        assignee_id: team?.lead.id ?? null, assignee_name: team?.lead.name ?? null, assignee2_id: team?.sub?.id ?? null, assignee2_name: team?.sub?.name ?? null }).select().single();
+      fail(error); return data as Request;
+    },
     async updateRecord(id, record) {
       const { error } = await sb.from('requests').update({ record }).eq('id', id); fail(error);
     },

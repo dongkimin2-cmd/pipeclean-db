@@ -8,7 +8,7 @@ import { api } from '../api';
 import ChartBox, { GRID, SERIES } from '../components/ChartBox';
 import { useRequests } from '../lib/data';
 import { dow, mapQuery } from '../lib/format';
-import { priceOfRequest, type Apartment, type Request } from '../lib/types';
+import { isOffBooks, priceOfRequest, type Apartment, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 type Period = 'week' | 'month' | 'quarter' | 'year' | 'all';
@@ -97,7 +97,8 @@ export default function Stats() {
   const [apts, setApts] = useState<Apartment[] | null>(null);
   useEffect(() => { api.adminListApartments().then(setApts).catch(e => toast('단지 목록 불러오기 실패: ' + e.message)); }, [requests.length]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const all = useMemo(() => requests.filter(r => !r.deleted_at), [requests]);
+  // 39차: 등록되지 않은 단지를 수동으로 추가한 건(isOffBooks)은 모든 지표·그래프·기사 실적·단지 카드에서 제외. 등록 단지 건은 수동 추가·수정해도 반영
+  const all = useMemo(() => { const names = apts ? apts.map(a => a.name) : null; return requests.filter(r => !r.deleted_at && !isOffBooks(r, names)); }, [requests, apts]);
   const rg = ranges(period, off);
   // 예약(booked) = 신청일이 기간 안 · 완료(doneL) = 완료일이 기간 안 (28차 — 지난주 신청해 이번 주 완료한 건도 이번 주 실적)
   const booked = useMemo(() => rg ? all.filter(r => within(r, rg.start, rg.end)) : all, [all, period, off]);   // eslint-disable-line react-hooks/exhaustive-deps

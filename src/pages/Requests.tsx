@@ -9,9 +9,9 @@ import { TeamPicker, teamOf, useTechs } from '../components/TeamPicker';
 import { useAptStaff, useVacations } from '../components/Vacations';
 import { useMe } from '../lib/auth';
 import { addDispatchEvent, googleEnabled, soloTeam } from '../lib/google';
-import { useRequests } from '../lib/data';
+import { useAptNames, useRequests } from '../lib/data';
 import { fmtTs, fmtWish, today } from '../lib/format';
-import { onVacation, shortStaffed, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
+import { isOffBooks, onVacation, shortStaffed, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 export default function Requests() {
@@ -49,8 +49,10 @@ export default function Requests() {
   const t = useListTools(base, { withAssignee: admin, defaultSort: 'wish_asc' });   // 검색·단지만 씀(정렬은 날짜 격자가 대신함) — 페이지 대신 2주 단위 격자
   const L = t.all;
   // 접수 = 삭제되지 않은 모든 신청(예약중 + 완료) · 예약중 = 완료되지 않은 건(신규·접수완료·출동중) · 완료 = 시공 완료 — 현황 탭 단지 카드(전체 기간)와 같은 기준
-  const doneCount = requests.filter(r => r.status === '완료').length;
-  const sum = { total: requests.length, booked: requests.length - doneCount, done: doneCount };
+  const aptNames = useAptNames();
+  const counted = requests.filter(r => !isOffBooks(r, aptNames));   // 39차: 등록되지 않은 단지를 수동 추가한 건은 세지 않음(격자에는 그대로 보임)
+  const doneCount = counted.filter(r => r.status === '완료').length;
+  const sum = { total: counted.length, booked: counted.length - doneCount, done: doneCount };
   const todayCount = requests.filter(r => r.status !== '완료' && r.wish.startsWith(today())).length;   // 오늘 방문 예정
 
   /** 접수(28차, 2인 1조): 신규 → 접수완료. "접수" 를 누르면 정(기본 = 나)·부(선택) 를 고르는 패널이 열리고 확정하면 저장. 출동은 '진행 중' 탭에서 작업 전 체크리스트를 마친 뒤 */
@@ -129,6 +131,7 @@ export default function Requests() {
           ? <RequestForm key={r.id} target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
           : <>
           {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 {admin ? (r.status === '신규' ? '아래 "수정"에서 ' : "기사 '진행 중' 탭 일정 수정으로 ") : '관리자가 '}시공 일정을 조정하세요</div>}
+          {admin && isOffBooks(r, aptNames) && <div className="note offnote">미등록 단지 수동 추가 건 — 현황·통계·기사 실적에는 들어가지 않습니다</div>}
           <RequestCard r={r} showAssignee={admin} actions={admin ? <>
             <MapLink addr={r.addr} />
             <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>
@@ -213,7 +216,7 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
       {legacy && mode === 'list' && <div className="warn">기존 주소 "{r!.addr}" 는 동·호수 형식으로 읽지 못했습니다. "직접 입력" 으로 그대로 두거나 아래에 다시 입력하세요.</div>}
       {mode === 'list'
         ? <RequestFields f={f} setF={setF} status={slot.status} statusBusy={slot.busy} enforce={false} autoFocus={isNew} />
-        : <DirectInput d={d} setD={setD} status={slot.status} />}
+        : <><DirectInput d={d} setD={setD} status={slot.status} /><p className="note offnote" style={{ margin: '-4px 0 10px' }}>등록되지 않은 단지·주택으로 추가한 건은 현황·통계·기사 실적에 들어가지 않습니다(등록 단지명으로 시작하는 주소는 반영).</p></>}
       <div className="two" style={{ marginBottom: 10 }}>
         <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)} aria-label="상태"><option>신규</option><option>접수완료</option><option>출동중</option></select></div>
         <div className="note" style={{ alignSelf: 'end', margin: 0 }}>{team.lead.id ? (status === '신규' ? '정 기사를 지정하면 저장 때 접수완료로 바뀝니다' : '') : '기사를 지정하지 않으면 신청 목록에 신규로 남습니다'}</div>

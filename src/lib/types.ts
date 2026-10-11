@@ -77,6 +77,11 @@ export interface RecordData {
   memo: string;
   pdf_url: string | null;
 }
+/** 통계에서 빼는 건인지 (39차) — **등록되지 않은 단지를 수동으로 추가한 건**: source 'manual'(관리자 신청 추가·완료 기록 추가) 이고 주소가 등록 단지명으로 시작하지 않음.
+ *  등록 단지의 건은 수동 추가·수정해도 통계에 반영, 앱·구글 폼으로 들어온 건은 항상 반영. 현황(지표·그래프·기사 실적·단지 카드)·신청 목록 카드·완료 기록 매출 합계에서 제외.
+ *  aptNames = 설정 탭 단지 이름 전부(접수 중지 포함). 아직 못 읽었으면(null) 제외하지 않음 */
+export const isOffBooks = (r: { source: string; addr: string }, aptNames: string[] | null) =>
+  !!aptNames && r.source === 'manual' && !aptNames.some(n => r.addr === n || r.addr.startsWith(n + ' '));
 
 /** 평형·가격 한 줄 — price = 수도+난방배관 통합 가격, price_heat = 난방배관만 가격(선택, 25차).
  *  신청 페이지·extras 에는 라벨 문자열로 저장: 난방만 가격이 없으면 "25평형(300,000원)" 하나(예전 형식 그대로),
@@ -163,6 +168,8 @@ export interface Api {
   completeRequest(id: string, reportUrl: string | null, record: RecordData): Promise<void>;
   /** 관리자: 완료 기록 결과값 수정 (구글 시트·PDF 갱신은 lib/google.updateReport 로 별도) */
   updateRecord(id: string, record: RecordData): Promise<void>;
+  /** 관리자: 완료 기록을 직접 추가(38차) — 신청·리포트 없이 바로 '완료' 로 저장(source 'manual'). 구글 시트·드라이브에는 아무것도 만들지 않음. 통계 반영 여부는 isOffBooks(주소가 등록 단지인지) */
+  createDoneRecord(input: RequestInput, record: RecordData, team?: Team): Promise<Request>;
   createRequest(input: RequestInput): Promise<Request>;
   /** 로그인 없는 신청 페이지(#/apply) — 서버 함수 submit_public_request 호출, 신청 id 반환 */
   submitPublicRequest(input: RequestInput): Promise<string>;

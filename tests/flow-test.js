@@ -393,7 +393,7 @@ const base = process.argv[2];
   out.doneWorkDates = await page.locator('table.donetbl tbody tr').evaluateAll(rs => rs.map(r => r.querySelectorAll('td')[1]?.textContent));
   out.doneFirst = await page.locator('table.donetbl tbody tr').first().locator('td').allTextContents();
   out.doneTeams = await page.locator('table.donetbl tbody tr td.team').evaluateAll(ts => ts.map(t => [...t.querySelectorAll('span')].map(x => x.textContent).join(' / ')));   // 35차: 기사 칸 = 정·부(부가 없으면 정만) — 접수 때 정 김성동·부 민동기로 잡은 건
-  out.doneCsvBtn = await page.textContent('.done .stats-tools .btn');
+  out.doneCsvBtn = await page.textContent('.done .stats-tools .btn.ghost');
   await page.fill('.done input[aria-label="완료 검색"]', '민동기'); await page.waitForTimeout(250); out.doneSearchSub = await page.locator('table.donetbl tbody tr td.team').count();   // 부 기사 이름으로도 검색
   await page.fill('.done input[aria-label="완료 검색"]', '104동'); await page.waitForTimeout(250);
   out.doneSearch = await page.locator('table.donetbl tbody tr').count(); out.doneSum = await page.textContent('.done .reqsum');
@@ -415,6 +415,71 @@ const base = process.argv[2];
   out.recEditSaved = { toast: await page.textContent('.toast').catch(() => null), closed: await page.locator('.recedit').count() === 0,
     row: (await page.locator('table.donetbl tbody tr').first().locator('td').allTextContents()).slice(4, 13), sum: await page.textContent('.done .reqsum'),
     mock: await page.evaluate(id => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.id === id); return { price: r.record.price, s: [r.record.s_dirty, r.record.s_clean], systems: r.record.systems, memo: r.record.memo, pdf: r.record.pdf_url, work: r.record.work_date, lead: r.assignee_name, sub: r.assignee2_name ?? null, status: r.status }; }), editId) };
+  // 38·39차: 완료 기록 직접 추가("＋ 기록 추가") + 통계 제외 기준 = **등록되지 않은 단지를 수동으로 추가한 건**.
+  //  ① 직접 입력(미등록 빌라) → 표에 "통계 제외" 표시, 완료 기록 매출 합계·현황(전체 지표·기사 실적·단지 카드)·신청 목록 카드는 그대로
+  //  ② 등록 단지(인덕원) 로 추가 → 표시 없음, 현황 총 시공 +1·총 매출 +평형 가격, 신청 목록 카드 접수·완료 +1
+  //  ③ 신청 목록에서 미등록 주택을 수동 추가한 예약 건 → 격자에는 보이지만 카드 숫자·현황에서는 제외
+  const statsAll = async () => { await page.click('nav button:has-text("현황")'); await page.waitForTimeout(600); await page.click('.period button:has-text("전체")'); await page.waitForTimeout(400);
+    const x = { kpis: await page.locator('.kpis .kpi').evaluateAll(ks => ks.map(k => k.querySelector('small').textContent + ':' + k.querySelector('b').textContent)), techs: await page.locator('.techtable tbody tr').evaluateAll(rs => rs.map(r => r.textContent)), cards: await page.locator('.aptcard').evaluateAll(cs => cs.map(c => c.dataset.apt + ' ' + [...c.querySelectorAll('.aptkpi b')].map(b => b.textContent).join('/'))) };
+    await page.click('nav button >> nth=0'); await page.waitForTimeout(400); x.req = await page.locator('.reqstat b').allTextContents();
+    await page.click('nav button:has-text("완료 기록")'); await page.waitForTimeout(500); return x; };
+  const won38 = x => Number(x.kpis[0].replace(/\D/g, '')), done38 = x => Number(x.kpis[2].replace(/\D/g, ''));
+  const before38 = await statsAll(); const sumBefore = await page.textContent('.done .reqsum'); const rowsBefore = await page.locator('table.donetbl tbody tr').count();
+  await page.click('.done .stats-tools button:has-text("기록 추가")'); await page.waitForTimeout(500);
+  out.addForm = { title: (await page.textContent('.recedit-head b')).replace(/\s+/g, ' '), apts: await page.locator('.recedit select[aria-label="단지"] option').allTextContents(), fields: await page.locator('.recedit [aria-label]').evaluateAll(es => es.map(e => e.getAttribute('aria-label'))).then(f => f.slice(0, 6)), sync: await page.locator('.recedit .recsync').count(), btn: await page.textContent('.recedit button[type=submit]') };
+  if (shots) await shot('13d-done-add');
+  await page.click('.recedit button[type=submit]'); await page.waitForTimeout(200); out.addErr = await page.textContent('.recedit .err').catch(() => null);
+  await page.fill('.recedit [aria-label="주소"]', '미등록빌라 302호'); await page.fill('.recedit [aria-label="평형"]', '34'); await page.fill('.recedit [aria-label="시공일"]', '2026-01-15');
+  await page.fill('.recedit [aria-label="받은 금액"]', '330000'); await page.selectOption('.recedit [aria-label="정 기사"]', 'u-kim'); await page.fill('.recedit [aria-label="비고"]', '지인 소개');
+  await page.click('.recedit button[type=submit]'); await page.waitForTimeout(700);
+  out.offAdded = { toast: await page.textContent('.toast').catch(() => null), rows: await page.locator('table.donetbl tbody tr').count() - rowsBefore, sumSame: (await page.textContent('.done .reqsum')).startsWith(sumBefore.replace(/^\d+건/, (rowsBefore + 1) + '건')), sum: await page.textContent('.done .reqsum'),
+    row: await page.locator('table.donetbl tbody tr:has(.ptag)').first().locator('td').allTextContents().then(t => t.slice(1, 7)),
+    mock: await page.evaluate(() => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.addr.includes('미등록빌라')); return { status: r.status, source: r.source, wish: r.wish, extras: r.extras, price: r.record.price, lead: r.assignee_name, report: r.report_url, completed: !!r.completed_at, keys: Object.keys(r.record).includes('private') }; })) };
+  await page.fill('.done input[aria-label="완료 검색"]', '통계 제외'); await page.waitForTimeout(250); out.offSearch = await page.locator('table.donetbl tbody tr td.team').count(); await page.fill('.done input[aria-label="완료 검색"]', ''); await page.waitForTimeout(200);
+  const after38 = await statsAll();
+  out.offExcluded = { kpisSame: JSON.stringify(before38.kpis) === JSON.stringify(after38.kpis), techsSame: JSON.stringify(before38.techs) === JSON.stringify(after38.techs), cardsSame: JSON.stringify(before38.cards) === JSON.stringify(after38.cards), reqSame: JSON.stringify(before38.req) === JSON.stringify(after38.req) };
+  // ② 등록 단지로 추가 → 통계 반영
+  await page.click('.done .stats-tools button:has-text("기록 추가")'); await page.waitForTimeout(500);
+  await page.selectOption('.recedit select[aria-label="단지"]', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
+  out.regForm = { tag: await page.textContent('.recedit-head .ptag'), sizes: await page.locator('.recedit select[aria-label="평형·가격"] option').allTextContents() };
+  await page.click('.recedit button[type=submit]'); await page.waitForTimeout(200); out.regErr = await page.textContent('.recedit .err').catch(() => null);
+  await page.fill('.recedit [aria-label="동"]', '333'); await page.fill('.recedit [aria-label="호"]', '303'); await page.selectOption('.recedit select[aria-label="평형·가격"]', { index: 1 }); await page.fill('.recedit [aria-label="시공일"]', '2026-01-16');
+  await page.click('.recedit button[type=submit]'); await page.waitForTimeout(700);
+  const reg38 = await statsAll();
+  out.regAdded = { toast: await page.evaluate(() => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.addr.includes('333동')); return { addr: r.addr, extras: r.extras, source: r.source, status: r.status }; })),
+    tagged: await page.locator('table.donetbl tbody tr:has-text("333동") .ptag').count(), salesUp: won38(reg38) - won38(after38), doneUp: done38(reg38) - done38(after38), req: reg38.req.map((v, i) => Number(v) - Number(after38.req[i])), sum: await page.textContent('.done .reqsum') };
+  // ③ 신청 목록: 미등록 주택 수동 추가(예약 건) → 카드 숫자 그대로, 세부 카드에 안내 / 등록 단지 수동 추가는 카드 숫자에 포함
+  const pendIds = await page.evaluate(async d => { const A = window.__mockApi; const a = await A.createRequest({ name: '', phone: '010-9999-0000', addr: '미등록주택 1층', wish: d + ' 9:00~11:00', extras: '' }); const b = await A.createRequest({ name: '', phone: '010-9999-0001', addr: '인덕원센트럴자이아파트 444동 404호', wish: d + ' 15:00~17:00', extras: '평형·가격: 25평형(300,000원)' }); return [a.id, b.id]; }, vacYmd);
+  await page.click('nav button >> nth=0'); await page.waitForTimeout(500);
+  out.offPending = { req: (await page.locator('.reqstat b').allTextContents()).map((v, i) => Number(v) - Number(reg38.req[i])) };   // 기대 [1, 1, 0] — 등록 단지 수동 추가 1건만 늘어남
+  for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${vacYmd}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
+  out.offPending.inGrid = await page.locator(`.dday[data-date="${vacYmd}"] .dslot.has`).count();
+  await page.click(`.dday[data-date="${vacYmd}"] .dslot.has >> nth=0`); await page.waitForTimeout(300); out.offPending.note = await page.textContent('.ddetail .offnote').catch(() => null);
+  await page.click(`.dday[data-date="${vacYmd}"] .dslot.has >> nth=1`); await page.waitForTimeout(300); out.offPending.noteOnRegistered = await page.locator('.ddetail .offnote').count();
+  await page.evaluate(ids => Promise.all(ids.map(id => window.__mockApi.deleteRequest(id))), pendIds); await page.waitForTimeout(300); await backToThisWeek();
+  await page.click('nav button:has-text("완료 기록")'); await page.waitForTimeout(500);
+  // 미등록 건 수정: "통계 제외" 표시 유지(주소 기준이라 수정해도 그대로)
+  await page.click('table.donetbl tbody tr:has(.ptag) >> button:has-text("수정")'); await page.waitForTimeout(400);
+  out.offEdit = { tag: await page.textContent('.recedit-head .ptag').catch(() => null), note: (await page.locator('.recedit p.note').first().textContent()).slice(0, 22) };
+  await page.fill('.recedit [aria-label="받은 금액"]', '300000'); await page.click('.recedit button[type=submit]'); await page.waitForTimeout(600);
+  out.offEditSaved = { stillTagged: await page.locator('table.donetbl tbody tr:has-text("미등록빌라") .ptag').count(), price: await page.evaluate(() => window.__mockApi.listRequests().then(L => L.find(x => x.addr.includes('미등록빌라')).record.price)) };
+  await page.evaluate(() => window.__mockApi.listRequests().then(L => Promise.all(L.filter(x => x.addr.includes('미등록빌라') || x.addr.includes('333동')).map(x => window.__mockApi.deleteRequest(x.id))))); await page.waitForTimeout(400);   // 뒤 검사에 영향 없게 정리
+  // 37·39차: 시공일 정렬은 시공 시간대까지 포함 — 최신순이면 같은 날에도 늦은 시간대가 위(218동 12~14시 → 115동 9~11시), 오래된순이면 115동 → 218동.
+  //  신청 순서(115동 먼저)·완료 처리 순서(218동 먼저)와 무관하게 예약 시간대로 정렬 (예전엔 날짜만 비교해 같은 날은 신청이 늦게 들어온 순으로 남았음)
+  const sd = new Date(Date.now() - 86400000 * 2), sameDay = fmt(sd);
+  const sameIds = await page.evaluate(async d => { const A = window.__mockApi; const mk = (addr, wish) => A.createRequest({ name: '', phone: '010-4444-0000', addr, wish, extras: '평형·가격: 25평형(300,000원)' });
+    const a = await mk('인덕원센트럴자이아파트 115동 101호', d + ' 9:00~11:00'); const b = await mk('인덕원센트럴자이아파트 218동 202호', d + ' 12:00~14:00');
+    const rec = { work_date: d, completion_year: 2004, pipe_material: '동관', worker_name: '김성동', worker_phone: '', client_phone: '', s_dirty: null, s_clean: null, h_dirty: null, h_clean: null, systems: ['s'], price: null, memo: '', pdf_url: null };
+    await A.completeRequest(b.id, null, rec); await new Promise(r => setTimeout(r, 30)); await A.completeRequest(a.id, null, rec); return [a.id, b.id]; }, sameDay);
+  await page.waitForTimeout(400);
+  const sameRows = () => page.locator('table.donetbl tbody tr').evaluateAll((rs, d) => rs.filter(r => r.querySelectorAll('td')[1]?.textContent === d).map(r => /(\d+동)/.exec(r.querySelectorAll('td')[2].textContent)[1]), sameDay);
+  out.doneSameDayDesc = await sameRows();
+  out.doneDatesDesc = await page.locator('table.donetbl tbody tr').evaluateAll(rs => rs.map(r => r.querySelectorAll('td')[1]?.textContent)).then(ds => ds.every((d, i) => i === 0 || ds[i - 1] >= d));   // 날짜는 여전히 최신순
+  await page.selectOption('.done select[aria-label="정렬"]', 'work_asc'); await page.waitForTimeout(250);
+  out.doneSameDayAsc = await sameRows();
+  await page.selectOption('.done select[aria-label="정렬"]', 'work_desc'); await page.waitForTimeout(250);
+  if (shots) await shot('13c-done-same-day');
+  await page.evaluate(ids => Promise.all(ids.map(id => window.__mockApi.deleteRequest(id))), sameIds); await page.waitForTimeout(400);
   // 완료 건 삭제(소프트) → 행 감소, 취소하면 그대로
   await page.click('table.donetbl tbody tr >> nth=0 >> button:has-text("삭제")'); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("취소")'); await page.waitForTimeout(200);
   out.doneRowsAfterCancel = await page.locator('table.donetbl tbody tr').count();

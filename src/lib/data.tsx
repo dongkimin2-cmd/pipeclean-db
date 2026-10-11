@@ -8,6 +8,13 @@ interface DataCtx { requests: Request[]; loading: boolean; error: string | null;
 const Ctx = createContext<DataCtx>({ requests: [], loading: false, error: null, reload: async () => {} });
 export const useRequests = () => useContext(Ctx);
 
+/** 설정 탭에 등록된 단지 이름 전부(접수 중지 포함) — 통계 제외 판정(isOffBooks)용. 읽는 중·실패는 null(그동안은 제외하지 않음). 승인 사용자 읽기 */
+export function useAptNames() {
+  const [names, setNames] = useState<string[] | null>(null);
+  useEffect(() => { api.adminListApartments().then(l => setNames(l.map(a => a.name))).catch(() => setNames(null)); }, []);
+  return names;
+}
+
 export function DataProvider({ children }: { children: ReactNode }) {
   const { me } = useAuth();
   const [requests, setRequests] = useState<Request[]>([]);

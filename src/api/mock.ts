@@ -90,6 +90,12 @@ export function createMockApi(): Api {
     async completeRequest(id, reportUrl, record) {
       requests = requests.map(r => r.id === id ? { ...r, status: '완료', report_url: reportUrl, record, completed_at: r.completed_at ?? now(), updated_at: now() } : r); emitReq();
     },
+    async createDoneRecord(input, record, team) {
+      if (!me || me.role !== 'admin') throw new Error('관리자만 추가할 수 있습니다');
+      const r: Request = { id: 'q' + uid(), source: 'manual', external_id: null, ...input, status: '완료', assignee_id: team?.lead.id ?? null, assignee_name: team?.lead.name ?? null, assignee2_id: team?.sub?.id ?? null, assignee2_name: team?.sub?.name ?? null,
+        submitted_at: now(), created_by: me.id, deleted_at: null, updated_at: now(), report_url: null, record, completed_at: now() };
+      requests.unshift(r); emitReq(); return r;
+    },
     async updateRecord(id, record) { requests = requests.map(r => r.id === id ? { ...r, record, updated_at: now() } : r); emitReq(); },
     async createRequest(input) {
       const r: Request = { id: 'q' + uid(), source: 'manual', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: me?.id ?? null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null };

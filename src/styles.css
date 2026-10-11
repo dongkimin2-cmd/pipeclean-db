@@ -619,3 +619,8 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 .recedit label.keep.recsync{margin:12px 0 0;align-items:flex-start} .recedit label.keep.recsync span{font-weight:700;line-height:1.4} .recedit label.keep.recsync.off{opacity:.6}
 .recedit .err{margin-top:10px}
 .donetbl td.acts{white-space:nowrap} .donetbl td.acts .btn+.btn{margin-left:6px}
+/* 38차: 개인 시공(직접 추가한 완료 기록) 표시 */
+.ptag{display:inline-block;margin-left:6px;font-size:11px;font-weight:800;color:#6B4FB5;background:#EFEAFB;border-radius:99px;padding:1px 8px;vertical-align:1px;white-space:nowrap}
+.recedit-head .ptag{margin-left:8px;vertical-align:2px} .ptag.on{color:var(--ok-ink);background:var(--ok-bg)}
+.offnote{color:#6B4FB5;font-weight:700}
+.recedit .phonewrap{height:44px} .recedit .phonewrap .prefix{padding-left:12px;font-size:15px} .recedit .phonewrap input{padding:0 8px 0 2px}
