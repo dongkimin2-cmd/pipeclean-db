@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import Checklist from '../components/Checklist';
-import { JobRow, splitMemo, withMemo } from '../components/JobList';
-import { ListToolbar, Pager, useListTools } from '../components/ListTools';
+import { DayGrid, MonthNav } from '../components/DayGrid';
+import { splitMemo, withMemo } from '../components/JobList';
+import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import { TIMES } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
@@ -14,30 +15,36 @@ import type { ChecklistKind } from '../lib/checklist';
 import type { Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
-/** 기사: 내가 접수한 건(접수완료·출동중) */
+/** 내 일정: 관리자가 나를 정 또는 부로 지정한 건(접수완료·출동중). 41차부터 기사는 스스로 접수하지 않음 — 관리자가 신청 목록에서 지정 */
 export function useMyWork() {
   const me = useMe();
   const { requests } = useRequests();
   return requests.filter(r => (r.status === '접수완료' || r.status === '출동중') && (r.assignee_id === me.id || r.assignee2_id === me.id || (!r.assignee_id && r.assignee_name === me.name)));   // 28차: 부 기사에게도 보임
 }
 
-/** 진행 중 탭 — 시공일 순 목록(날짜·주소) → 누르면 세부 카드. 접수완료: [출동] → 작업 전 체크 → 출동중 · 출동중: [완료] → 작업 후 체크 → 작업 리포트. 시공 일정 수정 가능 */
+/** 내 일정 탭(41차) — 신청 목록과 같은 **날짜 행 + 시간대 격자**(components/DayGrid, 한 화면 = 한 달)에 내게 지정된 건만. 칸을 누르면 그 날 아래 세부 카드.
+ *  접수완료: [출동] → 작업 전 체크 → 출동중 · 출동중: [완료] → 작업 후 체크 → 작업 리포트. 시공 일정·메모 수정 가능. 관리자도 출동하므로 관리자 화면에도 같은 탭이 있음 */
 export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   const me = useMe();
+  const admin = me.role === 'admin';
   const mine = useMyWork();
   const techs = useTechs();   // 캘린더 일정 변경 때 정·부 연락처
-  const { reload } = useRequests();
+  const { reload, loading } = useRequests();
   const { toast, confirm } = useUi();
-  const t = useListTools(mine, { withAssignee: false, defaultSort: 'wish_asc' });   // 검색 · 단지 · 정렬(기본 일정 빠른순) · 페이지
+  const t = useListTools(mine, { withAssignee: true, defaultSort: 'wish_asc' });   // 검색 · 단지만 씀(정렬은 날짜 격자가 대신함)
   const [open, setOpen] = useState<string | null>(null);   // 세부 카드가 열린 건
+  const [offset, setOffset] = useState(0);   // 달 넘기기 (0 = 이번 달)
+  const [holidays, setHolidays] = useState<Record<string, string>>({});
+  useEffect(() => { api.listHolidays().then(setHolidays).catch(() => setHolidays({})); }, []);
   const [chk, setChk] = useState<{ r: Request; kind: ChecklistKind } | null>(null);
   const [editing, setEditing] = useState<Request | null>(null);   // 시공 일정 수정 중인 건
   const [busy, setBusy] = useState(false);
+  const todayCount = mine.filter(r => r.wish.startsWith(today())).length;
 
-  /** 상태·일정이 바뀐 뒤 최신 행을 구글 '신청 목록' 시트에 반영 (실패해도 무시) */
+  /** 못 가게 된 건을 관리자에게 되돌림 — 신규로 바뀌고 담당 해제(관리자 신청 목록에서 다시 지정) */
   async function hold(r: Request) {
-    if (!await confirm(`${r.addr} 건을 신청 목록(신규)으로 되돌릴까요? 담당이 해제됩니다.`, '되돌리기')) return;
-    try { await api.setRequestStatus(r.id, '신규'); await reload(); toast('신청 목록으로 되돌렸습니다'); setOpen(null); }
+    if (!await confirm(admin ? `${r.addr} 건의 배정을 취소하고 신청 목록(신규)으로 되돌릴까요?` : `${r.addr} 건을 관리자에게 되돌릴까요? 담당이 해제되고 관리자가 다시 기사를 지정합니다.`, '되돌리기')) return;
+    try { await api.setRequestStatus(r.id, '신규'); await reload(); toast(admin ? '신청 목록으로 되돌렸습니다' : '관리자에게 되돌렸습니다 — 내 일정에서 빠집니다'); setOpen(null); }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
   /** 체크리스트 모두 확인 → 기록 저장 후 다음 단계 */
@@ -46,50 +53,51 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
     const { r, kind } = chk; setBusy(true);
     try {
       await api.saveChecklist(r.id, kind, { done_at: new Date().toISOString(), by: me.name, items });
-      // 28차: 팀(정·부)은 접수 때 정한 대로 유지 — 부 기사가 눌러도 정이 바뀌지 않음
+      // 28차: 팀(정·부)은 지정된 대로 유지 — 부 기사가 눌러도 정이 바뀌지 않음
       if (kind === 'pre') { await api.setRequestStatus(r.id, '출동중'); await reload(); toast('출동 중으로 바뀌었습니다'); setChk(null); }
       else { await reload(); setChk(null); onStart({ ...r, checklist: { ...(r.checklist ?? {}), post: { done_at: '', by: me.name, items } } }); }
     } catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setBusy(false); }
   }
-  /** 시공 일정·메모 변경 → DB · 시트 · (일정이 바뀌면) 캘린더 기존 일정 삭제 후 재생성 */
+  /** 시공 일정·메모 변경 → DB · (일정이 바뀌면) 캘린더 기존 일정 삭제 후 재생성 */
   async function saveSchedule(r: Request, wish: string, extras: string) {
     setBusy(true);
     try {
       await api.updateRequest(r.id, { wish, extras }); await reload();
       if (wish !== r.wish) { const tm = teamOf(r, techs); addDispatchEvent({ ...r, wish, extras }, tm.lead ? { lead: tm.lead, sub: tm.sub } : soloTeam(me), true); }
-     
       toast(wish !== r.wish ? '시공 일정을 바꿨습니다 — 캘린더 일정도 옮겨집니다' : '메모를 저장했습니다'); setEditing(null);
     } catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setBusy(false); }
   }
 
   return (
-    <section>
-      {mine.length > 0 && <ListToolbar t={t} placeholder="검색: 동·호수, 연락처, 평형" />}
-      {t.filtered && <div className="reqsum"><span className="note" style={{ margin: 0 }}>{t.all.length}건 표시</span></div>}
-      <div className="worklist">
-        {!mine.length && <div className="empty"><b>진행 중인 건이 없습니다</b>신청 탭에서 "접수" 를 누르면 여기로 모입니다.</div>}
-        {mine.length > 0 && !t.items.length && <div className="empty"><b>조건에 맞는 건이 없습니다</b>검색어나 단지를 바꿔 보세요.</div>}
-        {t.items.map(r => {
-          const isOpen = open === r.id;
-          return (
-            <JobRow key={r.id} r={r} open={isOpen} onToggle={() => { setOpen(isOpen ? null : r.id); setEditing(null); }}>
-                <RequestCard r={r} actions={<>
-                  {r.status === '접수완료' && <button className="btn sm full" onClick={() => setChk({ r, kind: 'pre' })}>출동 · 작업 전 체크</button>}
-                  {r.status === '출동중' && (r.checklist?.post
-                    ? <button className="btn sm full" onClick={() => onStart(r)}>작업 리포트 작성</button>
-                    : <button className="btn sm full" onClick={() => setChk({ r, kind: 'post' })}>완료 · 작업 후 체크</button>)}
-                  <button className="btn sm ghost" onClick={() => setEditing(editing?.id === r.id ? null : r)}>{editing?.id === r.id ? '수정 취소' : '일정 · 메모 수정'}</button>
-                  <MapLink addr={r.addr} />
-                  <button className="btn sm ghost" onClick={() => hold(r)}>보류 · 신청 목록으로</button>
-                </>} />
-              {editing?.id === r.id && <ScheduleEditor r={r} busy={busy} onSave={(w, x) => saveSchedule(r, w, x)} onCancel={() => setEditing(null)} />}
-            </JobRow>
-          );
-        })}
+    <section className="mywork">
+      <MonthNav className="top" offset={offset} setOffset={o => { setOffset(o); setOpen(null); setEditing(null); }} />
+      <ListToolbar t={t} noSort placeholder="검색: 동·호수, 연락처, 평형" />
+      <div className="reqsum">
+        <span className="note" style={{ margin: 0 }}>{t.filtered ? `${t.all.length}건 표시`
+          : !mine.length ? (loading ? '불러오는 중…' : admin ? '내게 지정된 일정이 없습니다 — 신청 목록에서 "내가 접수" 를 누르면 여기에 표시됩니다' : '지정된 일정이 없습니다 — 관리자가 기사를 지정하면 여기에 표시됩니다')
+          : <>내 일정 <b>{mine.length}</b>건 · 오늘 {todayCount}건</>}</span>
+        <span style={{ flex: 1 }} />
+        <button className="btn sm ghost" onClick={async () => { await reload(); toast('일정을 새로 불러왔습니다'); }}>새로고침</button>
       </div>
-      <Pager t={t} />
+      {/* 신청 목록과 같은 격자 — 내게 지정된 건이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말·공휴일 제외) */}
+      <DayGrid items={t.all} open={open} offset={offset} holidays={holidays} nav={false}
+        setOffset={o => { setOffset(o); setOpen(null); setEditing(null); }}
+        onToggle={id => { setOpen(open === id ? null : id); setEditing(null); }}
+        detail={(r, info) => <>
+          {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 다른 일정이 있습니다: <b>{info.clashWith.addr}</b> — {admin ? '신청 목록에서 일정을 조정하세요' : '관리자에게 확인하세요'}</div>}
+          <RequestCard r={r} showAssignee actions={<>
+            {r.status === '접수완료' && <button className="btn sm full" onClick={() => setChk({ r, kind: 'pre' })}>출동 · 작업 전 체크</button>}
+            {r.status === '출동중' && (r.checklist?.post
+              ? <button className="btn sm full" onClick={() => onStart(r)}>작업 리포트 작성</button>
+              : <button className="btn sm full" onClick={() => setChk({ r, kind: 'post' })}>완료 · 작업 후 체크</button>)}
+            <button className="btn sm ghost" onClick={() => setEditing(editing?.id === r.id ? null : r)}>{editing?.id === r.id ? '수정 취소' : '일정 · 메모 수정'}</button>
+            <MapLink addr={r.addr} />
+            <button className="btn sm ghost" onClick={() => hold(r)}>{admin ? '배정 취소 · 신청 목록으로' : '보류 · 관리자에게 되돌리기'}</button>
+          </>} />
+          {editing?.id === r.id && <ScheduleEditor r={r} busy={busy} onSave={(w, x) => saveSchedule(r, w, x)} onCancel={() => setEditing(null)} />}
+        </>} />
       {chk && <Checklist kind={chk.kind} addr={chk.r.addr} busy={busy} onDone={done} onCancel={() => !busy && setChk(null)} />}
     </section>
   );
@@ -107,7 +115,7 @@ function ScheduleEditor({ r, busy, onSave, onCancel }: { r: Request; busy: boole
   const changed = wish !== r.wish || extras !== r.extras;
   return (
     <div className="sizes-editor schedit">
-      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>고객과 협의한 시공 일정으로 바꾸고, 통화 내용이나 현장 메모를 남깁니다. 일정이 바뀌면 캘린더 일정과 구글 신청 목록 시트도 함께 바뀝니다.</div>
+      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>고객과 협의한 시공 일정으로 바꾸고, 통화 내용이나 현장 메모를 남깁니다. 일정이 바뀌면 캘린더 일정도 함께 옮겨집니다.</div>
       <div className="two">
         <div><label>시공 날짜</label><input type="date" value={date} onChange={e => setDate(e.target.value)} aria-label="시공 날짜" /></div>
         <div><label>시간대</label>

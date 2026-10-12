@@ -226,7 +226,7 @@ create table if not exists public.apartments (
   active     boolean not null default true,
   sort       int not null default 0,
   sizes      jsonb not null default '[]'::jsonb,   -- 단지별 평형·가격 [{ "size": "17평형", "price": 268000, "price_heat": 200000 }, …] (v7·v16)
-  tech_ids   uuid[] not null default '{}',          -- 담당 기사(profiles.id) — 이 기사들만 이 단지 신청을 봄 (v18)
+  tech_ids   uuid[] not null default '{}',          -- (v18 단지별 담당 기사 — v21 부터 쓰지 않음. 열만 남겨 둠)
   address    text not null default '',   -- 단지 정보(v10): 주소 · 세대 수 · 준공연도 · 난방방식 · 누적 광고비(원) — 현황 탭 단지 카드
   households int,
   built_year int,
@@ -235,7 +235,7 @@ create table if not exists public.apartments (
   created_at timestamptz not null default now()
 );
 alter table public.apartments add column if not exists sizes jsonb not null default '[]'::jsonb;
-alter table public.apartments add column if not exists tech_ids uuid[] not null default '{}';   -- v18 담당 기사
+alter table public.apartments add column if not exists tech_ids uuid[] not null default '{}';   -- v18 담당 기사 (v21 부터 쓰지 않음)
 alter table public.requests add column if not exists assignee2_id uuid references public.profiles(id) on delete set null;   -- v18 부 기사
 alter table public.requests add column if not exists assignee2_name text;
 alter table public.apartments add column if not exists address text not null default '';
@@ -268,9 +268,10 @@ returns int language sql stable security definer set search_path = public as $$
 $$;
 
 drop function if exists public.day_other_apt(date, text);   -- v17 하루 한 단지 규칙은 v18 에서 해제
+drop function if exists public.apt_short_staffed(date, text);   -- v19 단지별 담당 기사 기준은 v21 에서 전체 기사 기준(crew_short)으로 바뀜
 
--- 기사 휴가 (v19) — 기사 본인(내 정보)·관리자(기사 관리)가 기간으로 입력. 단지의 담당 기사(apartments.tech_ids) 중
---  그 날 출동 가능한 사람이 2명 미만이면 그 단지는 그 날 신청 페이지에서 접수 불가(주말·공휴일·접수 중지일과 같은 처리)
+-- 기사 휴가 (v19) — 기사 본인(내 정보)·관리자(기사 관리)가 기간으로 입력.
+--  v21: 승인된 계정 전체(기사 + 관리자) 가운데 그 날 출동 가능한 사람이 2명 미만이면 그 날은 모든 단지가 신청 페이지에서 접수 불가(주말·공휴일·접수 중지일과 같은 처리)
 create table if not exists public.tech_vacations (
   id         uuid primary key default gen_random_uuid(),
   tech_id    uuid not null references public.profiles(id) on delete cascade,
@@ -290,48 +291,52 @@ create policy "tech_vacations_write" on public.tech_vacations for all
   using (public.is_approved() and (tech_id = auth.uid() or public.is_admin()))
   with check (public.is_approved() and (tech_id = auth.uid() or public.is_admin()));
 
--- 그 날 그 단지에 출동할 수 있는 담당 기사가 모자라면 true (v19)
---  담당 기사 = apartments.tech_ids 중 승인된 계정. 필요 인원 = 2명(2인 1조) — 담당 기사가 1명뿐인 단지는 1명, 0명인 단지는 이 규칙을 적용하지 않음
---  예: 담당 2명 → 한 명만 휴가여도 불가 / 담당 5명 → 4명 이상 휴가가 겹친 날만 불가
-create or replace function public.apt_short_staffed(d date, apt text)
+-- 그 날 출동할 수 있는 기사가 모자라면 true (v21, 41차) — **단지 구분 없이 전체 기사 기준**
+--  (v19 의 apt_short_staffed(d, apt) = 단지별 담당 기사 기준은 v21 에서 없앰 — 단지별 담당 기사 지정(apartments.tech_ids) 자체를 쓰지 않음)
+--  출동 인원 = 승인된 계정 전부(기사 + 관리자 — 관리자도 출동함, list_techs 와 같은 범위). 그 날 휴가가 아닌 사람이 2명 미만이면 모든 단지 접수 불가.
+--  승인된 계정이 1명뿐이면 그 1명이 휴가인 날. 예: 승인 6명 → 5명 이상 휴가가 겹친 날만 불가
+create or replace function public.crew_short(d date)
 returns boolean language sql stable security definer set search_path = public as $$
   select coalesce((
     select x.n_all >= 1 and x.n_ok < least(2, x.n_all)
       from (select count(*) as n_all,
                    count(*) filter (where not exists (select 1 from public.tech_vacations v
                                                        where v.tech_id = p.id and d between v.start_day and v.end_day)) as n_ok
-              from public.apartments a
-              join public.profiles p on p.id = any(a.tech_ids) and p.approved
-             where a.name = btrim(coalesce(apt, ''))) x
+              from public.profiles p
+             where p.approved) x
   ), false)
 $$;
-revoke all on function public.apt_short_staffed(date, text) from public, anon;
-grant execute on function public.apt_short_staffed(date, text) to authenticated;   -- 신청 페이지(anon)는 아래 security definer 함수들을 거쳐서만 씀
+revoke all on function public.crew_short(date) from public, anon;
+grant execute on function public.crew_short(date) to authenticated;   -- 신청 페이지(anon)는 아래 security definer 함수들을 거쳐서만 씀
 
--- 신청 페이지가 날짜를 고르면 호출: { closed: 사유|null, capacity: 1, slots: { "9:00~11:00": 1, ... }, short_staff: bool }
---  (v14: 시간대 3칸, v18: apt 를 주면 그 단지 건만 셈, v19: apt 의 출동 가능 기사가 모자란 날은 closed "마감" + short_staff true,
---   v20: 접수 중지일이 단지별 — apt 를 주면 전체 단지 중지 + 그 단지 중지를 봄)
+-- 신청 페이지가 날짜를 고르면 호출: { closed: 사유|null, capacity: 1, slots: { "9:00~11:00": 1, ... }, short_staff: bool, same_day: bool }
+--  (v14: 시간대 3칸, v18: apt 를 주면 그 단지 건만 셈, v19: 출동 가능 기사가 모자란 날은 closed "마감" + short_staff true,
+--   v20: 접수 중지일이 단지별 — apt 를 주면 전체 단지 중지 + 그 단지 중지를 봄,
+--   v21: 기사 부족은 단지와 무관하게 전체 기사 기준(crew_short) · **당일(오늘, 서울 기준)은 접수 불가** — closed "당일 신청은 받지 않습니다" + same_day true)
 drop function if exists public.public_slot_status(date);
 drop function if exists public.public_slot_status(date, text);
 create or replace function public.public_slot_status(day date, apt text default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare t text; slots jsonb := '{}'::jsonb; v_closed text; v_short boolean := false;
+declare t text; slots jsonb := '{}'::jsonb; v_closed text; v_short boolean := false; v_same boolean := false;
 begin
   if day is null then raise exception '날짜가 필요합니다' using errcode = '22023'; end if;
   foreach t in array array['9:00~11:00','12:00~14:00','15:00~17:00'] loop
     slots := slots || jsonb_build_object(t, public.slot_count(day, t, apt));
   end loop;
   v_closed := public.day_closed_reason(day, apt);   -- v20: 전체 단지 중지 + 이 단지만 중지
-  if nullif(btrim(coalesce(apt, '')), '') is not null then v_short := public.apt_short_staffed(day, apt); end if;
+  v_short := public.crew_short(day);                -- v21: 전체 기사 기준(단지와 무관)
+  v_same := (day = (now() at time zone 'Asia/Seoul')::date);   -- v21: 당일 접수 불가(시공 시간이 임박해 들어오는 신청 방지)
+  if v_closed is null and v_same then v_closed := '당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요'; end if;
   if v_closed is null and v_short then v_closed := '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요'; end if;   -- 고객에게는 사유 없이 "마감"
-  return jsonb_build_object('closed', v_closed, 'capacity', public.slot_capacity(), 'slots', slots, 'short_staff', v_short);
+  return jsonb_build_object('closed', v_closed, 'capacity', public.slot_capacity(), 'slots', slots, 'short_staff', v_short, 'same_day', v_same);
 end $$;
 revoke all on function public.public_slot_status(date, text) from public;
 grant execute on function public.public_slot_status(date, text) to anon, authenticated;
 
 -- 로그인 없는 신청 페이지용 (v15): 오늘부터 60일 안의 접수 불가일 [{ day, reason, kind: 'holiday'|'closed'|'staff' }] — 날짜 칩을 회색으로
---  v19: apt 를 주면 그 단지의 출동 가능 기사가 모자란 평일도 kind 'staff'(reason '') 로 포함 (공휴일·접수 중지일과 겹치면 그쪽 우선)
+--  v19: 출동 가능 기사가 모자란 평일도 kind 'staff'(reason '') 로 포함 (공휴일·접수 중지일과 겹치면 그쪽 우선)
 --  v20: 접수 중지일은 전체 단지 중지 + apt 로 준 단지의 중지만(다른 단지만 막은 날은 안 나옴). 함수 안에서는 매개변수를 public_closed_days.apt 로 씀(closed_days.apt 열과 구분)
+--  v21: 기사 부족일은 전체 기사 기준(crew_short) — apt 를 주지 않아도 나옴. 당일(오늘)은 이 목록에 넣지 않고 앱이 직접 막음(서버는 public_slot_status·접수 함수에서 거절)
 drop function if exists public.public_closed_days();
 drop function if exists public.public_closed_days(text);
 create or replace function public.public_closed_days(apt text default null)
@@ -346,11 +351,10 @@ returns table (day date, reason text, kind text) language sql stable security de
      order by c.day, (c.apt = '') desc) x
   union all
   select g.d::date, ''::text, 'staff' from rng, generate_series(rng.d0::timestamp, rng.d1::timestamp, interval '1 day') g(d)
-   where nullif(btrim(coalesce(public_closed_days.apt, '')), '') is not null
-     and extract(isodow from g.d) < 6
+   where extract(isodow from g.d) < 6
      and not exists (select 1 from public.holidays h where h.day = g.d::date)
      and not exists (select 1 from public.closed_days c where c.day = g.d::date and c.apt in ('', btrim(coalesce(public_closed_days.apt, ''))))
-     and public.apt_short_staffed(g.d::date, public_closed_days.apt)
+     and public.crew_short(g.d::date)   -- v21: 단지와 무관
   order by 1
 $$;
 revoke all on function public.public_closed_days(text) from public;
@@ -426,12 +430,12 @@ begin
     raise exception '받으실 날짜·시간을 확인하세요' using errcode = '22023';
   end if;
   v_day := left(v_wish, 10)::date; v_time := substr(v_wish, 12);
-  if v_day < (now() at time zone 'Asia/Seoul')::date then
-    raise exception '오늘 이후 날짜를 선택하세요' using errcode = '22023';
+  if v_day <= (now() at time zone 'Asia/Seoul')::date then   -- v21: 당일 접수 불가(내일 날짜부터)
+    raise exception '당일 신청은 받지 않습니다. 내일 이후 날짜를 선택해 주세요' using errcode = '22023';
   end if;
   v_reason := public.day_closed_reason(v_day, v_apt);   -- v20: 전체 단지 중지 + 이 단지만 중지
   if v_reason is not null then raise exception '%', v_reason using errcode = '22023'; end if;
-  if public.apt_short_staffed(v_day, v_apt) then   -- v19: 그 날 출동 가능한 담당 기사가 모자람(휴가) — 고객에게는 사유 없이 마감
+  if public.crew_short(v_day) then   -- v19 → v21: 그 날 출동 가능한 기사가 전체에서 2명 미만(휴가) — 고객에게는 사유 없이 마감
     raise exception '% 는 마감되었습니다. 다른 날짜를 선택해 주세요', to_char(v_day, 'YYYY-MM-DD') using errcode = '22023';
   end if;
 
@@ -525,15 +529,29 @@ drop policy if exists "requests_select" on public.requests;
 drop policy if exists "requests_update" on public.requests;
 drop policy if exists "requests_insert" on public.requests;
 drop policy if exists "requests_delete" on public.requests;
--- v18: 기사는 자기에게 배정된 건 + 담당 단지(apartments.tech_ids)의 건만. 관리자는 전부
+-- v21(41차): **신청 목록은 관리자만** — 기사는 자기가 정 또는 부로 지정된 건만 읽고 고침(지정 전의 신규 건은 기사에게 보이지 않음).
+--  (v18 의 "담당 단지(apartments.tech_ids)의 건도 봄" 은 없앰 — 기사 지정은 관리자가 신청 목록에서 건마다)
 create or replace function public.can_see_request(p_addr text, p_assignee uuid, p_assignee2 uuid default null)
 returns boolean language sql stable security definer set search_path = public as $$
-  select public.is_admin()
-      or p_assignee = auth.uid() or p_assignee2 = auth.uid()
-      or exists (select 1 from public.apartments a where auth.uid() = any(a.tech_ids) and (p_addr = a.name or p_addr like a.name || ' %'))
+  select public.is_admin() or p_assignee = auth.uid() or p_assignee2 = auth.uid()
 $$;
 create policy "requests_select" on public.requests for select using (public.is_approved() and public.can_see_request(addr, assignee_id, assignee2_id));
 create policy "requests_update" on public.requests for update using (public.is_approved() and public.can_see_request(addr, assignee_id, assignee2_id));
+
+-- v21: 지정된 건을 관리자에게 되돌림(보류) — 신규로 바꾸고 담당 해제. 되돌리면 그 기사에게는 행이 보이지 않게 되므로(RLS) 직접 UPDATE 로는 할 수 없어 함수로.
+--  지정된 정·부 본인 또는 관리자만, 접수완료·출동중 건만
+create or replace function public.release_request(rid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_approved() then raise exception '승인된 계정만 할 수 있습니다' using errcode = '42501'; end if;
+  update public.requests
+     set status = '신규', assignee_id = null, assignee_name = null, assignee2_id = null, assignee2_name = null
+   where id = rid and deleted_at is null and status in ('접수완료', '출동중')
+     and (public.is_admin() or assignee_id = auth.uid() or assignee2_id = auth.uid());
+  if not found then raise exception '되돌릴 수 있는 건이 아닙니다 (이미 완료되었거나 내게 지정된 건이 아닙니다)' using errcode = '42501'; end if;
+end $$;
+revoke all on function public.release_request(uuid) from public, anon;
+grant execute on function public.release_request(uuid) to authenticated;
 
 -- v18: 승인된 사용자가 동행 기사(정·부)를 고를 수 있게 — 승인된 기사·관리자 목록(이름·연락처·이메일만). profiles 표는 관리자만 읽으므로 함수로
 create or replace function public.list_techs()

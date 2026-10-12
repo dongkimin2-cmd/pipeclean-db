@@ -1,10 +1,11 @@
 /** 기사 휴가 (v19, 32차) — 휴가 기간 입력·삭제. 기사 본인은 "내 정보", 관리자는 "기사 관리" 에서 같은 편집기를 씀.
- *  단지의 담당 기사 중 그 날 출동 가능한 사람이 2명 미만이면 그 단지는 그 날 신청 페이지에서 접수 불가(서버 apt_short_staffed) */
+ *  41차(v21): 단지별 담당 기사 지정을 없애고 **전체 기사 기준** — 승인된 계정(기사 + 관리자) 가운데 그 날 휴가가 아닌 사람이 2명 미만이면
+ *  그 날은 모든 단지가 신청 페이지에서 접수 불가(서버 crew_short) */
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { dow, today } from '../lib/format';
 import { useRequests } from '../lib/data';
-import { onVacation, shortStaffed, type Apartment, type Vacation } from '../lib/types';
+import { crewShort, onVacation, type Vacation } from '../lib/types';
 import { useUi } from '../lib/ui';
 import { useTechs } from './TeamPicker';
 
@@ -28,22 +29,9 @@ export function useVacations() {
   return { list: list ?? [], loaded: list !== null, error, reload };
 }
 
-/** 단지 목록(담당 기사 tech_ids 포함) — 승인 사용자 읽기. 못 받으면 빈 목록 */
-export function useAptStaff() {
-  const [apts, setApts] = useState<Apartment[]>([]);
-  useEffect(() => { api.adminListApartments().then(setApts).catch(() => setApts([])); }, []);
-  return apts;
-}
-
-/** 휴가 때문에 접수가 막히는 (단지, 날짜) — 기간 안의 평일만. vs = 전체 휴가, activeIds = 승인된 계정 */
-export function blockedBy(apts: Apartment[], vs: Vacation[], activeIds: Set<string>, start: string, end: string, techId?: string) {
-  const out: { apt: string; days: string[] }[] = [];
-  for (const a of apts) {
-    if (!a.active || (techId && !a.tech_ids.includes(techId))) continue;
-    const days = daysOf(start, end).filter(d => !isWeekend(d) && shortStaffed(a.tech_ids, d, vs, activeIds));
-    if (days.length) out.push({ apt: a.name, days });
-  }
-  return out;
+/** 휴가 때문에 접수가 막히는 날(전체 단지) — 기간 안의 평일만. vs = 전체 휴가, crewIds = 승인된 계정 전부(기사 + 관리자) */
+export function blockedDays(crewIds: string[], vs: Vacation[], start: string, end: string) {
+  return daysOf(start, end).filter(d => !isWeekend(d) && crewShort(crewIds, d, vs));
 }
 /** 날짜 묶음을 짧게: 이어진 날은 "10/12(월)~10/14(수)", 떨어진 날은 쉼표 */
 export function fmtDays(days: string[]) {
@@ -59,18 +47,17 @@ export function VacationEditor({ techId, techName, vacations, onChanged, mine = 
   const { toast, confirm } = useUi();
   const { requests } = useRequests();
   const techs = useTechs();
-  const apts = useAptStaff();
   const t0 = today();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const active = new Set(techs.map(t => t.id));
+  const crew = techs.map(t => t.id);   // 승인된 기사·관리자 전부
   const list = vacations.filter(v => v.tech_id === techId && v.end_day >= t0).sort((a, b) => a.start_day.localeCompare(b.start_day));
   const who = mine ? '내' : techName + ' 기사';
-  /** 이 기사가 담당하는 단지 가운데, 이 기간에 접수가 막히는 날 */
-  const impact = (vs: Vacation[], s: string, e: string) => blockedBy(apts, vs, active, s < t0 ? t0 : s, e, techId);
-  const impactText = (b: { apt: string; days: string[] }[]) => b.map(x => `${x.apt} ${fmtDays(x.days)}`).join(' · ');
+  /** 이 기간에 출동 가능 기사가 2명 미만이 되어 접수가 막히는 날(전체 단지) */
+  const impact = (vs: Vacation[], s: string, e: string) => blockedDays(crew, vs, s < t0 ? t0 : s, e);
+  const impactText = (days: string[]) => `전체 단지 ${fmtDays(days)}`;
 
   async function add(ev: FormEvent) {
     ev.preventDefault();
@@ -85,7 +72,7 @@ export function VacationEditor({ techId, techName, vacations, onChanged, mine = 
     if (jobs.length && !await confirm(`그 기간에 ${mine ? '내게' : techName + ' 기사에게'} 배정된 일정이 ${jobs.length}건 있습니다 (${jobs.slice(0, 3).map(r => `${mdw(r.wish.slice(0, 10))} ${r.addr.replace(/^.*?(\d+동)/, '$1')}`).join(', ')}${jobs.length > 3 ? ' 외' : ''}).\n일정은 그대로 두고 휴가만 등록할까요?`, '등록')) return;
     const next = [...vacations, { id: 'new', tech_id: techId, start_day: s, end_day: e, note: '', created_at: '' }];
     const blocked = impact(next, s, e);
-    if (blocked.length && !await confirm(`이 휴가를 등록하면 출동 가능한 기사가 모자라 신청 페이지 접수가 막힙니다.\n${impactText(blocked)}\n(이미 잡힌 신청은 그대로 남습니다) 등록할까요?`, '등록')) return;
+    if (blocked.length && !await confirm(`이 휴가를 등록하면 출동 가능한 기사가 2명 미만이 되어 신청 페이지 접수가 막힙니다.\n${impactText(blocked)}\n(이미 잡힌 신청은 그대로 남습니다) 등록할까요?`, '등록')) return;
     setBusy(true);
     try {
       await api.addVacation({ tech_id: techId, start_day: s, end_day: e, note: note.trim().slice(0, 40) });

@@ -3,7 +3,7 @@ import type { Request } from '../lib/types';
 
 /**
  * 신청 목록 공용 도구 — 검색 · 단지 필터 · 정렬 · 페이지 나누기.
- * 관리자 신청 목록, 기사 신청 목록, 기사 진행 중 탭이 같이 씀.
+ * 관리자 신청 목록, '내 일정' 탭(검색·단지)이 같이 씀.
  */
 export type SortKey = 'sub_desc' | 'sub_asc' | 'wish_asc' | 'wish_desc';
 export const SORTS: { k: SortKey; label: string }[] = [

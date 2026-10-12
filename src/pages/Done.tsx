@@ -14,22 +14,22 @@ import { priceOf, won } from './Stats';
 
 type Sort = 'done_desc' | 'done_asc' | 'work_desc' | 'work_asc';
 const SORTS: [Sort, string][] = [['work_desc', '시공일 최신순'], ['work_asc', '시공일 오래된순'], ['done_desc', '완료일 최신순'], ['done_asc', '완료일 오래된순']];
-const sizeOf = (r: Request) => (/(\d+\s*평형)/.exec(r.extras)?.[1]) ?? '';
-const ntu = (d: number | null | undefined, c: number | null | undefined) => (d === null || d === undefined) && (c === null || c === undefined) ? '—' : `${f1(d)} → ${f1(c)}`;
+export const sizeOf = (r: Request) => (/(\d+\s*평형)/.exec(r.extras)?.[1]) ?? '';
+export const ntu = (d: number | null | undefined, c: number | null | undefined) => (d === null || d === undefined) && (c === null || c === undefined) ? '—' : `${f1(d)} → ${f1(c)}`;
 const monthOf = (r: Request) => (r.completed_at ?? r.updated_at).slice(0, 7);
 /** 37·39차: 시공일 정렬은 시공 시간대까지 포함 — 최신순이면 같은 날에도 늦은 시간대가 위(12시 건 위, 9시 건 아래), 오래된순이면 그 반대.
  *  시공일 = 리포트의 work_date(없으면 완료일). 시공 시각 = 예약 시간대의 시작 시각(예약 날짜가 시공일과 같을 때 — "9:00~11:00" → 09:00), 없으면 완료 처리 시각.
  *  예전엔 날짜만 비교해 같은 날 건들이 신청이 늦게 들어온 순으로 남아 있었음 */
-const workDay = (r: Request) => r.record?.work_date || (r.completed_at ?? r.updated_at).slice(0, 10);
-const workTime = (r: Request) => {
+export const workDay = (r: Request) => r.record?.work_date || (r.completed_at ?? r.updated_at).slice(0, 10);
+export const workTime = (r: Request) => {
   const k = wishKey(r.wish);   // "YYYY-MM-DD HH:MM" (시간 미정이면 99:99)
   if (k.slice(0, 10) === workDay(r) && /^\d{2}:\d{2}$/.test(k.slice(11)) && k.slice(11) !== '99:99') return k.slice(11);
   const t = new Date(r.completed_at ?? r.updated_at);
   return isNaN(t.getTime()) ? '99:99' : `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
 };
 /** 35차: 기사 칸은 출동 팀(정·부) — 정 = 배정된 대표 기사(없으면 리포트 작성 기사), 부 = 동행 기사(없으면 빈 값). 현황 탭 기사별 실적과 같은 기준 */
-const leadOf = (r: Request) => r.assignee_name || r.record?.worker_name || '';
-const subOf = (r: Request) => r.assignee2_name && r.assignee2_name !== leadOf(r) ? r.assignee2_name : '';
+export const leadOf = (r: Request) => r.assignee_name || r.record?.worker_name || '';
+export const subOf = (r: Request) => r.assignee2_name && r.assignee2_name !== leadOf(r) ? r.assignee2_name : '';
 
 export default function Done() {
   const { requests, loading, reload } = useRequests();

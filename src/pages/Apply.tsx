@@ -9,7 +9,7 @@ import { notifyNewRequest } from '../lib/google';
 /**
  * 공개 신청 페이지 (#/apply) — 로그인 없이 누구나 접수. 입력 칸은 components/RequestFields (관리자 추가/수정과 공용)
  * 3단계: 1 세대(단지·동호·연락처·평형·메모) → 2 일정(날짜·시간) → 3 확인 → 접수
- * 접수 규칙: 주말·공휴일 제외(서버 holidays 표) · 시간대별 최대 1건(서버 slot_capacity, v12) — 날짜를 고르면 서버에서 현황을 받아 꽉 찬 시간대는 비활성화
+ * 접수 규칙: 당일 제외(41차 — 내일 날짜부터, 서버 v21) · 주말·공휴일 제외(서버 holidays 표) · 시간대별 최대 1건(서버 slot_capacity, v12) — 날짜를 고르면 서버에서 현황을 받아 꽉 찬 시간대는 비활성화
  * 주소 꼬리표: ?apt=단지명 (홈 단지 카드에서 옴 — 단지 고정) · ?src=홍보물 (QR — 항목에 "홍보: …")
  */
 const FORM_TITLE = '세정 신청';
@@ -49,7 +49,7 @@ export default function Apply() {
     if (step === 0) { const v = validateUnit(f); if (v) return setErr(v); }
     if (step === 1) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return setErr('받으실 날짜를 선택하세요');
-      if (f.date < today()) return setErr('오늘 이후 날짜를 선택하세요');
+      if (f.date <= today()) return setErr('당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요');   // 41차(v21): 당일 접수 불가
       if (status?.closed) return setErr(status.closed);
       if (!f.time) return setErr('받으실 시간을 선택하세요');
       if (slotFull(f.time)) return setErr(`${f.time}는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요`);
@@ -63,7 +63,7 @@ export default function Apply() {
     if (trap) return;
     if (step < 2) return next();
     const v = validateFields(f); if (v) return setErr(v);
-    if (f.date < today()) return setErr('오늘 이후 날짜를 선택하세요');
+    if (f.date <= today()) return setErr('당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요');   // 41차(v21): 당일 접수 불가
     if (status?.closed) return setErr(status.closed);
     if (slotFull(f.time)) return setErr(`${f.time}는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요`);
     const input = toInput(f, { promo });

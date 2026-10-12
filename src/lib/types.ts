@@ -1,5 +1,5 @@
 export type Role = 'tech' | 'admin';
-export type ReqStatus = '신규' | '접수완료' | '출동중' | '완료';   // 신규 → (기사 접수) 접수완료 → (작업 전 체크) 출동중 → (작업 후 체크 + 리포트) 완료
+export type ReqStatus = '신규' | '접수완료' | '출동중' | '완료';   // 신규 → (41차: 관리자가 기사 지정) 접수완료 → (작업 전 체크) 출동중 → (작업 후 체크 + 리포트) 완료
 /** 작업 전/후 체크리스트 완료 기록 — items 는 확인 당시의 항목 문구(나중에 목록이 바뀌어도 기록 보존) */
 export interface ChecklistDone { done_at: string; by: string; items: string[] }
 export interface Checklist { pre?: ChecklistDone; post?: ChecklistDone }
@@ -45,7 +45,7 @@ export interface Team { lead: { id: string | null; name: string | null }; sub?: 
 export const teamLabel = (r: { assignee_name: string | null; assignee2_name?: string | null }) =>
   r.assignee_name ? (r.assignee2_name ? `정 ${r.assignee_name} · 부 ${r.assignee2_name}` : r.assignee_name) : '';
 
-/** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일, staff = 그 단지의 출동 가능 기사 부족(휴가, v19 — 신청 페이지용) */
+/** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일, staff = 출동 가능 기사 부족(휴가 — v21 부터 단지 구분 없이 전체 기사 기준, 신청 페이지용) */
 /** apt (v20, 40차): 접수 중지 범위 — '' (또는 없음) = 전체 단지, 단지명 = 그 단지만. 관리자 목록(listClosedDays)에만 들어 있음 */
 export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' | 'staff'; apt?: string }
 
@@ -53,14 +53,14 @@ export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'clo
 export interface Vacation { id: string; tech_id: string; start_day: string; end_day: string; note: string; created_at: string }
 /** 그 날 휴가인지 */
 export const onVacation = (vs: Vacation[], techId: string, day: string) => vs.some(v => v.tech_id === techId && v.start_day <= day && day <= v.end_day);
-/** 2인 1조 — 단지에 출동 가능한 담당 기사가 이 수보다 적은 날은 신청 페이지에서 접수 불가 */
+/** 2인 1조 — 출동 가능한 기사가 이 수보다 적은 날은 신청 페이지에서 접수 불가 */
 export const MIN_CREW = 2;
-/** 그 날 그 단지의 출동 가능 기사가 모자라는지 — 서버 apt_short_staffed(v19) 와 같은 규칙.
- *  담당 기사(tech_ids 중 승인된 계정 activeIds)가 2명 이상이면 가능 인원 2명 미만일 때, 1명뿐이면 그 1명이 휴가일 때. 담당 기사가 없는 단지는 적용 안 함 */
-export function shortStaffed(techIds: string[], day: string, vs: Vacation[], activeIds?: Set<string>) {
-  const ids = activeIds ? techIds.filter(id => activeIds.has(id)) : techIds;
-  const ok = ids.filter(id => !onVacation(vs, id, day)).length;
-  return ids.length >= 1 && ok < Math.min(MIN_CREW, ids.length);
+/** 그 날 출동 가능한 기사가 모자라는지 (41차, v21) — 서버 crew_short 와 같은 규칙. **단지 구분 없이 전체 기사 기준**(단지별 담당 기사 지정은 41차에 없앰).
+ *  crewIds = 승인된 계정 전부(기사 + 관리자 — 관리자도 출동함, list_techs 와 같은 범위). 휴가가 아닌 사람이 2명 미만이면 그 날은 모든 단지 접수 불가.
+ *  승인된 계정이 1명뿐이면 그 1명이 휴가인 날 */
+export function crewShort(crewIds: string[], day: string, vs: Vacation[]) {
+  const ok = crewIds.filter(id => !onVacation(vs, id, day)).length;
+  return crewIds.length >= 1 && ok < Math.min(MIN_CREW, crewIds.length);
 }
 
 /** 시공 완료 결과값 — 리포트 저장 때 requests.record 에 보관 (사진 제외) */
@@ -100,7 +100,7 @@ export const sizeLabels = (o: SizeOption) => hasHeat(o) ? [`${o.size} 난방배�
 export interface ApartmentInfo { address: string; households: number | null; built_year: number | null; heating: string; ad_cost: number }
 export const HEATINGS = ['개별난방', '지역난방', '중앙난방'];
 export const EMPTY_APT_INFO: ApartmentInfo = { address: '', households: null, built_year: null, heating: '', ad_cost: 0 };
-export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; tech_ids: string[]; created_at: string }   // tech_ids(v18): 담당 기사 profiles.id — 이 기사들만 이 단지 신청을 봄
+export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string }   // 41차: 단지별 담당 기사(tech_ids, v18)는 쓰지 않음 — DB 열은 남아 있지만 앱은 읽지도 쓰지도 않음
 export interface ApartmentPublic { name: string; sizes: SizeOption[] }
 
 /** 사진 슬롯: 계통(s=수도, h=난방) × 녹물(dirty)/깨끗한 물(clean) */
@@ -135,7 +135,8 @@ export interface SlotStatus {
   closed: string | null;
   capacity: number;
   slots: Record<string, number>;   // "9:00~11:00": 현재 접수 건수
-  short_staff?: boolean;           // v19: 그 단지의 출동 가능 기사 부족(휴가)으로 마감 — 고객 문구는 "마감", 관리자 폼에서만 사유 표시
+  short_staff?: boolean;           // v19: 출동 가능 기사 부족(휴가)으로 마감 — 고객 문구는 "마감", 관리자 폼에서만 사유 표시 (v21: 전체 기사 기준)
+  same_day?: boolean;              // v21(41차): 당일(오늘) — 신청 페이지는 당일 접수를 받지 않음
 }
 
 export interface RequestInput {
@@ -161,9 +162,9 @@ export interface Api {
   updateMyAccount(patch: { email?: string; password?: string }): Promise<void>;
 
   // requests
-  listRequests(): Promise<Request[]>;
+  listRequests(): Promise<Request[]>;   // 41차(v21): 관리자는 전부, 기사는 자기가 정·부로 지정된 건만(신청 목록은 관리자만 봄)
   subscribeRequests(cb: () => void): () => void;
-  setRequestStatus(id: string, status: ReqStatus, team?: Team): Promise<void>;   // 접수완료·출동중에 team 을 주면 정·부 지정(안 주면 유지), 신규면 해제
+  setRequestStatus(id: string, status: ReqStatus, team?: Team): Promise<void>;   // 접수완료·출동중에 team 을 주면 정·부 지정(안 주면 유지), 신규면 해제. 41차: 기사 지정(신규 → 접수완료)은 관리자만, 기사는 자기 건의 출동·반납(신규)만
   listTechs(): Promise<TechRef[]>;   // 승인된 기사·관리자(동행 기사 선택용, v18 list_techs) — 승인 사용자 누구나
   saveChecklist(id: string, kind: 'pre' | 'post', done: ChecklistDone): Promise<void>;   // 체크리스트 완료 기록 저장(기존 기록과 병합)
   completeRequest(id: string, reportUrl: string | null, record: RecordData): Promise<void>;
@@ -186,14 +187,14 @@ export interface Api {
   listClosedDays(): Promise<ClosedDay[]>;               // 승인 사용자: 전체(지난 날짜 포함, 화면에서 오늘 이후만 표시)
   addClosedDay(day: string, reason: string, apt?: string): Promise<void>;   // 관리자 (같은 날짜·같은 범위면 사유 덮어씀). apt '' = 전체 단지, 단지명 = 그 단지만(v20)
   removeClosedDay(day: string, apt?: string): Promise<void>;                // 관리자 — 그 날짜의 그 범위 한 줄만 지움
-  publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일 — 신청 페이지 날짜 칩 회색. apt 를 주면 그 단지의 기사 부족일(kind 'staff', v19)도 포함
+  publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일+기사 부족일(kind 'staff', v21 부터 단지와 무관) — 신청 페이지 날짜 칩 회색. apt 를 주면 그 단지만 막은 중지일도 포함
   // 기사 휴가 (v19, 32차) — 승인 사용자는 전체 읽기, 쓰기는 본인 것 또는 관리자
   listVacations(): Promise<Vacation[]>;                  // 지난달 1일 이후에 끝나는 휴가 전부(시작일순)
   addVacation(v: { tech_id: string; start_day: string; end_day: string; note: string }): Promise<void>;
   removeVacation(id: string): Promise<void>;
   adminListApartments(): Promise<Apartment[]>;
-  addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[]; tech_ids?: string[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격·담당 기사를 한 번에
-  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[]; tech_ids?: string[] }): Promise<void>;
+  addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
+  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;
   deleteApartment(id: string): Promise<void>;   // 접수 중지 상태에서만 (화면에서 막음)
 
   // admin

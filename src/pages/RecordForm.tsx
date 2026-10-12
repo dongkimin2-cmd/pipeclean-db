@@ -78,7 +78,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   }
 
   async function save() {
-    if (!linkReq) return toast('신청 건이 없습니다 — 진행 중 탭에서 다시 시작하세요');
+    if (!linkReq) return toast('신청 건이 없습니다 — 내 일정 탭에서 다시 시작하세요');
     if (!googleEnabled) return toast('구글 연동(VITE_CAL_WEBHOOK_URL)이 설정되지 않아 리포트를 저장할 수 없습니다');
     if (!date) return toast('시공 날짜를 입력하세요');
     if (!addr.trim()) return toast('주소를 입력하세요');

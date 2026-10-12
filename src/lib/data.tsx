@@ -1,7 +1,7 @@
-/* 신청 목록 — 앱 전역에서 공유 (탭 배지·진행 중·신청 목록) */
+/* 신청 목록 — 앱 전역에서 공유 (탭 배지·내 일정·신청 목록·완료 목록). 41차(v21): 기사 계정은 자기가 정·부로 지정된 건만 받음 */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api';
-import type { Request } from './types';
+import type { Apartment, Request } from './types';
 import { useAuth } from './auth';
 
 interface DataCtx { requests: Request[]; loading: boolean; error: string | null; reload: () => Promise<void> }
@@ -13,6 +13,13 @@ export function useAptNames() {
   const [names, setNames] = useState<string[] | null>(null);
   useEffect(() => { api.adminListApartments().then(l => setNames(l.map(a => a.name))).catch(() => setNames(null)); }, []);
   return names;
+}
+
+/** 설정 탭에 등록된 단지 전부(접수 중지 포함) — 승인 사용자 읽기. 읽는 중·실패는 null */
+export function useApts() {
+  const [apts, setApts] = useState<Apartment[] | null>(null);
+  useEffect(() => { api.adminListApartments().then(setApts).catch(() => setApts(null)); }, []);
+  return apts;
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {

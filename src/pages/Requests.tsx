@@ -2,75 +2,82 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { DayCloseSheet } from '../components/DayClose';
 import { DayGrid, MonthNav } from '../components/DayGrid';
-import { MemoEditor } from '../components/JobList';
 import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import RequestFields, { DateStrip, EMPTY_FIELDS, MEMO_MAX, PhoneInput, TIMES, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { TeamPicker, teamOf, useTechs } from '../components/TeamPicker';
-import { useAptStaff, useVacations } from '../components/Vacations';
+import { useVacations } from '../components/Vacations';
 import { useMe } from '../lib/auth';
-import { addDispatchEvent, googleEnabled, soloTeam } from '../lib/google';
-import { useAptNames, useRequests } from '../lib/data';
+import { addDispatchEvent, googleEnabled } from '../lib/google';
+import { useApts, useRequests } from '../lib/data';
 import { fmtTs, fmtWish, today } from '../lib/format';
-import { isOffBooks, onVacation, shortStaffed, type ClosedDay, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
+import { crewShort, isOffBooks, onVacation, teamLabel, type ClosedDay, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
 import { useUi } from '../lib/ui';
 
+/** 신청 목록 — 41차부터 **관리자 전용**. 관리자가 신규 건에 출동 기사(정·부)를 지정하면 접수완료가 되고, 지정된 기사의 '내 일정' 탭에 나타남.
+ *  관리자도 출동하므로 "내가 접수" 로 자기를 정으로 지정할 수 있음(→ 관리자의 '내 일정' 탭). 기사 화면에는 이 탭이 없음 */
 export default function Requests() {
   const me = useMe();
-  const admin = me.role === 'admin';
   const { requests, loading, error, reload } = useRequests();
   const { toast, confirm } = useUi();
   const [editing, setEditing] = useState<Request | NewPreset | null>(null);   // Request = 수정, NewPreset = 추가(격자 빈 칸에서 열면 날짜·시간 미리 채움)
   const [open, setOpen] = useState<string | null>(null);   // 세부 카드가 열린 건
-  const [memoOf, setMemoOf] = useState<string | null>(null);   // 메모 편집 중인 건
-  const [memoBusy, setMemoBusy] = useState(false);
-  const [offset, setOffset] = useState(0);   // 날짜 격자 2주 단위 넘기기 (0 = 오늘부터)
+  const [offset, setOffset] = useState(0);   // 날짜 격자 달 단위 넘기기 (0 = 이번 달)
   const [holidays, setHolidays] = useState<Record<string, string>>({});   // 공휴일 — 격자에서 주말처럼 숨김(v13 읽기 정책)
   const [closedRows, setClosedRows] = useState<ClosedDay[]>([]);   // 접수 중지일(v15) — v20(40차): 단지별('' = 전체 단지)
   const [closeDay, setCloseDay] = useState<string | null>(null);   // 접수 중지 단지 선택 창이 열린 날짜
   useEffect(() => { api.listHolidays().then(setHolidays).catch(() => setHolidays({})); }, []);
   const loadClosed = () => api.listClosedDays().then(setClosedRows).catch(() => setClosedRows([]));
   useEffect(() => { loadClosed(); }, [requests]);   // 새로고침·변경 때 같이 다시 읽음
-  // 33차: 상태 필터(전체·신규·접수완료·출동중 카드 4개) 삭제 — 관리자 목록은 예약중(완료되지 않은 건) 전부. 상단 카드는 현황판과 같은 접수·예약중·완료 3개(숫자만)
-  let base = requests.filter(r => r.status !== '완료');   // 완료 건은 격자에 안 보임 — '완료 기록' 탭에서
-  if (!admin) base = base.filter(r => r.status === '신규');   // 기사: 접수완료·출동중 건은 '진행 중' 탭에서
-  // 검색 · 단지 · 정렬 · 페이지 (기사 화면 검색에는 담당 기사 제외)
-  const t = useListTools(base, { withAssignee: admin, defaultSort: 'wish_asc' });   // 검색·단지만 씀(정렬은 날짜 격자가 대신함) — 페이지 대신 2주 단위 격자
+  // 33차: 격자는 예약중(완료되지 않은 건) 전부. 상단 카드는 현황판과 같은 접수·예약중·완료 3개(숫자만)
+  const base = requests.filter(r => r.status !== '완료');   // 완료 건은 격자에 안 보임 — '완료 기록' 탭에서
+  const t = useListTools(base, { withAssignee: true, defaultSort: 'wish_asc' });   // 검색·단지만 씀(정렬은 날짜 격자가 대신함)
   const L = t.all;
   // 40차: 격자의 접수 중지 표시 — 전체 단지 중지(또는 위 단지 필터로 고른 단지의 중지)는 행 전체 "중지", 다른 단지만 막힌 날은 "일부 중지" + 단지명 한 줄
   const closed: Record<string, string> = {}; const partClosed: Record<string, string[]> = {};
   for (const c of closedRows) { if (!c.apt || c.apt === t.apt) closed[c.day] = closed[c.day] || c.reason; }
   for (const c of closedRows) { if (c.apt && !(c.day in closed)) (partClosed[c.day] ??= []).push(c.apt); }
   // 접수 = 삭제되지 않은 모든 신청(예약중 + 완료) · 예약중 = 완료되지 않은 건(신규·접수완료·출동중) · 완료 = 시공 완료 — 현황 탭 단지 카드(전체 기간)와 같은 기준
-  const aptNames = useAptNames();
+  const apts = useApts();
+  const aptNames = apts ? apts.map(a => a.name) : null;
   const counted = requests.filter(r => !isOffBooks(r, aptNames));   // 39차: 등록되지 않은 단지를 수동 추가한 건은 세지 않음(격자에는 그대로 보임)
   const doneCount = counted.filter(r => r.status === '완료').length;
   const sum = { total: counted.length, booked: counted.length - doneCount, done: doneCount };
   const todayCount = requests.filter(r => r.status !== '완료' && r.wish.startsWith(today())).length;   // 오늘 방문 예정
+  const waitCount = requests.filter(r => r.status === '신규').length;   // 기사 지정을 기다리는 건
 
-  /** 접수(28차, 2인 1조): 신규 → 접수완료. "접수" 를 누르면 정(기본 = 나)·부(선택) 를 고르는 패널이 열리고 확정하면 저장. 출동은 '진행 중' 탭에서 작업 전 체크리스트를 마친 뒤 */
   const techs = useTechs();
-  // 32차: 휴가 — 격자 행에 "휴가 OOO" 한 줄(+ 기사 부족으로 접수가 막힌 단지), 팀 선택에 "휴가" 표시
+  // 32차 → 41차: 휴가 — 격자 행에 "휴가 OOO" 한 줄. 출동 가능 기사(승인된 기사·관리자 전체)가 2명 미만인 날은 전체 단지 접수 불가(v21 crew_short)
   const vac = useVacations();
-  const aptStaff = useAptStaff();
-  const offOn = (day: string) => new Set(techs.filter(t => onVacation(vac.list, t.id, day)).map(t => t.id));
+  useEffect(() => { vac.reload(); }, [requests]);   // eslint-disable-line react-hooks/exhaustive-deps — 새로고침·변경 때 휴가도 다시 읽음(기사가 방금 넣은 휴가가 지정 목록에 바로 반영되게)
+  const crew = techs.map(x => x.id);
+  const offOn = (day: string) => new Set(techs.filter(x => onVacation(vac.list, x.id, day)).map(x => x.id));
   const dayNote = (d: string) => {
-    const off = techs.filter(t => onVacation(vac.list, t.id, d));
+    const off = techs.filter(x => onVacation(vac.list, x.id, d));
     if (!off.length) return null;
-    const active = new Set(techs.map(t => t.id));
-    const blocked = aptStaff.filter(a => a.active && shortStaffed(a.tech_ids, d, vac.list, active)).map(a => a.name.replace(/아파트$/, ''));
-    return { text: `휴가 ${off.map(t => t.name).join(', ')}` + (blocked.length ? ` · 접수 불가 ${blocked.join(', ')}` : ''), block: blocked.length > 0 };
+    const short = crewShort(crew, d, vac.list);
+    return { text: `휴가 ${off.map(x => x.name).join(', ')}` + (short ? ' · 전체 단지 접수 불가(출동 가능 기사 2명 미만)' : ''), block: short };
   };
-  const [acceptOf, setAcceptOf] = useState<string | null>(null);   // 팀 지정 패널이 열린 건
-  const [team, setTeam] = useState<Team>({ lead: { id: me.id, name: me.name }, sub: null });
-  const openAccept = (r: Request) => { setTeam({ lead: { id: me.id, name: me.name }, sub: null }); setAcceptOf(acceptOf === r.id ? null : r.id); };
+  /** 기사 지정(41차): 관리자가 신규 건에 정·부를 정하면 접수완료 → 그 기사의 '내 일정' 에 표시. "내가 접수" 는 정 = 나로 채운 같은 패널.
+   *  접수완료 건은 "기사 변경" 으로 같은 패널을 열어 팀을 바꿈(캘린더 일정은 새 팀으로 다시 만듦). 그 날 휴가인 기사는 목록에 나오지 않음 */
+  const [acceptOf, setAcceptOf] = useState<string | null>(null);   // 기사 지정 패널이 열린 건
+  const [team, setTeam] = useState<Team>({ lead: { id: null, name: null }, sub: null });
+  const openAccept = (r: Request, mine = false) => {
+    setTeam(mine ? { lead: { id: me.id, name: me.name }, sub: null }
+      : r.assignee_id ? { lead: { id: r.assignee_id, name: r.assignee_name }, sub: r.assignee2_id ? { id: r.assignee2_id, name: r.assignee2_name ?? null } : null }
+      : { lead: { id: null, name: null }, sub: null });
+    setAcceptOf(r.id); void vac.reload();   // 지정 직전에 휴가 목록을 한 번 더 읽음
+  };
   async function accept(r: Request) {
     if (!team.lead.id) return toast('정(대표) 기사를 선택하세요');
+    const change = r.status !== '신규';
     try {
       await api.setRequestStatus(r.id, '접수완료', team); await reload(); setAcceptOf(null);
-      const tm = teamOf({ ...r, assignee_id: team.lead.id, assignee_name: team.lead.name, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null }, techs);
-      addDispatchEvent(r, tm.lead ? { lead: tm.lead, sub: tm.sub } : soloTeam(me));   // 관리자 캘린더 일정 + 정·부 구글 캘린더 초대 (설정된 경우, 실패해도 무시)
-      toast(googleEnabled ? (admin ? '접수완료 · 캘린더에 일정이 초대됩니다' : "'진행 중' 탭에 추가 · 캘린더에 일정이 초대됩니다") : (admin ? '접수완료로 바뀌었습니다' : "'진행 중' 탭에 추가되었습니다"));
+      const next = { ...r, assignee_id: team.lead.id, assignee_name: team.lead.name, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null };
+      const tm = teamOf(next, techs);
+      if (tm.lead) void addDispatchEvent(r, { lead: tm.lead, sub: tm.sub }, change);   // 관리자 캘린더 일정 + 정·부 구글 캘린더 초대 (설정된 경우, 실패해도 무시). 기사 변경이면 기존 일정을 지우고 다시
+      const who = teamLabel(next);
+      toast((change ? `담당 기사를 바꿨습니다 — ${who}` : team.lead.id === me.id ? `접수완료 — '내 일정' 에 추가되었습니다${team.sub?.name ? ` (부 ${team.sub.name})` : ''}` : `접수완료 — ${who} 기사에게 배정했습니다`) + (googleEnabled ? ' · 캘린더에 일정이 초대됩니다' : ''));
     }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
@@ -79,73 +86,65 @@ export default function Requests() {
     try { await api.deleteRequest(r.id); await reload(); toast('삭제되었습니다'); }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
-  /** 기사 화면: 메모만 수정 → 항목의 "메모: …" 교체 + 시트 반영 (관리자는 '수정' 폼에 메모 칸이 있음) */
-  async function saveMemo(r: Request, extras: string) {
-    setMemoBusy(true);
-    try { await api.updateRequest(r.id, { extras }); await reload(); toast('메모를 저장했습니다'); setMemoOf(null); }
-    catch (e) { toast('실패: ' + (e as Error).message); }
-    finally { setMemoBusy(false); }
-  }
-  /** 저장·수정 뒤 최신 행을 구글 '신청 목록' 시트에 반영 (실패해도 무시) */
 
   return (
     <section>
       {/* 33차: 달 넘기기를 화면 맨 위로 (격자 안에는 그리지 않음) */}
-      <MonthNav className="top" offset={offset} setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }} />
-      {admin && (
-        <div className="stat reqstat" aria-label="신청 요약">
-          {/* 33차: 현황판과 같은 3칸 — 접수(예약중 + 완료) · 예약중(신규·접수완료·출동중) · 완료. 숫자만(필터 아님), 아래 격자는 예약중 건 */}
-          <div className="k-total"><b>{sum.total}</b><small>접수</small></div>
-          <div className="k-booked"><b>{sum.booked}</b><small>예약중</small></div>
-          <div className="k-done"><b>{sum.done}</b><small>완료</small></div>
-        </div>
-      )}
-      <ListToolbar t={t} noSort placeholder={admin ? '검색: 동·호수, 연락처, 평형, 기사' : '검색: 동·호수, 연락처, 평형'} />
+      <MonthNav className="top" offset={offset} setOffset={o => { setOffset(o); setOpen(null); setAcceptOf(null); }} />
+      <div className="stat reqstat" aria-label="신청 요약">
+        {/* 33차: 현황판과 같은 3칸 — 접수(예약중 + 완료) · 예약중(신규·접수완료·출동중) · 완료. 숫자만(필터 아님), 아래 격자는 예약중 건 */}
+        <div className="k-total"><b>{sum.total}</b><small>접수</small></div>
+        <div className="k-booked"><b>{sum.booked}</b><small>예약중</small></div>
+        <div className="k-done"><b>{sum.done}</b><small>완료</small></div>
+      </div>
+      <ListToolbar t={t} noSort placeholder="검색: 동·호수, 연락처, 평형, 기사" />
       <div className="reqsum">
-        <span className="note" style={{ margin: 0 }}>{t.filtered ? `${L.length}건 표시` : !loading && !L.length ? (admin ? '표시할 신청이 없습니다 — 신청 페이지·구글 폼으로 접수되면 여기에 표시됩니다' : '새 신청이 없습니다') : admin ? `오늘 방문 ${todayCount}건` : ''}</span>
+        <span className="note" style={{ margin: 0 }}>{t.filtered ? `${L.length}건 표시` : !loading && !L.length ? '표시할 신청이 없습니다 — 신청 페이지·구글 폼으로 접수되면 여기에 표시됩니다' : <>오늘 방문 {todayCount}건{waitCount > 0 && <> · <b className="waitcnt">기사 지정 대기 {waitCount}건</b></>}</>}</span>
         <span style={{ flex: 1 }} />
         <button className="btn sm ghost" onClick={async () => { await reload(); toast(`신청 ${requests.length}건`); }}>새로고침</button>
-        {admin && <button className="btn sm" onClick={() => setEditing(editing && !('id' in editing) ? null : {})}>＋ 신청 추가</button>}
+        <button className="btn sm" onClick={() => setEditing(editing && !('id' in editing) ? null : {})}>＋ 신청 추가</button>
       </div>
       {/* 29차: 폼은 누른 자리 근처에 — 카드 "수정" 은 그 카드 자리(detail), 빈 칸 추가는 그 날 행 아래(rowExtra). 상단 "신청 추가" 버튼으로 연 폼만 여기 */}
       {editing && !('id' in editing) && !editing.date && <RequestForm key="new-top" target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       {loading && !requests.length && <div className="loading">불러오는 중…</div>}
-      {/* 날짜 행(월/일·요일) + 시간대 4칸 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말 제외), 2주 단위 ‹ › */}
+      {/* 날짜 행(월/일·요일) + 시간대 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말·공휴일 제외), 달 단위 ‹ › */}
       <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} partClosed={partClosed} dayNote={dayNote} nav={false}
-        onDateClick={admin ? d => setCloseDay(d) : undefined}
-        onEmptyClick={admin ? (d, time) => { setEditing({ date: d, time }); setOpen(null); } : undefined}
-        setOffset={o => { setOffset(o); setOpen(null); setMemoOf(null); }}
-        onToggle={id => { setOpen(open === id ? null : id); setMemoOf(null); setAcceptOf(null); if (editing && 'id' in editing && editing.id !== id) setEditing(null); }}
+        onDateClick={d => setCloseDay(d)}
+        onEmptyClick={(d, time) => { setEditing({ date: d, time }); setOpen(null); }}
+        setOffset={o => { setOffset(o); setOpen(null); setAcceptOf(null); }}
+        onToggle={id => { setOpen(open === id ? null : id); setAcceptOf(null); if (editing && 'id' in editing && editing.id !== id) setEditing(null); }}
         rowExtra={d => editing && !('id' in editing) && editing.date === d
           ? <RequestForm key={'new|' + d + '|' + (editing.time ?? '')} target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
           : null}
         detail={(r, info) => editing && 'id' in editing && editing.id === r.id
           ? <RequestForm key={r.id} target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
           : <>
-          {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 {admin ? (r.status === '신규' ? '아래 "수정"에서 ' : "기사 '진행 중' 탭 일정 수정으로 ") : '관리자가 '}시공 일정을 조정하세요</div>}
-          {admin && isOffBooks(r, aptNames) && <div className="note offnote">미등록 단지 수동 추가 건 — 현황·통계·기사 실적에는 들어가지 않습니다</div>}
-          <RequestCard r={r} showAssignee={admin} actions={admin ? <>
+          {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 아래 "수정"에서 시공 일정을 조정하세요</div>}
+          {isOffBooks(r, aptNames) && <div className="note offnote">미등록 단지 수동 추가 건 — 현황·통계·기사 실적에는 들어가지 않습니다</div>}
+          <RequestCard r={r} showAssignee actions={<>
+            {r.status === '신규' && <>
+              <button className="btn sm" onClick={() => acceptOf === r.id ? setAcceptOf(null) : openAccept(r)} aria-expanded={acceptOf === r.id}>기사 지정</button>
+              <button className="btn sm ghost mine" onClick={() => openAccept(r, true)}>내가 접수</button>
+            </>}
+            {r.status === '접수완료' && <button className="btn sm ghost" onClick={() => acceptOf === r.id ? setAcceptOf(null) : openAccept(r)} aria-expanded={acceptOf === r.id}>기사 변경</button>}
             <MapLink addr={r.addr} />
-            <button className="btn sm ghost" onClick={() => setEditing(r)}>수정</button>
+            <button className="btn sm ghost" onClick={() => { setAcceptOf(null); setEditing(r); }}>수정</button>
             <button className="btn sm danger" onClick={() => del(r)}>삭제</button>
-          </> : <>
-            {r.status === '신규' && <button className="btn sm full" onClick={() => openAccept(r)} aria-expanded={acceptOf === r.id}>{acceptOf === r.id ? '접수 취소' : '접수'}</button>}
-            <button className="btn sm ghost" onClick={() => setMemoOf(memoOf === r.id ? null : r.id)}>{memoOf === r.id ? '메모 취소' : '메모 수정'}</button>
-            <MapLink addr={r.addr} />
           </>} />
-          {acceptOf === r.id && r.status === '신규' && (
+          {acceptOf === r.id && r.status !== '출동중' && (
             <div className="card acceptpanel">
-              <div className="note" style={{ marginTop: 0 }}>출동 팀을 정하고 접수합니다. 혼자 출동하면 부는 비워 두세요.</div>
+              <div className="note" style={{ marginTop: 0 }}>{r.status === '신규'
+                ? '출동할 기사를 지정하면 접수완료로 바뀌고, 지정된 기사의 \'내 일정\' 에 표시됩니다. 혼자 출동하면 부는 비워 두세요.'
+                : '담당 기사를 바꾸면 새로 지정된 기사의 \'내 일정\' 으로 옮겨지고 캘린더 일정도 다시 만들어집니다.'}</div>
               <TeamPicker techs={techs} team={team} onChange={setTeam} offIds={offOn(r.wish.slice(0, 10))} />
-              <div className="row" style={{ marginTop: 10 }}><button className="btn sm" onClick={() => accept(r)}>접수 확정</button><button className="btn sm ghost" onClick={() => setAcceptOf(null)}>취소</button></div>
+              <div className="row" style={{ marginTop: 10 }}><button className="btn sm" onClick={() => accept(r)}>{r.status === '신규' ? '접수 확정' : '기사 변경 저장'}</button><button className="btn sm ghost" onClick={() => setAcceptOf(null)}>취소</button></div>
             </div>
           )}
-          {memoOf === r.id && <MemoEditor r={r} busy={memoBusy} onSave={x => saveMemo(r, x)} onCancel={() => setMemoOf(null)} />}
         </>} />
       {/* 40차: 날짜 박스를 누르면 — 그 날 접수를 중지할 단지 선택(전체 단지 / 단지별) */}
-      {admin && closeDay && <DayCloseSheet key={closeDay} day={closeDay} rows={closedRows.filter(c => c.day === closeDay)}
-        apts={aptStaff.filter(a => a.active).map(a => a.name)}
+      {closeDay && <DayCloseSheet key={closeDay} day={closeDay} rows={closedRows.filter(c => c.day === closeDay)}
+        apts={(apts ?? []).filter(a => a.active).map(a => a.name)}
         pending={apt => requests.filter(r => r.status !== '완료' && r.wish.startsWith(closeDay) && (!apt || r.addr === apt || r.addr.startsWith(apt + ' '))).length}
         onClose={() => setCloseDay(null)}
         onSaved={async msg => { await loadClosed(); setCloseDay(null); toast(msg); }} />}

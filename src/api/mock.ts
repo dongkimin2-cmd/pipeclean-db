@@ -3,7 +3,7 @@
  *  - 이메일에 'admin' 이 들어가면 관리자, 'pending' 이 들어가면 승인 대기 상태로 로그인됨. Google 버튼은 기사(김성동)
  *  - 데이터는 메모리에만 있으며 새로고침하면 초기화됨
  */
-import { EMPTY_APT_INFO, shortStaffed, type Apartment, type Api, type Profile, type Request, type SizeOption, type Vacation } from '../lib/types';
+import { EMPTY_APT_INFO, crewShort, type Apartment, type Api, type Profile, type Request, type SizeOption, type Vacation } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 // 목업 접수 중지일(v15) — 처음엔 없음, 설정 탭에서 추가
@@ -31,11 +31,13 @@ export function createMockApi(): Api {
   const MOCK_SIZES: SizeOption[] = [{ size: '25평형', price: 300000 }, { size: '30평형', price: 320000 }];
   // 주소 앞의 단지명 (목업 단지 목록에서 가장 긴 접두어) — 없으면 ''. 하루 한 단지 규칙(v17) 판정용
   const aptOfAddr = (addr: string) => apartments.filter(a => addr === a.name || addr.startsWith(a.name + ' ')).sort((a, b) => b.name.length - a.name.length)[0]?.name ?? '';
-  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, tech_ids: ['u-kim', 'u-min'], created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000 }];
+  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000 }];
   // 기사 휴가(v19) — 처음엔 없음. 내 정보·기사 관리에서 추가
   let vacations: Vacation[] = [];
-  /** 그 단지의 출동 가능 기사가 모자란 날인지 (서버 apt_short_staffed 와 같은 규칙) */
-  const shortOn = (apt: string | undefined, day: string) => { const a = apartments.find(x => x.name === (apt ?? '').trim()); return !!a && shortStaffed(a.tech_ids, day, vacations, new Set(profiles.filter(p => p.approved).map(p => p.id))); };
+  /** 출동 가능 기사가 모자란 날인지 (서버 crew_short(v21) 와 같은 규칙 — 단지와 무관하게 승인된 계정 전체에서 휴가가 아닌 사람이 2명 미만) */
+  const shortOn = (day: string) => crewShort(profiles.filter(p => p.approved).map(p => p.id), day, vacations);
+  /** 오늘(로컬) YYYY-MM-DD — 당일 접수 불가(v21) 판정용 */
+  const todayYmd = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   let me: Profile | null = null;
   const listeners = new Set<(p: Profile | null) => void>();
   const reqListeners = new Set<() => void>();
@@ -70,12 +72,15 @@ export function createMockApi(): Api {
     },
 
     async listRequests() {
-      // v18: 기사는 자기에게 배정된 건 + 담당 단지(tech_ids)의 건만 (서버 RLS 와 동일), 관리자는 전부
-      const vis = (r: Request) => !r.deleted_at && (!me || me.role === 'admin' || r.assignee_id === me.id || r.assignee2_id === me.id || apartments.some(a => a.tech_ids.includes(me!.id) && (r.addr === a.name || r.addr.startsWith(a.name + ' '))));
+      // v21(41차): 기사는 자기가 정·부로 지정된 건만 (서버 RLS can_see_request 와 동일), 관리자는 전부
+      const vis = (r: Request) => !r.deleted_at && (!me || me.role === 'admin' || r.assignee_id === me.id || r.assignee2_id === me.id);
       return delay(requests.filter(vis));
     },
     subscribeRequests(cb) { reqListeners.add(cb); return () => { reqListeners.delete(cb); }; },
     async setRequestStatus(id, status, team) {
+      // v21(41차): 기사 지정(팀을 주는 접수)은 관리자만 — 기사는 자기 건의 출동(팀 유지)·반납(신규)만 (서버 RLS: 기사는 자기 건만 고칠 수 있고, 신규 건은 보이지 않음)
+      const cur = requests.find(r => r.id === id);
+      if (me && me.role !== 'admin' && cur && cur.assignee_id !== me.id && cur.assignee2_id !== me.id) throw new Error('관리자가 지정한 건만 처리할 수 있습니다');
       const on = status === '출동중' || status === '접수완료';
       requests = requests.map(r => r.id !== id ? r : {
         ...r, status,
@@ -105,6 +110,7 @@ export function createMockApi(): Api {
     },
     async submitPublicRequest(input) {
       const st = await this.getSlotStatus(input.wish.slice(0, 10), aptOfAddr(input.addr));
+      if (st.same_day || input.wish.slice(0, 10) <= todayYmd()) throw new Error('당일 신청은 받지 않습니다. 내일 이후 날짜를 선택해 주세요');   // v21
       if (st.closed) throw new Error(st.closed);
       if ((st.slots[input.wish.slice(11)] ?? 0) >= st.capacity) throw new Error(input.wish + '는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요');
       const r: Request = { id: 'q' + uid(), source: 'web', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null };
@@ -114,11 +120,12 @@ export function createMockApi(): Api {
       const dow = new Date(day + 'T00:00:00').getDay();
       const closed = dow === 0 || dow === 6 ? '주말에는 접수할 수 없습니다' : HOLIDAYS[day] ? `공휴일(${HOLIDAYS[day]})에는 접수할 수 없습니다`
         : closedFor(day, apt) ? '이 날은 접수를 받지 않습니다' + (closedFor(day, apt).reason ? ` (${closedFor(day, apt).reason})` : '') : null;
-      const short = shortOn(apt, day);   // v19: 출동 가능 기사 부족(휴가) — 고객에게는 사유 없이 "마감"
+      const short = shortOn(day);   // v19 → v21: 출동 가능 기사 부족(휴가, 전체 기사 기준) — 고객에게는 사유 없이 "마감"
+      const sameDay = day === todayYmd();   // v21: 당일은 신청 페이지에서 접수 불가(주말·공휴일·중지일 사유가 있으면 그쪽 우선)
       const slots: Record<string, number> = {};
       // v18: apt 를 주면 그 단지 건만 셈 — 다른 단지끼리는 같은 시간대에 겹쳐도 됨
       for (const t of TIMES) slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t && (!apt || aptOfAddr(r.addr) === apt)).length;
-      return delay({ closed: closed ?? (short ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: short });
+      return delay({ closed: closed ?? (sameDay ? '당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요' : short ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: short, same_day: sameDay });
     },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
@@ -131,11 +138,11 @@ export function createMockApi(): Api {
     async publicClosedDays(apt) {
       const t = new Date(); t.setHours(0, 0, 0, 0); const end = new Date(t.getTime() + 60 * 86400000);
       const inRange = (d: string) => { const x = new Date(d + 'T00:00:00'); return x >= t && x <= end; };
-      // v19: apt 를 주면 그 단지의 기사 부족일(평일·공휴일 아님·접수 중지일 아님)도 kind 'staff' 로
+      // v21: 기사 부족일(평일·공휴일 아님·접수 중지일 아님)은 단지와 무관하게 kind 'staff' 로
       const staff: { day: string; reason: string; kind: 'staff' }[] = [];
-      if (apt) for (let x = new Date(t); x <= end; x = new Date(x.getTime() + 86400000)) {
+      for (let x = new Date(t); x <= end; x = new Date(x.getTime() + 86400000)) {
         const d = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
-        if (x.getDay() !== 0 && x.getDay() !== 6 && !HOLIDAYS[d] && !closedFor(d, apt) && shortOn(apt, d)) staff.push({ day: d, reason: '', kind: 'staff' });
+        if (x.getDay() !== 0 && x.getDay() !== 6 && !HOLIDAYS[d] && !closedFor(d, apt) && shortOn(d)) staff.push({ day: d, reason: '', kind: 'staff' });
       }
       return delay([...Object.entries(HOLIDAYS).filter(([d]) => inRange(d)).map(([day, reason]) => ({ day, reason, kind: 'holiday' as const })),
         ...Array.from(new Set(closedDays.map(c => c.day))).filter(d => inRange(d) && !HOLIDAYS[d] && closedFor(d, apt)).map(day => ({ day, reason: closedFor(day, apt).reason, kind: 'closed' as const })), ...staff].sort((a, b) => a.day.localeCompare(b.day)));
@@ -150,7 +157,7 @@ export function createMockApi(): Api {
     async adminListApartments() { return delay([...apartments]); },
     async addApartment(name, info) {
       if (apartments.some(a => a.name === name)) throw new Error('이미 있는 단지입니다');
-      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, created_at: now(), ...EMPTY_APT_INFO, sizes: [], tech_ids: [], ...(info ?? {}) });
+      apartments.push({ id: 'a' + uid(), name, active: true, sort: apartments.length, created_at: now(), ...EMPTY_APT_INFO, sizes: [], ...(info ?? {}) });
     },
     async setApartment(id, patch) { const a = apartments.find(x => x.id === id); if (a) Object.assign(a, patch); },
     async deleteApartment(id) { const i = apartments.findIndex(x => x.id === id && !x.active); if (i >= 0) apartments.splice(i, 1); },

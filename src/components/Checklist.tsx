@@ -1,4 +1,4 @@
-/** 작업 전/후 체크리스트 모달 — 항목을 모두 확인해야 다음 단계 버튼이 활성화됨. 기사 화면(진행 중 탭)에서 씀 */
+/** 작업 전/후 체크리스트 모달 — 항목을 모두 확인해야 다음 단계 버튼이 활성화됨. '내 일정' 탭에서 씀 */
 import { useState } from 'react';
 import { CHECKLISTS, type ChecklistKind } from '../lib/checklist';
 import { CheckIcon } from './Logo';

@@ -5,22 +5,17 @@ import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { fmtWish, today } from '../lib/format';
 import { useTechs } from '../components/TeamPicker';
-import { blockedBy, fmtDays, useVacations } from '../components/Vacations';
-import { EMPTY_APT_INFO, HEATINGS, sizeLabels, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption, type TechRef } from '../lib/types';
+import { blockedDays, fmtDays, useVacations } from '../components/Vacations';
+import { EMPTY_APT_INFO, HEATINGS, sizeLabels, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption } from '../lib/types';
 import { useUi } from '../lib/ui';
 
-/** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 구글 신청 목록 시트 동기화 */
+/** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 접수 중지일 (41차: 단지별 담당 기사 지정은 없앰 — 기사 지정은 신청 목록에서 건마다) */
 export default function Settings() {
   const { toast, confirm } = useUi();
   const [list, setList] = useState<Apartment[] | null>(null);
   const [name, setName] = useState('');
   const [info, setInfo] = useState<ApartmentInfo>(EMPTY_APT_INFO);   // 새 단지 정보(주소·세대 수·준공연도·난방·광고비)
   const [newRows, setNewRows] = useState<SizeRow[]>([{ size: '', price: '', heat: '' }]);   // 새 단지 평형·가격
-  const [newTechs, setNewTechs] = useState<string[]>([]);   // 새 단지 담당 기사(28차)
-  const techs = useTechs();
-  // 32차: 휴가로 출동 가능 기사가 모자라 접수가 막히는 날(앞으로 60일) — 단지 행에 표시
-  const vac = useVacations();
-  const blockedDays = (a: Apartment) => { const t = new Date(); t.setDate(t.getDate() + 60); const end = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; return blockedBy([{ ...a, active: true }], vac.list, new Set(techs.map(x => x.id)), today(), end)[0]?.days ?? []; };
   const [addOpen, setAddOpen] = useState(false);   // '단지 추가' 를 누르면 입력란이 펼쳐짐
   const [infoId, setInfoId] = useState<string | null>(null);   // 단지 정보 편집 중인 단지
   const [busy, setBusy] = useState(false);
@@ -45,7 +40,7 @@ export default function Settings() {
     const sizes = rowsToSizes(newRows); if (typeof sizes === 'string') return toast(sizes);
     if (!sizes.length) return toast('평형·가격을 하나 이상 입력하세요 (없으면 이 단지는 접수할 수 없습니다)');
     setBusy(true);
-    try { await api.addApartment(n, { ...info, sizes, tech_ids: newTechs }); setName(''); setInfo(EMPTY_APT_INFO); setNewRows([{ size: '', price: '', heat: '' }]); setNewTechs([]); setAddOpen(false); toast(`단지를 추가했습니다 (평형·가격 ${sizes.length}개${newTechs.length ? `, 담당 기사 ${newTechs.length}명` : ''})`); await load(); }
+    try { await api.addApartment(n, { ...info, sizes }); setName(''); setInfo(EMPTY_APT_INFO); setNewRows([{ size: '', price: '', heat: '' }]); setAddOpen(false); toast(`단지를 추가했습니다 (평형·가격 ${sizes.length}개)`); await load(); }
     catch (ex) { toast('추가 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -73,8 +68,6 @@ export default function Settings() {
           <AptInfoFields v={info} onChange={setInfo} />
           <div className="note" style={{ margin: '6px 0 6px' }}>평형·가격 — 숫자만 입력합니다. 수도+난방 통합 가격은 필수, "난방만" 은 난방배관만 따로 받을 때만 적습니다(비우면 신청 페이지에 통합 가격 하나만).</div>
           <SizeRows rows={newRows} setRows={setNewRows} />
-          <div className="note" style={{ margin: '10px 0 4px' }}>담당 기사 — 체크한 기사만 이 단지 신청을 봅니다(관리자는 전부). 휴가로 출동 가능한 담당 기사가 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다. 나중에 "단지 정보" 에서 바꿀 수 있습니다.</div>
-          <TechChecks techs={techs} value={newTechs} onChange={setNewTechs} />
           <div className="row" style={{ marginTop: 10 }}>
             <button type="button" className="btn sm ghost" onClick={() => setAddOpen(false)} disabled={busy}>취소</button>
             <span style={{ flex: 1 }} />
@@ -100,8 +93,6 @@ export default function Settings() {
                 <div className="tname">{a.name}</div>
                 <div className="note" style={{ marginTop: 2 }}>{a.active ? '접수 중' : '접수 중지'}{!a.sizes.length && ' · 평형·가격 미등록(접수 불가)'}</div>
                 <div className="note aptmeta">{aptMeta(a)}</div>
-                <div className={'note apttech' + (a.tech_ids?.length ? '' : ' warn-text')}>{a.tech_ids?.length ? `담당 기사 ${a.tech_ids.map(id => techs.find(t => t.id === id)?.name ?? '?').join(', ')}` : '담당 기사 없음 — 기사에게 안 보임(관리자만)'}</div>
-                {blockedDays(a).length > 0 && <div className="note aptvac warn-text">휴가로 접수 불가 — {fmtDays(blockedDays(a))}</div>}
               </div>
               <button className="btn sm ghost" onClick={() => { setInfoId(infoId === a.id ? null : a.id); setOpenId(null); }}>{infoId === a.id ? '닫기' : '단지 정보'}</button>
               <button className={'btn sm ' + (a.sizes.length ? 'ghost' : '')} onClick={() => { setOpenId(openId === a.id ? null : a.id); setInfoId(null); }}>{openId === a.id ? '닫기' : a.sizes.length ? `평형·가격 (${a.sizes.length})` : '평형·가격 등록'}</button>
@@ -121,7 +112,8 @@ export default function Settings() {
 }
 
 /* ---- 접수 중지일 (v15, 22차): 특정 날짜 하루를 신청 불가로 잠금. 신청 페이지 날짜 칩 회색 + 선택 불가, 신청 목록 격자에는 행이 남고 "중지" 표시
- *  40차(v20): 단지별 — "전체 단지" 또는 단지 하나를 골라 그 단지만 막음(같은 날 여러 단지를 따로 추가 가능) ---- */
+ *  40차(v20): 단지별 — "전체 단지" 또는 단지 하나를 골라 그 단지만 막음(같은 날 여러 단지를 따로 추가 가능)
+ *  41차(v21): 휴가로 출동 가능 기사(전체 기사·관리자)가 2명 미만이 되는 날은 자동으로 전체 단지 접수 불가 — 이 카드에 읽기 전용으로 표시(풀려면 휴가를 고침) ---- */
 function ClosedDaysCard({ apts }: { apts: string[] }) {
   const { toast, confirm } = useUi();
   const { requests } = useRequests();
@@ -134,6 +126,11 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
   useEffect(() => { load(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, []);
   const t0 = today();
   const upcoming = (list ?? []).filter(c => c.day >= t0);
+  // 41차: 휴가로 자동 접수 불가가 되는 날(앞으로 60일의 평일)
+  const techs = useTechs();
+  const vac = useVacations();
+  const end60 = (() => { const t = new Date(); t.setDate(t.getDate() + 60); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })();
+  const vacDays = blockedDays(techs.map(x => x.id), vac.list, t0, end60);
   /** 그 날(그 단지에) 이미 잡힌 미완료 신청 */
   const countOn = (d: string, a = '') => requests.filter(r => r.status !== '완료' && r.wish.startsWith(d) && (!a || r.addr === a || r.addr.startsWith(a + ' '))).length;
   const what = (d: string, a = '') => `${fmtWish(d)} ${scopeLabel(a)}`;
@@ -162,7 +159,10 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
   return (
     <div className="card closedcard">
       <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>접수 중지일</h3>
-      <p className="note" style={{ margin: '0 0 12px' }}>고른 날짜 하루는 신청 페이지 접수가 막힙니다(주말·공휴일과 같은 처리). <b>전체 단지</b>를 막거나 <b>단지 하나만</b> 골라 막을 수 있습니다 — 예: 인덕원은 막고 다른 단지는 그대로 접수. 이미 잡힌 신청은 그대로 남고, 신청 목록 격자의 날짜 박스를 눌러도 같은 설정을 할 수 있습니다. 관리자 수동 추가는 그대로 저장됩니다.</p>
+      <p className="note" style={{ margin: '0 0 12px' }}>고른 날짜 하루는 신청 페이지 접수가 막힙니다(주말·공휴일과 같은 처리). <b>전체 단지</b>를 막거나 <b>단지 하나만</b> 골라 막을 수 있습니다 — 예: 인덕원은 막고 다른 단지는 그대로 접수. 이미 잡힌 신청은 그대로 남고, 신청 목록 격자의 날짜 박스를 눌러도 같은 설정을 할 수 있습니다. 관리자 수동 추가는 그대로 저장됩니다. 신청 페이지는 <b>당일 접수도 받지 않습니다</b>(내일 날짜부터 선택).</p>
+      <div className={'note vacclosed' + (vacDays.length ? ' on' : '')}>{vacDays.length
+        ? <>휴가로 자동 접수 불가(출동 가능 기사 2명 미만) — <b>{fmtDays(vacDays)}</b> · 전체 단지. 풀려면 기사 관리에서 휴가를 고치세요.</>
+        : '휴가로 출동 가능 기사(기사 + 관리자)가 2명 미만이 되는 날은 자동으로 전체 단지 접수가 막힙니다 — 앞으로 60일 안에는 해당하는 날이 없습니다.'}</div>
       <form className="row closedform" onSubmit={add} noValidate>
         <input type="date" value={day} min={t0} onChange={e => setDay(e.target.value)} aria-label="중지할 날짜" />
         <select value={apt} onChange={e => setApt(e.target.value)} aria-label="중지할 단지">
@@ -188,21 +188,6 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
               );
             })}
           </div>}
-    </div>
-  );
-}
-
-/** 담당 기사 체크 목록 (28차) — 승인된 기사·관리자 */
-function TechChecks({ techs, value, onChange }: { techs: TechRef[]; value: string[]; onChange: (v: string[]) => void }) {
-  if (!techs.length) return <p className="note" style={{ margin: 0 }}>승인된 기사가 없습니다 — 기사 관리에서 먼저 승인하세요.</p>;
-  return (
-    <div className="techchecks">
-      {techs.map(t => (
-        <label key={t.id} className={'opt' + (value.includes(t.id) ? ' on' : '')}>
-          <input type="checkbox" checked={value.includes(t.id)} onChange={e => onChange(e.target.checked ? [...value, t.id] : value.filter(x => x !== t.id))} aria-label={`담당 기사 ${t.name}`} />
-          <span>{t.name}</span>{t.role === 'admin' && <small>관리자</small>}
-        </label>
-      ))}
     </div>
   );
 }
@@ -235,14 +220,12 @@ function AptInfoFields({ v, onChange }: { v: ApartmentInfo; onChange: (v: Apartm
 /** 기존 단지의 정보 수정 */
 function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void> }) {
   const { toast } = useUi();
-  const techs = useTechs();
   const [v, setV] = useState<ApartmentInfo>({ address: a.address ?? '', households: a.households ?? null, built_year: a.built_year ?? null, heating: a.heating ?? '', ad_cost: a.ad_cost ?? 0 });
-  const [techIds, setTechIds] = useState<string[]>(a.tech_ids ?? []);   // 28차 담당 기사
   const [busy, setBusy] = useState(false);
   async function save() {
     if (v.built_year && (v.built_year < 1950 || v.built_year > 2100)) return toast('준공연도를 확인하세요 (예: 2004)');
     setBusy(true);
-    try { await api.setApartment(a.id, { ...v, tech_ids: techIds }); toast(`${a.name} 단지 정보 저장${techIds.length ? ` · 담당 기사 ${techIds.length}명` : ' · 담당 기사 없음'}`); await onSaved(); }
+    try { await api.setApartment(a.id, { ...v }); toast(`${a.name} 단지 정보 저장`); await onSaved(); }
     catch (ex) { toast('저장 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -250,8 +233,6 @@ function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<vo
     <div className="sizes-editor">
       <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 현황 탭의 단지 카드에 표시됩니다. 광고비는 이 단지에 쓴 누적 금액을 적습니다.</div>
       <AptInfoFields v={v} onChange={setV} />
-      <div className="note" style={{ margin: '10px 0 4px' }}>담당 기사 — 체크한 기사만 이 단지 신청을 봅니다(관리자는 전부, 배정된 건은 그 기사도 봄). 휴가로 출동 가능한 담당 기사가 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다(담당이 1명뿐이면 그 기사가 휴가인 날).</div>
-      <TechChecks techs={techs} value={techIds} onChange={setTechIds} />
       <div className="row" style={{ marginTop: 8 }}><span style={{ flex: 1 }} /><button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '단지 정보 저장'}</button></div>
     </div>
   );

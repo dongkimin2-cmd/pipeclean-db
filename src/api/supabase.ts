@@ -73,6 +73,13 @@ export function createSupabaseApi(): Api {
       return () => { sb.removeChannel(ch); };
     },
     async setRequestStatus(id, status, team) {
+      if (status === '신규') {
+        // v21(41차): 되돌리기(보류)는 서버 함수 release_request 로 — 기사는 되돌린 뒤의 행(담당 없음)을 볼 수 없어 직접 UPDATE 가 RLS 에 막힘.
+        //  v21 SQL 실행 전이면 함수가 없음(PGRST202·42883) → 예전처럼 직접 UPDATE
+        const rel = await sb.rpc('release_request', { rid: id });
+        if (!rel.error) return;
+        if (!/PGRST202|42883/.test(rel.error.code ?? '') && !/release_request/.test(rel.error.message ?? '')) fail(rel.error);
+      }
       const patch: Partial<Request> = { status };
       if ((status === '접수완료' || status === '출동중') && team) {
         patch.assignee_id = team.lead.id; patch.assignee_name = team.lead.name;

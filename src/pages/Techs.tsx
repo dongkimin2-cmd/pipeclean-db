@@ -96,12 +96,12 @@ export default function Techs() {
           <h3 style={{ margin: '16px 0 8px', fontSize: 15, color: 'var(--deep)' }}>사용 중</h3>
           {active.map(p => <Fragment key={p.id}>
             <Row p={p} />
-            {vacId === p.id && <div className="sizes-editor vacbox"><div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{p.name} 휴가 — 담당 단지의 출동 가능 기사가 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다.</div><VacationEditor techId={p.id} techName={p.name} vacations={vac.list} onChanged={vac.reload} mine={p.id === me.id} /></div>}
+            {vacId === p.id && <div className="sizes-editor vacbox"><div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{p.name} 휴가 — 휴가인 날에는 기사 지정 목록에 나오지 않고, 출동 가능한 기사가 전체에서 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다.</div><VacationEditor techId={p.id} techName={p.name} vacations={vac.list} onChanged={vac.reload} mine={p.id === me.id} /></div>}
           </Fragment>)}
         </>}
         <Pager t={pg} />
       </>}
-      <p className="note">기사는 앱에서 직접 가입하며, 여기서 승인해야 신청 목록과 기록 입력을 사용할 수 있습니다. 차단해도 그 기사가 남긴 기록은 유지됩니다. 기사 계정의 이름·연락처·이메일·비밀번호는 "수정" 으로 고칠 수 있고(출동 중인 건이 있는 기사는 완료 후), 관리자 계정은 본인만 "내 정보" 에서 고칩니다. 휴가는 각 기사가 "내 정보" 에서 직접 넣거나 여기 "휴가" 버튼으로 대신 넣을 수 있습니다 — 단지의 담당 기사 중 출동 가능한 사람이 2명 미만이 되는 날은 신청 페이지 접수가 막힙니다(담당 기사가 1명뿐인 단지는 그 기사가 휴가인 날).</p>
+      <p className="note">기사는 앱에서 직접 가입하며, 여기서 승인해야 내 일정과 기록 입력을 사용할 수 있습니다. 차단해도 그 기사가 남긴 기록은 유지됩니다. 기사 계정의 이름·연락처·이메일·비밀번호는 "수정" 으로 고칠 수 있고(출동 중인 건이 있는 기사는 완료 후), 관리자 계정은 본인만 "내 정보" 에서 고칩니다. 휴가는 각 기사가 "내 정보" 에서 직접 넣거나 여기 "휴가" 버튼으로 대신 넣을 수 있습니다 — 휴가인 날에는 신청 목록의 기사 지정 목록에 나오지 않고, 승인된 계정(기사 + 관리자) 가운데 출동 가능한 사람이 2명 미만이 되는 날은 모든 단지의 신청 페이지 접수가 막힙니다.</p>
     </section>
   );
 }
