@@ -36,7 +36,10 @@ export interface DayGridProps {
   holidays?: Record<string, string>;    // { 'YYYY-MM-DD': 이름 } — 주말과 함께 행에서 항상 제외. 그 날짜의 신청은 아래 "주말·공휴일 접수" 묶음에 표시
   closed?: Record<string, string>;      // 접수 중지일 { 'YYYY-MM-DD': 사유 } (v15, 22차) — 행은 남기고 날짜 박스에 "중지" 표시(기존 신청은 그대로 보임)
   partClosed?: Record<string, string[]>;   // 40차(v20): 일부 단지만 접수 중지인 날 { 'YYYY-MM-DD': [단지명…] } — 날짜 박스에 "일부 중지" + 행 아래 한 줄(행 빗금은 없음)
-  onDateClick?: (d: string) => void;    // 23차(관리자): 날짜 박스를 누르면 그 날 접수 중지 설정(40차: 단지 선택 창) (오늘 이후 행만)
+  onDateClick?: (d: string) => void;    // 23차(관리자): 날짜 박스를 누르면 그 날 접수 중지 설정(40차: 단지 선택 창) (오늘 이후 행만). 42차: 내 일정에서는 그 날을 내 휴가로 등록·취소
+  dateMark?: (d: string) => string | null;   // 42차: 날짜 박스에 붙일 표시(내 일정의 "휴가") — 있으면 행에 .myvac
+  dateAria?: (d: string, md: string) => string;   // 42차: 날짜 버튼의 aria-label(안 주면 접수 중지 설정 문구)
+  dateTitle?: string;                   // 42차: 날짜 버튼의 title(안 주면 접수 중지 안내)
   onEmptyClick?: (d: string, time: string) => void;   // 23차(관리자): 빈 시간대 칸을 누르면 그 날·시간대로 신청 추가 폼
   rowExtra?: (d: string) => ReactNode;   // 29차: 행 아래에 끼워 넣을 내용(빈 칸에서 연 추가 폼 — 누른 자리 근처에 뜨게)
   dayNote?: (d: string) => { text: string; block: boolean } | null;   // 32차: 그 날 휴가인 기사·기사 부족으로 접수가 막힌 단지 — 행 아래 한 줄(오늘 이후 행만)
@@ -56,7 +59,7 @@ export function MonthNav({ offset, setOffset, className = '' }: { offset: number
   );
 }
 
-export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, partClosed = {}, onDateClick, onEmptyClick, rowExtra, dayNote, nav = true }: DayGridProps) {
+export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, partClosed = {}, onDateClick, dateMark, dateAria, dateTitle, onEmptyClick, rowExtra, dayNote, nav = true }: DayGridProps) {
   const t0 = today();
   const mStart = monthStart(t0, offset), end = monthEnd(mStart);   // 달의 1일 ~ 말일
   const start = offset === 0 ? t0 : mStart;                          // 이번 달은 오늘부터(지난 날짜 숨김)
@@ -105,13 +108,14 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     const act = d >= t0 && !cls.includes('past');   // 지난 날짜 행은 관리자 동작 없음
     const vn = act && dayNote ? dayNote(d) : null;
     const part = !(d in closed) && partClosed[d]?.length ? partClosed[d] : null;   // 일부 단지만 중지
-    const dateInner = <><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{d in closed ? <em className="lock">중지</em> : part && <em className="lock part">일부 중지</em>}</>;
+    const mark = dateMark ? dateMark(d) : null;
+    const dateInner = <><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{d in closed ? <em className="lock">중지</em> : part && <em className="lock part">일부 중지</em>}{mark && <em className="vac">{mark}</em>}</>;
     return (
-      <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '') + (d in closed ? ' closed' : part ? ' partclosed' : '')} data-date={d}
+      <div key={d} className={'dday' + (isToday ? ' today' : '') + (free ? ' free' : '') + cls + (o ? ' open' : '') + (d in closed ? ' closed' : part ? ' partclosed' : '') + (mark ? ' myvac' : '')} data-date={d}
         title={d in closed ? '접수 중지' + (closed[d] ? ' — ' + closed[d] : '') : part ? '접수 중지(일부 단지) — ' + part.join(', ') : undefined}>
         <div className="drow">
           {onDateClick && act
-            ? <button type="button" className="ddate act" onClick={() => onDateClick(d)} aria-label={`${md(d)}(${dow(d)}) 접수 중지 설정 — 현재 ${d in closed ? '접수 중지' : part ? '일부 단지 중지' : '접수 중'}`} title="누르면 이 날 접수를 중지할 단지 선택">{dateInner}</button>
+            ? <button type="button" className="ddate act" onClick={() => onDateClick(d)} aria-label={dateAria ? dateAria(d, `${md(d)}(${dow(d)})`) : `${md(d)}(${dow(d)}) 접수 중지 설정 — 현재 ${d in closed ? '접수 중지' : part ? '일부 단지 중지' : '접수 중'}`} title={dateTitle ?? '누르면 이 날 접수를 중지할 단지 선택'}>{dateInner}</button>
             : <div className="ddate">{dateInner}</div>}
           <div className="dslots">
             {TIMES.map((T, i) => cells[i].length > 1 && sameAptClash(cells[i]) ? (

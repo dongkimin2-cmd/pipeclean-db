@@ -658,3 +658,10 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 .mydone p.muted{font-size:13px;color:var(--muted);margin:6px 2px}
 .req .rtop{flex-wrap:wrap;row-gap:4px}   /* 알약에 정·부 이름이 붙어 길어지면 신청 시각은 다음 줄로(좁은 화면에서 잘리지 않게) */
 .mydetail a{color:var(--deep);font-weight:700}
+
+/* ---- 42차: 내 일정 — 날짜 박스를 눌러 내 휴가 등록·취소 ---- */
+.ddate em.vac{background:#fff;color:#6B4FB5;border-radius:6px;padding:1px 4px;margin-top:3px;font-size:10px}
+.dday.myvac .ddate{background:#8E7CC3;color:#fff} .dday.myvac.free .ddate{background:#EFEAFB;color:#6B4FB5}
+.dday.myvac.free .ddate em.vac{background:#6B4FB5;color:#fff}
+.dday.myvac .drow{background:repeating-linear-gradient(135deg,#FCFBFF 0 8px,#F4F0FC 8px 16px)}
+.mywork .vachint{margin:-4px 2px 10px;font-size:12px}

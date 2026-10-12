@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import Checklist from '../components/Checklist';
-import { DayGrid, MonthNav } from '../components/DayGrid';
+import { DayGrid, MonthNav, addDays } from '../components/DayGrid';
 import { splitMemo, withMemo } from '../components/JobList';
 import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
@@ -11,8 +11,9 @@ import { useRequests } from '../lib/data';
 import { today } from '../lib/format';
 import { addDispatchEvent, soloTeam } from '../lib/google';
 import { teamOf, useTechs } from '../components/TeamPicker';
+import { fmtRange, mdw, useVacations } from '../components/Vacations';
 import type { ChecklistKind } from '../lib/checklist';
-import type { Request } from '../lib/types';
+import { crewShort, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 내 일정: 관리자가 나를 정 또는 부로 지정한 건(접수완료·출동중). 41차부터 기사는 스스로 접수하지 않음 — 관리자가 신청 목록에서 지정 */
@@ -29,7 +30,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   const admin = me.role === 'admin';
   const mine = useMyWork();
   const techs = useTechs();   // 캘린더 일정 변경 때 정·부 연락처
-  const { reload, loading } = useRequests();
+  const { requests, reload, loading } = useRequests();
   const { toast, confirm } = useUi();
   const t = useListTools(mine, { withAssignee: true, defaultSort: 'wish_asc' });   // 검색 · 단지만 씀(정렬은 날짜 격자가 대신함)
   const [open, setOpen] = useState<string | null>(null);   // 세부 카드가 열린 건
@@ -40,6 +41,37 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   const [editing, setEditing] = useState<Request | null>(null);   // 시공 일정 수정 중인 건
   const [busy, setBusy] = useState(false);
   const todayCount = mine.filter(r => r.wish.startsWith(today())).length;
+  // 42차: 날짜 박스를 누르면 그 날을 내 휴가로 등록·취소(하루 단위). 여러 날은 "내 정보 → 내 휴가" 에서 기간으로
+  const vac = useVacations();
+  useEffect(() => { vac.reload(); }, [requests]);   // eslint-disable-line react-hooks/exhaustive-deps — 새로고침·변경 때 휴가도 다시 읽음
+  const myVac = (d: string) => vac.list.find(v => v.tech_id === me.id && v.start_day <= d && d <= v.end_day);
+  const [vacBusy, setVacBusy] = useState(false);
+  async function toggleVacation(d: string) {
+    if (vacBusy) return;
+    const cur = myVac(d);
+    if (cur) {
+      const range = cur.start_day !== cur.end_day;
+      if (!await confirm(`${mdw(d)} 휴가를 취소할까요?` + (range ? `\n등록된 휴가 ${fmtRange(cur)} 에서 이 날만 빠집니다.` : ''), '휴가 취소')) return;
+      setVacBusy(true);
+      try {
+        // 기간 휴가의 하루만 취소 → 앞·뒤 남은 기간을 먼저 새로 넣고 원래 휴가를 지움(중간에 실패해도 휴가가 줄어들지는 않게)
+        if (range && cur.start_day < d) await api.addVacation({ tech_id: me.id, start_day: cur.start_day, end_day: addDays(d, -1), note: cur.note });
+        if (range && d < cur.end_day) await api.addVacation({ tech_id: me.id, start_day: addDays(d, 1), end_day: cur.end_day, note: cur.note });
+        await api.removeVacation(cur.id); await vac.reload(); toast(`${mdw(d)} 휴가를 취소했습니다`);
+      } catch (e) { await vac.reload(); toast('실패: ' + (e as Error).message); }
+      finally { setVacBusy(false); }
+      return;
+    }
+    const jobs = mine.filter(r => r.wish.slice(0, 10) === d);
+    const short = crewShort(techs.map(x => x.id), d, [...vac.list, { id: 'new', tech_id: me.id, start_day: d, end_day: d, note: '', created_at: '' }]);
+    if (!await confirm(`${mdw(d)} 하루를 내 휴가로 등록할까요?`
+      + (jobs.length ? `\n이 날 내게 지정된 일정이 ${jobs.length}건 있습니다 — 일정은 그대로 남으니 관리자에게 알려 주세요.` : '')
+      + (short ? '\n이 날은 출동 가능한 기사가 2명 미만이 되어 신청 페이지 접수가 막힙니다(이미 잡힌 신청은 그대로).' : ''), '휴가 등록')) return;
+    setVacBusy(true);
+    try { await api.addVacation({ tech_id: me.id, start_day: d, end_day: d, note: '' }); await vac.reload(); toast(`${mdw(d)} 휴가를 등록했습니다${short ? ' · 이 날 전체 단지 접수 불가' : ''}`); }
+    catch (e) { toast('실패: ' + (e as Error).message); }
+    finally { setVacBusy(false); }
+  }
 
   /** 못 가게 된 건을 관리자에게 되돌림 — 신규로 바뀌고 담당 해제(관리자 신청 목록에서 다시 지정) */
   async function hold(r: Request) {
@@ -81,8 +113,11 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
         <span style={{ flex: 1 }} />
         <button className="btn sm ghost" onClick={async () => { await reload(); toast('일정을 새로 불러왔습니다'); }}>새로고침</button>
       </div>
+      <p className="note vachint">날짜 박스를 누르면 그 날을 <b>내 휴가</b>로 등록하거나 취소합니다. 여러 날은 "내 정보 → 내 휴가" 에서 기간으로 넣을 수 있습니다.</p>
       {/* 신청 목록과 같은 격자 — 내게 지정된 건이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말·공휴일 제외) */}
       <DayGrid items={t.all} open={open} offset={offset} holidays={holidays} nav={false}
+        onDateClick={toggleVacation} dateMark={d => myVac(d) ? '휴가' : null}
+        dateAria={(d, label) => `${label} ${myVac(d) ? '내 휴가 취소 — 현재 휴가' : '내 휴가로 등록'}`} dateTitle="누르면 이 날을 내 휴가로 등록·취소"
         setOffset={o => { setOffset(o); setOpen(null); setEditing(null); }}
         onToggle={id => { setOpen(open === id ? null : id); setEditing(null); }}
         detail={(r, info) => <>
