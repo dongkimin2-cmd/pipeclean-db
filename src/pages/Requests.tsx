@@ -26,6 +26,7 @@ export default function Requests() {
   const [holidays, setHolidays] = useState<Record<string, string>>({});   // 공휴일 — 격자에서 주말처럼 숨김(v13 읽기 정책)
   const [closedRows, setClosedRows] = useState<ClosedDay[]>([]);   // 접수 중지일(v15) — v20(40차): 단지별('' = 전체 단지)
   const [closeDay, setCloseDay] = useState<string | null>(null);   // 접수 중지 단지 선택 창이 열린 날짜
+  const [closeSlot, setCloseSlot] = useState<{ day: string; time: string } | null>(null);   // 43차: 빈 시간대 칸을 눌러 연 창(그 시간대만 중지 / 신청 추가)
   useEffect(() => { api.listHolidays().then(setHolidays).catch(() => setHolidays({})); }, []);
   const loadClosed = () => api.listClosedDays().then(setClosedRows).catch(() => setClosedRows([]));
   useEffect(() => { loadClosed(); }, [requests]);   // 새로고침·변경 때 같이 다시 읽음
@@ -34,9 +35,13 @@ export default function Requests() {
   const t = useListTools(base, { withAssignee: true, defaultSort: 'wish_asc' });   // 검색·단지만 씀(정렬은 날짜 격자가 대신함)
   const L = t.all;
   // 40차: 격자의 접수 중지 표시 — 전체 단지 중지(또는 위 단지 필터로 고른 단지의 중지)는 행 전체 "중지", 다른 단지만 막힌 날은 "일부 중지" + 단지명 한 줄
+  //  43차(v22): 하루 전체 줄(slot '')만 날짜 표시에, 시간대 줄은 slotClosed(빈 칸 "중지"/"일부 중지")로
+  const dayRows = closedRows.filter(c => !c.slot), slotRows = closedRows.filter(c => !!c.slot);
   const closed: Record<string, string> = {}; const partClosed: Record<string, string[]> = {};
-  for (const c of closedRows) { if (!c.apt || c.apt === t.apt) closed[c.day] = closed[c.day] || c.reason; }
-  for (const c of closedRows) { if (c.apt && !(c.day in closed)) (partClosed[c.day] ??= []).push(c.apt); }
+  for (const c of dayRows) { if (!c.apt || c.apt === t.apt) closed[c.day] = closed[c.day] || c.reason; }
+  for (const c of dayRows) { if (c.apt && !(c.day in closed)) (partClosed[c.day] ??= []).push(c.apt); }
+  const slotClosed: Record<string, { all: boolean; apts: string[] }> = {};
+  for (const c of slotRows) { const k = c.day + '|' + c.slot; const x = (slotClosed[k] ??= { all: false, apts: [] }); if (!c.apt || c.apt === t.apt) x.all = true; else x.apts.push(c.apt); }
   // 접수 = 삭제되지 않은 모든 신청(예약중 + 완료) · 예약중 = 완료되지 않은 건(신규·접수완료·출동중) · 완료 = 시공 완료 — 현황 탭 단지 카드(전체 기간)와 같은 기준
   const apts = useApts();
   const aptNames = apts ? apts.map(a => a.name) : null;
@@ -109,9 +114,9 @@ export default function Requests() {
       {error && <div className="warn">신청 목록을 불러오지 못했습니다: {error}</div>}
       {loading && !requests.length && <div className="loading">불러오는 중…</div>}
       {/* 날짜 행(월/일·요일) + 시간대 격자 — 시공이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말·공휴일 제외), 달 단위 ‹ › */}
-      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} partClosed={partClosed} dayNote={dayNote} nav={false}
+      <DayGrid items={L} open={open} offset={offset} holidays={holidays} closed={closed} partClosed={partClosed} slotClosed={slotClosed} dayNote={dayNote} nav={false}
         onDateClick={d => setCloseDay(d)}
-        onEmptyClick={(d, time) => { setEditing({ date: d, time }); setOpen(null); }}
+        onEmptyClick={(d, time) => { setCloseSlot({ day: d, time }); setOpen(null); }}
         setOffset={o => { setOffset(o); setOpen(null); setAcceptOf(null); }}
         onToggle={id => { setOpen(open === id ? null : id); setAcceptOf(null); if (editing && 'id' in editing && editing.id !== id) setEditing(null); }}
         rowExtra={d => editing && !('id' in editing) && editing.date === d
@@ -143,11 +148,18 @@ export default function Requests() {
           )}
         </>} />
       {/* 40차: 날짜 박스를 누르면 — 그 날 접수를 중지할 단지 선택(전체 단지 / 단지별) */}
-      {closeDay && <DayCloseSheet key={closeDay} day={closeDay} rows={closedRows.filter(c => c.day === closeDay)}
+      {closeDay && <DayCloseSheet key={closeDay} day={closeDay} rows={dayRows.filter(c => c.day === closeDay)}
         apts={(apts ?? []).filter(a => a.active).map(a => a.name)}
         pending={apt => requests.filter(r => r.status !== '완료' && r.wish.startsWith(closeDay) && (!apt || r.addr === apt || r.addr.startsWith(apt + ' '))).length}
         onClose={() => setCloseDay(null)}
         onSaved={async msg => { await loadClosed(); setCloseDay(null); toast(msg); }} />}
+      {/* 43차: 빈 시간대 칸을 누르면 — 그 시간대만 접수 중지(전체 단지 / 단지별) 또는 그 시간대로 신청 추가 */}
+      {closeSlot && <DayCloseSheet key={closeSlot.day + '|' + closeSlot.time} day={closeSlot.day} slot={closeSlot.time} rows={slotRows.filter(c => c.day === closeSlot.day && c.slot === closeSlot.time)}
+        apts={(apts ?? []).filter(a => a.active).map(a => a.name)}
+        pending={apt => requests.filter(r => r.status !== '완료' && r.wish === closeSlot.day + ' ' + closeSlot.time && (!apt || r.addr === apt || r.addr.startsWith(apt + ' '))).length}
+        onClose={() => setCloseSlot(null)}
+        onAdd={() => { setEditing({ date: closeSlot.day, time: closeSlot.time }); setCloseSlot(null); }}
+        onSaved={async msg => { await loadClosed(); setCloseSlot(null); toast(msg); }} />}
     </section>
   );
 }

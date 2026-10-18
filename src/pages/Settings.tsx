@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { scopeLabel } from '../components/DayClose';
+import { scopeLabel, shortSlot } from '../components/DayClose';
+import { TIMES } from '../components/RequestFields';
 import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { fmtWish, today } from '../lib/format';
@@ -120,6 +121,7 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
   const [list, setList] = useState<ClosedDay[] | null>(null);
   const [day, setDay] = useState('');
   const [apt, setApt] = useState('');   // '' = 전체 단지
+  const [slot, setSlot] = useState('');   // 43차: '' = 하루 전체, 시간대 = 그 시간대만
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const load = () => api.listClosedDays().then(setList).catch(e => toast('접수 중지일 불러오기 실패: ' + e.message));
@@ -132,34 +134,36 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
   const end60 = (() => { const t = new Date(); t.setDate(t.getDate() + 60); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })();
   const vacDays = blockedDays(techs.map(x => x.id), vac.list, t0, end60);
   /** 그 날(그 단지에) 이미 잡힌 미완료 신청 */
-  const countOn = (d: string, a = '') => requests.filter(r => r.status !== '완료' && r.wish.startsWith(d) && (!a || r.addr === a || r.addr.startsWith(a + ' '))).length;
-  const what = (d: string, a = '') => `${fmtWish(d)} ${scopeLabel(a)}`;
+  const countOn = (d: string, a = '', t = '') => requests.filter(r => r.status !== '완료' && (t ? r.wish === d + ' ' + t : r.wish.startsWith(d)) && (!a || r.addr === a || r.addr.startsWith(a + ' '))).length;
+  const what = (d: string, a = '', t = '') => `${fmtWish(d)}${t ? ' ' + shortSlot(t) : ''} ${scopeLabel(a)}`;
 
   async function add(e: FormEvent) {
     e.preventDefault();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return toast('중지할 날짜를 선택하세요');
     if (day < t0) return toast('오늘 이후 날짜만 중지할 수 있습니다');
-    if (apt && (list ?? []).some(c => c.day === day && !c.apt)) return toast(`${fmtWish(day)} 은 이미 전체 단지 접수 중지입니다`);
-    const n = countOn(day, apt);
-    if (n && !await confirm(`${what(day, apt)} 에는 이미 신청 ${n}건이 잡혀 있습니다. 그 신청은 그대로 두고 새 접수만 막을까요?`, '중지')) return;
+    if ((list ?? []).some(c => c.day === day && !c.apt && !c.slot)) return toast(`${fmtWish(day)} 은 이미 전체 단지 접수 중지입니다`);
+    if (apt && (list ?? []).some(c => c.day === day && !c.apt && (c.slot ?? '') === slot)) return toast(`${what(day, '', slot)} 은 이미 전체 단지 접수 중지입니다`);
+    const n = countOn(day, apt, slot);
+    if (n && !await confirm(`${what(day, apt, slot)} 에는 이미 신청 ${n}건이 잡혀 있습니다. 그 신청은 그대로 두고 새 접수만 막을까요?`, '중지')) return;
     setBusy(true);
     try {
-      await api.addClosedDay(day, reason.trim(), apt);
-      if (!apt) for (const c of (list ?? []).filter(c => c.day === day && c.apt)) await api.removeClosedDay(day, c.apt);   // 전체 단지로 막으면 그 날의 단지별 줄은 필요 없음
-      setDay(''); setReason(''); toast(`${what(day, apt)} 접수를 중지했습니다${apt ? ' — 다른 단지는 그대로 받습니다' : ''}`); await load();
+      await api.addClosedDay(day, reason.trim(), apt, slot);
+      if (!apt) for (const c of (list ?? []).filter(c => c.day === day && c.apt && (c.slot ?? '') === slot)) await api.removeClosedDay(day, c.apt, slot);   // 전체 단지로 막으면 같은 범위의 단지별 줄은 필요 없음
+      if (!slot) for (const c of (list ?? []).filter(c => c.day === day && c.slot && (!apt ? true : c.apt === apt))) await api.removeClosedDay(day, c.apt ?? '', c.slot);   // 하루 전체로 막으면 그 범위의 시간대 줄도 필요 없음
+      setDay(''); setReason(''); toast(`${what(day, apt, slot)} 접수를 중지했습니다${apt ? ' — 다른 단지는 그대로 받습니다' : ''}`); await load();
     }
     catch (ex) { toast('실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
   async function remove(c: ClosedDay) {
-    if (!await confirm(`${what(c.day, c.apt)} 접수를 다시 받을까요?`, '다시 받기')) return;
-    try { await api.removeClosedDay(c.day, c.apt ?? ''); toast(`${what(c.day, c.apt)} 접수를 다시 받습니다`); await load(); }
+    if (!await confirm(`${what(c.day, c.apt, c.slot)} 접수를 다시 받을까요?`, '다시 받기')) return;
+    try { await api.removeClosedDay(c.day, c.apt ?? '', c.slot ?? ''); toast(`${what(c.day, c.apt, c.slot)} 접수를 다시 받습니다`); await load(); }
     catch (ex) { toast('실패: ' + (ex as Error).message); }
   }
   return (
     <div className="card closedcard">
       <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>접수 중지일</h3>
-      <p className="note" style={{ margin: '0 0 12px' }}>고른 날짜 하루는 신청 페이지 접수가 막힙니다(주말·공휴일과 같은 처리). <b>전체 단지</b>를 막거나 <b>단지 하나만</b> 골라 막을 수 있습니다 — 예: 인덕원은 막고 다른 단지는 그대로 접수. 이미 잡힌 신청은 그대로 남고, 신청 목록 격자의 날짜 박스를 눌러도 같은 설정을 할 수 있습니다. 관리자 수동 추가는 그대로 저장됩니다. 신청 페이지는 <b>당일 접수도 받지 않습니다</b>(내일 날짜부터 선택).</p>
+      <p className="note" style={{ margin: '0 0 12px' }}>고른 날짜 하루(또는 <b>시간대 하나만</b>)는 신청 페이지 접수가 막힙니다(주말·공휴일과 같은 처리). <b>전체 단지</b>를 막거나 <b>단지 하나만</b> 골라 막을 수 있습니다 — 예: 인덕원은 막고 다른 단지는 그대로 접수. 이미 잡힌 신청은 그대로 남고, 신청 목록 격자의 날짜 박스(하루 전체)·빈 시간대 칸(그 시간대)을 눌러도 같은 설정을 할 수 있습니다. 관리자 수동 추가는 그대로 저장됩니다. 신청 페이지는 <b>당일 접수도 받지 않습니다</b>(내일 날짜부터 선택).</p>
       <div className={'note vacclosed' + (vacDays.length ? ' on' : '')}>{vacDays.length
         ? <>휴가로 자동 접수 불가(출동 가능 기사 2명 미만) — <b>{fmtDays(vacDays)}</b> · 전체 단지. 풀려면 기사 관리에서 휴가를 고치세요.</>
         : '휴가로 출동 가능 기사(기사 + 관리자)가 2명 미만이 되는 날은 자동으로 전체 단지 접수가 막힙니다 — 앞으로 60일 안에는 해당하는 날이 없습니다.'}</div>
@@ -169,6 +173,10 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
           <option value="">전체 단지</option>
           {apts.map(a => <option key={a} value={a}>{a}</option>)}
         </select>
+        <select value={slot} onChange={e => setSlot(e.target.value)} aria-label="중지할 시간대">
+          <option value="">하루 전체</option>
+          {TIMES.map(t => <option key={t} value={t}>{t}만</option>)}
+        </select>
         <input value={reason} onChange={e => setReason(e.target.value)} placeholder="사유 (선택) 예: 장비 점검" aria-label="중지 사유" maxLength={40} />
         <button className="btn sm" type="submit" disabled={busy}>{busy ? '저장 중…' : '접수 중지'}</button>
       </form>
@@ -176,11 +184,11 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
         : !upcoming.length ? <p className="note" style={{ marginTop: 10 }}>중지한 날짜가 없습니다. 주말·공휴일은 따로 지정하지 않아도 항상 접수하지 않습니다.</p>
         : <div className="closedlist">
             {upcoming.map(c => {
-              const n = countOn(c.day, c.apt);
+              const n = countOn(c.day, c.apt, c.slot);
               return (
-                <div key={c.day + '|' + (c.apt ?? '')} className="tech closed" data-day={c.day} data-apt={c.apt ?? ''}>
+                <div key={c.day + '|' + (c.apt ?? '') + '|' + (c.slot ?? '')} className="tech closed" data-day={c.day} data-apt={c.apt ?? ''} data-slot={c.slot ?? ''}>
                   <div className="tinfo">
-                    <div className="tname">{fmtWish(c.day)}<span className={'ctag' + (c.apt ? ' apt' : '')}>{scopeLabel(c.apt)}</span></div>
+                    <div className="tname">{fmtWish(c.day)}{c.slot && <span className="ctag slot">{shortSlot(c.slot)}만</span>}<span className={'ctag' + (c.apt ? ' apt' : '')}>{scopeLabel(c.apt)}</span></div>
                     <div className="note" style={{ marginTop: 2 }}>{c.reason || '사유 없음'}{n > 0 && ` · 이미 잡힌 신청 ${n}건`}</div>
                   </div>
                   <button className="btn sm ghost" onClick={() => remove(c)}>다시 받기</button>

@@ -665,3 +665,12 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 .dday.myvac.free .ddate em.vac{background:#6B4FB5;color:#fff}
 .dday.myvac .drow{background:repeating-linear-gradient(135deg,#FCFBFF 0 8px,#F4F0FC 8px 16px)}
 .mywork .vachint{margin:-4px 2px 10px;font-size:12px}
+
+/* ---- 43차(v22): 시간대별 접수 중지 — 빈 칸 "중지"/"일부 중지", 시간대 창의 신청 추가 버튼, 설정 카드 시간대 태그 ---- */
+.dslot.empty.slotclosed{background:repeating-linear-gradient(135deg,#FBFCFD 0 6px,#EEF1F5 6px 12px);border-color:#C9D2DC} .dslot.empty.slotclosed .u.plus{color:#7B2F27;font-weight:800;font-size:10.5px}
+.dslot.empty.slotpart{box-shadow:inset 0 -4px 0 #E3A63B} .dslot.empty.slotpart .u.plus{color:#8A5A12;font-weight:800;font-size:10px}
+.dslot.empty.addable.slotclosed:hover,.dslot.empty.addable.slotpart:hover{filter:brightness(.96)}
+.dvac.dslotline{color:#7B2F27}
+.dayclose .dc-add{width:100%;margin:0 0 12px}
+.tech.closed .ctag.slot{background:#E4ECF7;color:#1F4F8F}
+.opt.slotoff{background:repeating-linear-gradient(135deg,#FBFCFD 0 6px,#EEF1F5 6px 12px)}

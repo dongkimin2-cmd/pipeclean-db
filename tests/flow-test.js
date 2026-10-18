@@ -651,7 +651,7 @@ const base = process.argv[2];
   out.vacGridEnd = await page.locator(`.dday[data-date="${vacEnd}"] .dvac`).evaluate(el => ({ cls: el.className, text: el.textContent })).catch(() => 'other month');   // 둘째 날은 김성동만 휴가 → 접수는 받음
   if (shots) { await page.locator(`.dday[data-date="${vacYmd}"]`).scrollIntoViewIfNeeded(); await shot('14-grid-vacation'); }
   // 41차: 그 날 휴가인 기사는 기사 지정 목록에 나오지 않음 — ① 빈 칸에서 연 추가 폼 ② 신규 건의 "기사 지정" 패널
-  await page.locator(`.dday[data-date="${vacYmd}"] .dslot.empty.addable`).nth(0).click(); await page.waitForTimeout(400);
+  await page.locator(`.dday[data-date="${vacYmd}"] .dslot.empty.addable`).nth(0).click(); await page.waitForTimeout(300); await page.click('.dayclose .dc-add'); await page.waitForTimeout(400);   // 43차: 빈 칸 → 시간대 창 → 신청 추가
   out.vacTeamOptions = await page.locator('form.narrow select[aria-label="정 기사"] option').allTextContents();
   out.vacTeamHidden = await page.textContent('form.narrow .teamhid').catch(() => null);
   await page.click('form.narrow button:has-text("취소")'); await page.waitForTimeout(200);
@@ -812,11 +812,61 @@ const base = process.argv[2];
   out.dcCancel = { open: await page.locator('.dayclose').count(), part: await page.locator(`.dday.partclosed[data-date="${partYmd}"]`).count() };
   const addCell = page.locator(`.dday[data-date="${closedYmd}"] .dslot.empty.addable`).nth(1);   // 12~14시 칸
   out.gridAddLabel = await addCell.getAttribute('aria-label');
-  await addCell.click(); await page.waitForTimeout(400);
+  await addCell.click(); await page.waitForTimeout(300); await page.click('.dayclose .dc-add'); await page.waitForTimeout(400);   // 43차: 빈 칸 → 시간대 창 → "이 시간대로 신청 추가"
   out.gridAddFormPlace = await page.locator(`.dday[data-date="${closedYmd}"] form.narrow`).count();   // 29차: 폼이 그 날 행 아래에 열림
   out.gridAddForm = { title: await page.textContent('form.narrow h3').then(x => x.replace(/\s+/g, ' ')), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=dtime]:checked, form.narrow input[name=time]:checked').catch(() => null),   // 29차: 추가는 직접 입력 모드(dtime)가 기본
     closedNote: await page.textContent('form.narrow .slot-closed').catch(() => null), inView: await page.locator('form.narrow').evaluate(el => el.getBoundingClientRect().top >= -5 && el.getBoundingClientRect().top < window.innerHeight) };
   await page.click('form.narrow button:has-text("취소")'); await page.waitForTimeout(200);
+  // 43차(v22): 시간대별 접수 중지 — 빈 시간대 칸을 누르면 창(그 시간대만 중지: 전체 단지/단지별 + "이 시간대로 신청 추가"). 전체 단지로 막으면 칸 "중지", 단지만 막으면 "일부 중지".
+  //  신청 페이지는 그 시간대만 "중지"(선택 불가), 날짜 칩은 그대로 열림. 서버(목업) closed_slots · 접수 거절. 설정 카드의 시간대 select 로도 추가·해제
+  const sd43 = new Date(pd); do { sd43.setDate(sd43.getDate() + 1); } while (sd43.getDay() === 0 || sd43.getDay() === 6 || hol[fmt(sd43)] || fmt(sd43) === ymd);
+  const slotYmd = fmt(sd43), SLOT = '12:00~14:00';
+  await gotoDay(slotYmd);
+  const slotCell = () => page.locator(`.dday[data-date="${slotYmd}"] .dslot.empty`).nth(1);   // 12~14시 칸
+  out.slotCell = { label: (await slotCell().getAttribute('aria-label')).replace(/^\S+ /, ''), title: await slotCell().getAttribute('title') };
+  await slotCell().click(); await page.waitForTimeout(300);
+  out.slotSheet = { title: (await page.textContent('.dayclose .dc-head b')).replace(/\d+-\d+-\d+\([월화수목금토일]\)/, 'DATE'), add: await page.locator('.dayclose .dc-add').count(), opts: await page.locator('.dayclose .dc-opt span').allTextContents(), checked: await page.locator('.dayclose .dc-opt input:checked').count() };
+  await page.click('.dayclose .dc-add'); await page.waitForTimeout(400);   // "이 시간대로 신청 추가" → 창 닫히고 그 날 행 아래 추가 폼(날짜·시간 채워짐)
+  out.slotAddForm = { sheet: await page.locator('.dayclose').count(), form: await page.locator(`.dday[data-date="${slotYmd}"] form.narrow`).count(), time: await page.inputValue('form.narrow input[name=dtime]:checked').catch(() => null) };
+  await page.click('form.narrow button:has-text("취소")'); await page.waitForTimeout(200);
+  await slotCell().click(); await page.waitForTimeout(300);
+  await page.check('.dayclose .dc-opt.all input'); await page.fill('.dayclose .dc-reason', '점심'); await page.click('.dayclose button[type=submit]'); await page.waitForTimeout(500);
+  out.slotClosedAll = { toast: cmask(await toastNow()), cell: await slotCell().evaluate(b => ({ cls: b.className, mark: b.querySelector('.u').textContent, label: b.getAttribute('aria-label').replace(/^\S+ /, '') })),
+    line: await page.locator(`.dday[data-date="${slotYmd}"] .dslotline`).textContent().catch(() => null), dayClosed: await page.locator(`.dday.closed[data-date="${slotYmd}"], .dday.partclosed[data-date="${slotYmd}"]`).count(), dateBtn: (await page.getAttribute(`.dday[data-date="${slotYmd}"] button.ddate.act`, 'aria-label')).split('현재 ')[1] };
+  if (shots) { await page.locator(`.dday[data-date="${slotYmd}"]`).scrollIntoViewIfNeeded(); await shot('18-grid-slot-closed'); }
+  out.slotApi = await page.evaluate(async ([d, t, a]) => {
+    const A = window.__mockApi; const st = await A.getSlotStatus(d, a);
+    const sub = (time, ho) => A.submitPublicRequest({ name: '', phone: '010-9090-' + ho, addr: a + ' 909동 ' + ho + '호', wish: d + ' ' + time, extras: '평형·가격: 25평형(300,000원)' }).then(id => ({ ok: id })).catch(e => ({ err: e.message }));
+    const r1 = await sub(t, '1201'); const r2 = await sub('9:00~11:00', '1202'); if (r2.ok) await A.deleteRequest(r2.ok);
+    return { closed: st.closed, closedSlots: st.closed_slots, submitClosed: r1.err ?? 'accepted', submitOther: r2.ok ? 'accepted' : r2.err, dayList: (await A.publicClosedDays(a)).some(c => c.day === d),
+      rows: (await A.listClosedDays()).filter(c => c.day === d).map(c => (c.apt || '전체') + '|' + c.slot + '|' + c.reason) };
+  }, [slotYmd, SLOT, IN]);
+  // 창을 다시 열면 전체 단지 체크·사유 → 전체를 풀고 인덕원만 → "일부 중지"(테스트아파트는 그 시간대 접수 가능)
+  await slotCell().click(); await page.waitForTimeout(300);
+  out.slotReopen = { checked: await page.locator('.dayclose .dc-opt input:checked').evaluateAll(xs => xs.map(x => x.getAttribute('aria-label') || '전체')), reason: await page.inputValue('.dayclose .dc-reason'), btn: await page.locator('.dayclose button[type=submit]').evaluate(b => b.textContent + (b.disabled ? ' (disabled)' : '')) };
+  await page.uncheck('.dayclose .dc-opt.all input'); await page.check(`.dayclose .dc-opt input[aria-label="${IN}"]`); await page.click('.dayclose button[type=submit]'); await page.waitForTimeout(500);
+  out.slotPart = { cell: await slotCell().evaluate(b => ({ cls: b.className.split(' ').filter(c => c.startsWith('slot')).join(' '), mark: b.querySelector('.u').textContent })), line: await page.locator(`.dday[data-date="${slotYmd}"] .dslotline`).textContent().catch(() => null),
+    api: await page.evaluate(([d, t]) => Promise.all([window.__mockApi.getSlotStatus(d, '인덕원센트럴자이아파트'), window.__mockApi.getSlotStatus(d, '테스트아파트')]).then(([a, b]) => ({ main: !!a.closed_slots?.[t], other: !!b.closed_slots?.[t] })), [slotYmd, SLOT]) };
+  // 신청 페이지: 그 날 칩은 열려 있고, 12~14시만 "중지"·선택 불가
+  await page.goto(base + '/#/apply'); await page.waitForTimeout(600);
+  await page.selectOption('select.aptsel', IN).catch(() => null); await page.waitForTimeout(200);
+  await page.fill('.unitwrap input.dong', '303'); await page.fill('.unitwrap input.ho', '303'); await page.fill('.phonewrap input', '30303030'); await page.click('.opt:has-text("25평형")'); await page.click('button[type=submit]'); await page.waitForTimeout(500);
+  out.slotApply = { chip: await page.locator(`.datestrip .day[aria-label="${slotYmd}"]`).evaluate(b => ({ closed: b.classList.contains('closed'), disabled: b.disabled })) };
+  await page.click(`.datestrip .day[aria-label="${slotYmd}"]`); await page.waitForTimeout(400);
+  out.slotApply.opts = await page.locator('.opt:has(input[name=time])').evaluateAll(ls => ls.map(l => l.querySelector('span').textContent + ':' + (l.querySelector('.slot-tag')?.textContent ?? '') + (l.querySelector('input').disabled ? ' (disabled)' : '') + (l.classList.contains('slotoff') ? ' slotoff' : '')));
+  out.slotApply.msg = await page.locator('.slot-closed').count();   // 날짜 전체 안내는 없음
+  if (shots) await shot('19-apply-slot-closed');
+  // 설정 카드: 시간대 select 로 다른 날 15~17시(전체 단지) 추가 → 목록 태그 → 하루 전체로 막으면 그 시간대 줄은 정리 → 다시 받기
+  await page.goto(base + '/#/settings'); await page.waitForTimeout(500);
+  out.slotSelect = await page.locator('.closedform select[aria-label="중지할 시간대"] option').allTextContents();
+  await page.fill('.closedform input[aria-label="중지할 날짜"]', slotYmd); await page.selectOption('.closedform select[aria-label="중지할 시간대"]', '15:00~17:00'); await page.click('.closedform button:has-text("접수 중지")'); await page.waitForTimeout(400);
+  out.slotCardAdd = { toast: cmask(await toastNow()), rows: await page.locator('.closedlist .tech.closed').evaluateAll(rs => rs.map(r => r.dataset.day.slice(5) + '|' + r.dataset.apt + '|' + r.dataset.slot + '|' + [...r.querySelectorAll('.ctag')].map(x => x.textContent).join(','))) };
+  await page.waitForTimeout(2100);
+  await page.fill('.closedform input[aria-label="중지할 날짜"]', slotYmd); await page.selectOption('.closedform select[aria-label="중지할 시간대"]', ''); await page.click('.closedform button:has-text("접수 중지")'); await page.waitForTimeout(400);   // 같은 날 하루 전체(전체 단지) → 시간대 줄 2개 정리
+  out.slotCardAllDay = { toast: cmask(await toastNow()), rows: await page.evaluate(d => window.__mockApi.listClosedDays().then(l => l.filter(c => c.day === d).map(c => (c.apt || '전체') + '|' + c.slot)), slotYmd) };
+  await page.click(`.closedlist .tech.closed[data-day="${slotYmd}"][data-slot=""] button:has-text("다시 받기")`); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("다시 받기")'); await page.waitForTimeout(400);
+  out.slotCleanup = await page.evaluate(d => window.__mockApi.listClosedDays().then(l => l.filter(c => c.day === d).length), slotYmd);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(500);
   out.techDateBtn = null;   // 기사 화면은 아래 10단계 뒤에 별도 확인 없음(관리자 전용 prop) — 코드에서 admin 조건
   await backToThisWeek();
   out.closedStatus = await page.evaluate(d => window.__mockApi.getSlotStatus(d).then(s => s.closed), closedYmd);

@@ -196,8 +196,9 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
   // 41차: 고객 화면에서 오늘(또는 지난 날짜)을 고르면 서버 응답과 무관하게 접수 불가로 표시(v21 SQL 실행 전에도 막힘)
   if (enforce && status && !status.closed && /^\d{4}-\d{2}-\d{2}$/.test(f.date) && f.date <= today()) status = { ...status, closed: SAME_DAY_MSG, same_day: true };
   const full = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
+  const slotOff = (t: string) => status?.closed_slots?.[t] ?? null;   // v22: 그 시간대만 접수 중지(사유)
   const left = (t: string) => status && !status.closed ? Math.max(0, status.capacity - (status.slots[t] ?? 0)) : null;
-  const blocked = (t: string) => enforce && (!!status?.closed || full(t));
+  const blocked = (t: string) => enforce && (!!status?.closed || full(t) || !!slotOff(t));
   // 고객 화면: 꽉 찬 시간대가 선택돼 있으면 해제
   useEffect(() => { if (enforce && f.time && blocked(f.time)) set('time', ''); }, [status]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -274,18 +275,18 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
         </div>
         {status?.closed
           ? <div className="slot-closed">{status.closed}{!enforce && status.short_staff && ' (출동 가능 기사 부족 — 휴가)'}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
-          : <p className="note">{enforce ? '당일·' : ''}주말·공휴일·회색 날짜는 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대</p>}
+          : <p className="note">{enforce ? '당일·' : ''}주말·공휴일·회색 날짜는 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대{!enforce && status?.closed_slots && Object.keys(status.closed_slots).length > 0 && ` · 접수 중지 시간대 ${Object.keys(status.closed_slots).join(', ')} (관리자는 그대로 저장 가능)`}</p>}
       </div>
       <fieldset className="field opts">
         <legend>받으실 시간 <span className="req-mark">*</span>{statusBusy && <span className="note" style={{ display: 'inline', marginLeft: 6 }}>현황 확인 중…</span>}</legend>
         <div className="optgrid two">
           {TIMES.map(t => {
-            const off = blocked(t); const isFull = !!status?.closed || full(t);
+            const off = blocked(t); const isFull = !!status?.closed || full(t); const so = slotOff(t);
             return (
-              <label key={t} className={'opt' + (f.time === t ? ' on' : '') + (off ? ' off' : '')}>
+              <label key={t} className={'opt' + (f.time === t ? ' on' : '') + (off ? ' off' : '') + (so ? ' slotoff' : '')} title={so ?? undefined}>
                 <input type="radio" name="time" value={t} checked={f.time === t} disabled={off} onChange={() => set('time', t)} />
                 <span>{t}</span>
-                {status && !status.closed && <span className={'slot-tag' + (isFull ? ' full' : '')}>{isFull ? '마감' : status.capacity === 1 ? '가능' : `잔여 ${left(t)}`}</span>}
+                {status && !status.closed && <span className={'slot-tag' + (isFull || so ? ' full' : '')}>{so ? '중지' : isFull ? '마감' : status.capacity === 1 ? '가능' : `잔여 ${left(t)}`}</span>}
               </label>
             );
           })}

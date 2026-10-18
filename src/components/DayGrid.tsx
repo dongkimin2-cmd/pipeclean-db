@@ -36,6 +36,7 @@ export interface DayGridProps {
   holidays?: Record<string, string>;    // { 'YYYY-MM-DD': 이름 } — 주말과 함께 행에서 항상 제외. 그 날짜의 신청은 아래 "주말·공휴일 접수" 묶음에 표시
   closed?: Record<string, string>;      // 접수 중지일 { 'YYYY-MM-DD': 사유 } (v15, 22차) — 행은 남기고 날짜 박스에 "중지" 표시(기존 신청은 그대로 보임)
   partClosed?: Record<string, string[]>;   // 40차(v20): 일부 단지만 접수 중지인 날 { 'YYYY-MM-DD': [단지명…] } — 날짜 박스에 "일부 중지" + 행 아래 한 줄(행 빗금은 없음)
+  slotClosed?: Record<string, { all: boolean; apts: string[] }>;   // 43차(v22): 시간대 중지 { 'YYYY-MM-DD|12:00~14:00': { all: 전체 단지, apts: 단지별 } } — 빈 칸에 "중지"/"일부 중지", 행 아래 한 줄
   onDateClick?: (d: string) => void;    // 23차(관리자): 날짜 박스를 누르면 그 날 접수 중지 설정(40차: 단지 선택 창) (오늘 이후 행만). 42차: 내 일정에서는 그 날을 내 휴가로 등록·취소
   dateMark?: (d: string) => string | null;   // 42차: 날짜 박스에 붙일 표시(내 일정의 "휴가") — 있으면 행에 .myvac
   dateAria?: (d: string, md: string) => string;   // 42차: 날짜 버튼의 aria-label(안 주면 접수 중지 설정 문구)
@@ -59,7 +60,7 @@ export function MonthNav({ offset, setOffset, className = '' }: { offset: number
   );
 }
 
-export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, partClosed = {}, onDateClick, dateMark, dateAria, dateTitle, onEmptyClick, rowExtra, dayNote, nav = true }: DayGridProps) {
+export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holidays = {}, closed = {}, partClosed = {}, slotClosed = {}, onDateClick, dateMark, dateAria, dateTitle, onEmptyClick, rowExtra, dayNote, nav = true }: DayGridProps) {
   const t0 = today();
   const mStart = monthStart(t0, offset), end = monthEnd(mStart);   // 달의 1일 ~ 말일
   const start = offset === 0 ? t0 : mStart;                          // 이번 달은 오늘부터(지난 날짜 숨김)
@@ -108,6 +109,8 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
     const act = d >= t0 && !cls.includes('past');   // 지난 날짜 행은 관리자 동작 없음
     const vn = act && dayNote ? dayNote(d) : null;
     const part = !(d in closed) && partClosed[d]?.length ? partClosed[d] : null;   // 일부 단지만 중지
+    const sc = (T: string) => slotClosed[d + '|' + T];   // 43차: 그 시간대 중지(전체/단지별)
+    const slotLines = !(d in closed) ? TIMES.filter(T => sc(T)).map(T => `${shortTime(T)} ${sc(T)!.all ? '전체' : sc(T)!.apts.map(n => n.replace(/아파트$/, '')).join(', ')}`) : [];
     const mark = dateMark ? dateMark(d) : null;
     const dateInner = <><b>{md(d)}</b><small>({dow(d)})</small>{isToday && <em>오늘</em>}{d in closed ? <em className="lock">중지</em> : part && <em className="lock part">일부 중지</em>}{mark && <em className="vac">{mark}</em>}</>;
     return (
@@ -126,12 +129,15 @@ export function DayGrid({ items, open, onToggle, detail, offset, setOffset, holi
               <div key={T} className="dcell">{cells[i].map(r => <SlotBtn key={r.id} r={r} label={shortTime(T)} apt={multiApt} on={open === r.id} onClick={() => onToggle(r.id)} />)}</div>
             ) : (
               onEmptyClick && act
-                ? <button key={T} type="button" className="dslot empty addable" onClick={() => onEmptyClick(d, T)} aria-label={`${md(d)} ${shortTime(T)} 신청 추가`} title="누르면 이 시간대로 신청 추가"><span className="t">{shortTime(T)}</span><span className="u plus">＋</span></button>
-                : <div key={T} className="dslot empty"><span className="t">{shortTime(T)}</span>{!free && <span className="u">—</span>}</div>
+                ? <button key={T} type="button" className={'dslot empty addable' + (sc(T) ? (sc(T)!.all ? ' slotclosed' : ' slotpart') : '')} onClick={() => onEmptyClick(d, T)}
+                    aria-label={`${md(d)} ${shortTime(T)} ${sc(T) ? (sc(T)!.all ? '접수 중지 — ' : '일부 단지 중지 — ') : ''}신청 추가·접수 중지`} title={sc(T) ? '접수 중지 시간대 — 누르면 설정 변경' : '누르면 이 시간대로 신청 추가 또는 접수 중지'}>
+                    <span className="t">{shortTime(T)}</span><span className="u plus">{sc(T) ? (sc(T)!.all ? '중지' : '일부 중지') : '＋'}</span></button>
+                : <div key={T} className={'dslot empty' + (sc(T) ? (sc(T)!.all ? ' slotclosed' : ' slotpart') : '')}><span className="t">{shortTime(T)}</span>{sc(T) ? <span className="u plus">{sc(T)!.all ? '중지' : '일부 중지'}</span> : !free && <span className="u">—</span>}</div>
             ))}
           </div>
         </div>
         {part && <div className="dvac block dpart">접수 중지 {part.map(n => n.replace(/아파트$/, '')).join(', ')}</div>}
+        {slotLines.length > 0 && <div className="dvac block dpart dslotline">시간대 접수 중지 · {slotLines.join(' · ')}</div>}
         {vn && <div className={'dvac' + (vn.block ? ' block' : '')}>{vn.text}</div>}
         {rest.map(r => <NoSlotBtn key={r.id} r={r} on={open === r.id} onClick={() => onToggle(r.id)} />)}
         {TIMES.map((T, i) => openGroup === d + '|' + T && cells[i].length > 1 && sameAptClash(cells[i]) && (

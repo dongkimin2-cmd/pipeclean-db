@@ -47,7 +47,8 @@ export const teamLabel = (r: { assignee_name: string | null; assignee2_name?: st
 
 /** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일, staff = 출동 가능 기사 부족(휴가 — v21 부터 단지 구분 없이 전체 기사 기준, 신청 페이지용) */
 /** apt (v20, 40차): 접수 중지 범위 — '' (또는 없음) = 전체 단지, 단지명 = 그 단지만. 관리자 목록(listClosedDays)에만 들어 있음 */
-export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' | 'staff'; apt?: string }
+/** slot (v22, 43차): '' (또는 없음) = 하루 전체, '12:00~14:00' 같은 시간대 = 그 시간대만 접수 중지 */
+export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'closed' | 'staff'; apt?: string; slot?: string }
 
 /** 기사 휴가 (v19, 32차) — 기간(start_day~end_day, 하루면 같은 날). 기사 본인(내 정보)·관리자(기사 관리)가 입력 */
 export interface Vacation { id: string; tech_id: string; start_day: string; end_day: string; note: string; created_at: string }
@@ -137,6 +138,7 @@ export interface SlotStatus {
   slots: Record<string, number>;   // "9:00~11:00": 현재 접수 건수
   short_staff?: boolean;           // v19: 출동 가능 기사 부족(휴가)으로 마감 — 고객 문구는 "마감", 관리자 폼에서만 사유 표시 (v21: 전체 기사 기준)
   same_day?: boolean;              // v21(41차): 당일(오늘) — 신청 페이지는 당일 접수를 받지 않음
+  closed_slots?: Record<string, string>;   // v22(43차): 접수 중지된 시간대 { "12:00~14:00": 사유 } — 그 시간대만 선택 불가
 }
 
 export interface RequestInput {
@@ -185,8 +187,8 @@ export interface Api {
   listHolidays(): Promise<Record<string, string>>;      // 공휴일 { 'YYYY-MM-DD': 이름 } — 승인 사용자(v13). 신청 목록 격자에서 공휴일 행 숨김
   // 접수 중지일 (v15, 22차) — 관리자가 하루씩 잠금. 격자에는 행이 남고 "접수 중지" 표시
   listClosedDays(): Promise<ClosedDay[]>;               // 승인 사용자: 전체(지난 날짜 포함, 화면에서 오늘 이후만 표시)
-  addClosedDay(day: string, reason: string, apt?: string): Promise<void>;   // 관리자 (같은 날짜·같은 범위면 사유 덮어씀). apt '' = 전체 단지, 단지명 = 그 단지만(v20)
-  removeClosedDay(day: string, apt?: string): Promise<void>;                // 관리자 — 그 날짜의 그 범위 한 줄만 지움
+  addClosedDay(day: string, reason: string, apt?: string, slot?: string): Promise<void>;   // 관리자 (같은 날짜·같은 범위면 사유 덮어씀). apt '' = 전체 단지, 단지명 = 그 단지만(v20). slot '' = 하루 전체, 시간대 = 그 시간대만(v22)
+  removeClosedDay(day: string, apt?: string, slot?: string): Promise<void>;                // 관리자 — 그 날짜·범위·시간대 한 줄만 지움
   publicClosedDays(apt?: string): Promise<ClosedDay[]>; // 로그인 없이: 오늘부터 60일의 공휴일+접수 중지일+기사 부족일(kind 'staff', v21 부터 단지와 무관) — 신청 페이지 날짜 칩 회색. apt 를 주면 그 단지만 막은 중지일도 포함
   // 기사 휴가 (v19, 32차) — 승인 사용자는 전체 읽기, 쓰기는 본인 것 또는 관리자
   listVacations(): Promise<Vacation[]>;                  // 지난달 1일 이후에 끝나는 휴가 전부(시작일순)

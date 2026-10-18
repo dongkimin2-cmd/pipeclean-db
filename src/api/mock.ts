@@ -7,9 +7,11 @@ import { EMPTY_APT_INFO, crewShort, type Apartment, type Api, type Profile, type
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 // 목업 접수 중지일(v15) — 처음엔 없음, 설정 탭에서 추가
-let closedDays: { day: string; apt: string; reason: string }[] = [];   // v20: apt '' = 전체 단지
-/** 그 날 그 단지에 걸리는 중지 한 줄 — 전체 단지 중지가 우선 (서버 day_closed_reason 과 같은 규칙) */
-const closedFor = (day: string, apt?: string) => closedDays.filter(c => c.day === day && (c.apt === '' || c.apt === (apt ?? '').trim())).sort((a, b) => a.apt.localeCompare(b.apt))[0];
+let closedDays: { day: string; apt: string; slot: string; reason: string }[] = [];   // v20: apt '' = 전체 단지 · v22: slot '' = 하루 전체, 시간대 = 그 시간대만
+/** 그 날 그 단지에 걸리는 하루 전체 중지 한 줄 — 전체 단지 중지가 우선 (서버 day_closed_reason 과 같은 규칙) */
+const closedFor = (day: string, apt?: string) => closedDays.filter(c => c.day === day && c.slot === '' && (c.apt === '' || c.apt === (apt ?? '').trim())).sort((a, b) => a.apt.localeCompare(b.apt))[0];
+/** 그 날 그 시간대 중지 한 줄 (서버 slot_closed_reason) */
+const slotClosedFor = (day: string, slot: string, apt?: string) => closedDays.filter(c => c.day === day && c.slot === slot && (c.apt === '' || c.apt === (apt ?? '').trim())).sort((a, b) => a.apt.localeCompare(b.apt))[0];
 const HOLIDAYS: Record<string, string> = { '2026-10-03': '개천절', '2026-10-05': '개천절 대체공휴일', '2026-10-09': '한글날', '2026-12-25': '성탄절', '2027-01-01': '신정' };
 const TIMES = ['9:00~11:00', '12:00~14:00', '15:00~17:00'];
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -112,6 +114,7 @@ export function createMockApi(): Api {
       const st = await this.getSlotStatus(input.wish.slice(0, 10), aptOfAddr(input.addr));
       if (st.same_day || input.wish.slice(0, 10) <= todayYmd()) throw new Error('당일 신청은 받지 않습니다. 내일 이후 날짜를 선택해 주세요');   // v21
       if (st.closed) throw new Error(st.closed);
+      if (st.closed_slots?.[input.wish.slice(11)]) throw new Error(input.wish.slice(11) + ' ' + st.closed_slots[input.wish.slice(11)]);   // v22
       if ((st.slots[input.wish.slice(11)] ?? 0) >= st.capacity) throw new Error(input.wish + '는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요');
       const r: Request = { id: 'q' + uid(), source: 'web', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null };
       requests.unshift(r); emitReq(); return delay(r.id);
@@ -124,17 +127,21 @@ export function createMockApi(): Api {
       const sameDay = day === todayYmd();   // v21: 당일은 신청 페이지에서 접수 불가(주말·공휴일·중지일 사유가 있으면 그쪽 우선)
       const slots: Record<string, number> = {};
       // v18: apt 를 주면 그 단지 건만 셈 — 다른 단지끼리는 같은 시간대에 겹쳐도 됨
-      for (const t of TIMES) slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t && (!apt || aptOfAddr(r.addr) === apt)).length;
-      return delay({ closed: closed ?? (sameDay ? '당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요' : short ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: short, same_day: sameDay });
+      const closed_slots: Record<string, string> = {};
+      for (const t of TIMES) {
+        slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t && (!apt || aptOfAddr(r.addr) === apt)).length;
+        const sc = slotClosedFor(day, t, apt); if (sc) closed_slots[t] = '이 시간대는 접수를 받지 않습니다' + (sc.reason ? ` (${sc.reason})` : '');   // v22
+      }
+      return delay({ closed: closed ?? (sameDay ? '당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요' : short ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: short, same_day: sameDay, closed_slots });
     },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
 
     async listApartments() { return delay(apartments.filter(a => a.active).map(a => ({ name: a.name, sizes: a.sizes }))); },
     async listHolidays() { return delay({ ...HOLIDAYS }); },
-    async listClosedDays() { return delay([...closedDays].sort((a, b) => a.day.localeCompare(b.day) || a.apt.localeCompare(b.apt)).map(c => ({ ...c, kind: 'closed' as const }))); },
-    async addClosedDay(day, reason, apt = '') { closedDays = [...closedDays.filter(c => !(c.day === day && c.apt === apt)), { day, apt, reason }]; await delay(undefined); },
-    async removeClosedDay(day, apt = '') { closedDays = closedDays.filter(c => !(c.day === day && c.apt === apt)); await delay(undefined); },
+    async listClosedDays() { return delay([...closedDays].sort((a, b) => a.day.localeCompare(b.day) || a.apt.localeCompare(b.apt) || a.slot.localeCompare(b.slot)).map(c => ({ ...c, kind: 'closed' as const }))); },
+    async addClosedDay(day, reason, apt = '', slot = '') { closedDays = [...closedDays.filter(c => !(c.day === day && c.apt === apt && c.slot === slot)), { day, apt, slot, reason }]; await delay(undefined); },
+    async removeClosedDay(day, apt = '', slot = '') { closedDays = closedDays.filter(c => !(c.day === day && c.apt === apt && c.slot === slot)); await delay(undefined); },
     async publicClosedDays(apt) {
       const t = new Date(); t.setHours(0, 0, 0, 0); const end = new Date(t.getTime() + 60 * 86400000);
       const inRange = (d: string) => { const x = new Date(d + 'T00:00:00'); return x >= t && x <= end; };
