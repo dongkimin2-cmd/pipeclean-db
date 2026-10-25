@@ -170,6 +170,16 @@ export function createMockApi(): Api {
     async deleteApartment(id) { const i = apartments.findIndex(x => x.id === id && !x.active); if (i >= 0) apartments.splice(i, 1); },
     async listProfiles() { return delay([...profiles]); },
     async setProfile(id, patch) { const p = profiles.find(x => x.id === id); if (p) Object.assign(p, patch); if (me?.id === id) { me = { ...me!, ...patch }; emit(); } },
+    async adminDeleteUser(id) {
+      if (!me || me.role !== 'admin') throw new Error('관리자만 할 수 있습니다');
+      if (id === me.id) throw new Error('내 계정은 삭제할 수 없습니다');
+      const p = profiles.find(x => x.id === id); if (!p) throw new Error('계정을 찾을 수 없습니다');
+      if (p.role === 'admin') throw new Error('다른 관리자 계정은 삭제할 수 없습니다');
+      if (requests.some(r => !r.deleted_at && r.status === '출동중' && (r.assignee_id === id || r.assignee2_id === id))) throw new Error('출동 중인 건이 있어 삭제할 수 없습니다. 완료 후 다시 시도하세요');
+      profiles.splice(profiles.indexOf(p), 1); vacations = vacations.filter(v => v.tech_id !== id);
+      requests = requests.map(r => ({ ...r, assignee_id: r.assignee_id === id ? null : r.assignee_id, assignee2_id: r.assignee2_id === id ? null : r.assignee2_id }));   // on delete set null — 이름은 남음
+      emitReq(); await delay(undefined);
+    },
     async adminUpdateAuth(id, patch) { const p = profiles.find(x => x.id === id); if (p && patch.email) p.email = patch.email; },
   };
   (window as unknown as { __mockApi: Api }).__mockApi = apiObj;   // 테스트 자동화용

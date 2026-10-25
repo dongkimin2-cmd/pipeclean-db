@@ -445,6 +445,21 @@ const base = process.argv[2];
   await page.click('.acctedit button[type=submit]'); await page.waitForTimeout(200); out.editPwErr = await page.textContent('.acctedit .err').catch(() => null);
   await page.fill('.acctedit input[aria-label="새 비밀번호"]', ''); await page.click('.acctedit button[type=submit]'); await page.waitForTimeout(400);
   out.techsAfterEdit = await page.locator('.techlist .tname').allTextContents();
+  // 8-1-1. 44차: "차단" → "삭제". 출동 중인 기사(김성동)는 거절 · 임시 가입 계정(승인 대기)을 삭제하면 목록에서 사라짐 · 본인·관리자는 서버(목업)가 거절
+  out.blockBtnGone = await page.locator('.techlist button:has-text("차단")').count();
+  out.delBtns = { tech: await page.locator('.techlist .tech:has-text("수정된기사") button:has-text("삭제")').count(), admin: await page.locator('.techlist .tech:has(.trole.admin) button:has-text("삭제")').count(), wait: await page.locator('.techlist .tech.wait button:has-text("삭제")').count() };
+  await page.locator('.techlist .tech:has-text("김성동") button:has-text("삭제")').click(); await page.waitForTimeout(200);
+  out.delBusy = { toast: await toastNow(), modal: await page.locator('.modal').count() };
+  await page.evaluate(async () => { await window.__mockApi.signUp('temp@gmail.com', 'x', '임시기사', '010-1234-0000'); window.__mockLogin('admin'); });   // 승인 대기 계정 하나 추가(가입 → 관리자로 복귀)
+  await page.waitForTimeout(500); await page.goto(base + '/#/settings'); await page.waitForTimeout(300); await page.goto(base + '/#/techs'); await page.waitForTimeout(500);   // 다른 탭을 거쳐 목록 다시 불러오기
+  const tmpRow = page.locator('.techlist .tech:has-text("임시기사")');
+  out.delWaitRow = { rows: await tmpRow.count(), wait: await tmpRow.evaluate(el => el.classList.contains('wait')) };
+  await tmpRow.locator('button:has-text("삭제")').click(); await page.waitForTimeout(200);
+  out.delConfirm = (await modalText())?.replace(/\s+/g, ' ');
+  await page.click('.modal .sheet button:has-text("취소")'); await page.waitForTimeout(200); out.delCancelled = await tmpRow.count();
+  await tmpRow.locator('button:has-text("삭제")').click(); await page.waitForTimeout(200); await page.click('.modal .sheet .btn.danger'); await page.waitForTimeout(500);
+  out.delDone = { toast: await toastNow(), rows: await tmpRow.count(), names: await page.locator('.techlist .tname').allTextContents().then(l => l.map(x => x.trim())) };
+  out.delDenied = await page.evaluate(() => Promise.all([window.__mockApi.adminDeleteUser('u-admin').then(() => 'ok').catch(e => e.message), window.__mockApi.adminDeleteUser('u-kim').then(() => 'ok').catch(e => e.message), window.__mockApi.adminDeleteUser('nope').then(() => 'ok').catch(e => e.message)]));
   // 8-2. 내 정보: 관리자 본인 이름 바꾸기 → 헤더에 반영
   await page.click('.userchip button:has-text("내 정보")'); await page.waitForTimeout(300);
   out.meHash = page.url().split('#')[1]; out.meEmailType = await page.locator('.acctform input[type=email]').count();

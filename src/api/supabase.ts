@@ -181,6 +181,11 @@ export function createSupabaseApi(): Api {
     async setProfile(id, patch) {
       const { error } = await sb.from('profiles').update(patch).eq('id', id); fail(error);
     },
+    async adminDeleteUser(id) {
+      const { error } = await sb.rpc('admin_delete_user', { uid: id });
+      if (error && /PGRST202|42883/.test(error.code ?? '')) throw new Error('계정 삭제는 Supabase 에서 migration-v23 SQL 을 먼저 실행해야 합니다');
+      fail(error);
+    },
     async adminUpdateAuth(id, patch) {
       const { error } = await sb.rpc('admin_update_user', { uid: id, new_email: patch.email ?? null, new_password: patch.password ?? null }); fail(error);
     },

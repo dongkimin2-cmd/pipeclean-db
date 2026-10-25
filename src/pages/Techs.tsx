@@ -10,7 +10,7 @@ import { fmtTs, telHref, today } from '../lib/format';
 import type { Profile } from '../lib/types';
 import { useUi } from '../lib/ui';
 
-/** 관리자: 기사 계정 승인·역할 관리 */
+/** 관리자: 기사 계정 승인·역할 관리. 44차: "차단"(승인 대기로 되돌림) → "삭제"(계정 자체를 지움, 기록의 이름은 남음) — 승인 대기 계정도 삭제(가입 거절) 가능 */
 export default function Techs() {
   const me = useMe();
   const { toast, confirm } = useUi();
@@ -33,6 +33,14 @@ export default function Techs() {
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
   /** 관리자가 다른 기사 계정을 고침 — 이름·연락처는 profiles, 이메일·비밀번호는 서버 함수 */
+  /** 44차: 계정 삭제 — 본인·다른 관리자·출동 중인 기사는 서버가 거절. 지정된 미완료 일정은 담당이 풀려 신청 목록에서 다시 지정해야 함 */
+  async function remove(p: Profile) {
+    const b = busyOf(p); if (b) return toast(`${p.name} 기사는 출동 중인 건이 ${b}건 있어 삭제할 수 없습니다 — 완료 후 다시 시도하세요`);
+    const jobs = requests.filter(r => r.status === '접수완료' && (r.assignee_id === p.id || r.assignee2_id === p.id)).length;
+    if (!await confirm(`${p.name} 계정을 삭제할까요?\n삭제하면 더 이상 로그인할 수 없고 되돌릴 수 없습니다. 완료 기록의 기사 이름은 그대로 남습니다.${jobs ? `\n이 기사에게 지정된 일정 ${jobs}건은 담당이 풀리니 신청 목록에서 다시 지정하세요.` : ''}${p.approved ? '' : '\n(승인 대기 계정 — 가입을 거절합니다)'}`, '삭제')) return;
+    try { await api.adminDeleteUser(p.id); toast(`${p.name} 계정을 삭제했습니다`); await load(); }
+    catch (e) { toast('실패: ' + (e as Error).message); }
+  }
   async function saveOther(p: Profile, patch: AccountPatch) {
     if (busyOf(p)) throw new Error('출동 중인 건이 있어 지금은 수정할 수 없습니다');
     if (patch.name !== undefined || patch.phone !== undefined) await api.setProfile(p.id, { name: patch.name, phone: patch.phone });
@@ -60,12 +68,13 @@ export default function Techs() {
       </div>
       <span className={'trole' + (p.role === 'admin' ? ' admin' : '')}>{p.role === 'admin' ? '관리자' : '기사'}</span>
       {!p.approved && <button className="btn sm" onClick={() => patch(p, { approved: true }, p.name + ' 승인됨')}>승인</button>}
+      {!p.approved && p.id !== me.id && <button className="btn sm danger" onClick={() => remove(p)}>삭제</button>}
       {p.approved && <button className="btn sm ghost vacbtn" onClick={() => { setVacId(vacId === p.id ? null : p.id); setEditId(null); }} aria-expanded={vacId === p.id}>{vacId === p.id ? '닫기' : vacOf(p).length ? `휴가 (${vacOf(p).length})` : '휴가'}</button>}
       {p.id === me.id && <button className="btn sm ghost" onClick={() => go('/me')}>내 정보</button>}
       {p.id !== me.id && p.role !== 'admin' && <button className="btn sm ghost" onClick={() => { const b = busyOf(p); if (b) return toast(`${p.name} 기사는 출동 중인 건이 ${b}건 있어 지금은 수정할 수 없습니다`); setEditId(editId === p.id ? null : p.id); setVacId(null); }}>{editId === p.id ? '닫기' : '수정'}</button>}
       {p.approved && p.id !== me.id && <>
         <button className="btn sm ghost" onClick={() => patch(p, { role: p.role === 'admin' ? 'tech' : 'admin' }, '역할을 변경했습니다')}>{p.role === 'admin' ? '기사로' : '관리자로'}</button>
-        <button className="btn sm danger" onClick={async () => { if (await confirm(`${p.name} 계정의 접근을 차단할까요? 기록은 남습니다.`, '차단')) patch(p, { approved: false }, '차단되었습니다'); }}>차단</button>
+        {p.role !== 'admin' && <button className="btn sm danger" onClick={() => remove(p)}>삭제</button>}
       </>}
     </div>
     {editId === p.id && <div className="sizes-editor acctedit"><div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{p.name} 계정 수정 — 이메일을 바꾸면 그 기사는 새 이메일로 로그인합니다. 비밀번호는 바꿀 때만 입력하세요.</div><AccountForm key={p.id} p={p} onSave={patch2 => saveOther(p, patch2)} onCancel={() => setEditId(null)} /></div>}
@@ -101,7 +110,7 @@ export default function Techs() {
         </>}
         <Pager t={pg} />
       </>}
-      <p className="note">기사는 앱에서 직접 가입하며, 여기서 승인해야 내 일정과 기록 입력을 사용할 수 있습니다. 차단해도 그 기사가 남긴 기록은 유지됩니다. 기사 계정의 이름·연락처·이메일·비밀번호는 "수정" 으로 고칠 수 있고(출동 중인 건이 있는 기사는 완료 후), 관리자 계정은 본인만 "내 정보" 에서 고칩니다. 휴가는 각 기사가 "내 정보" 에서 직접 넣거나 여기 "휴가" 버튼으로 대신 넣을 수 있습니다 — 휴가인 날에는 신청 목록의 기사 지정 목록에 나오지 않고, 승인된 계정(기사 + 관리자) 가운데 출동 가능한 사람이 2명 미만이 되는 날은 모든 단지의 신청 페이지 접수가 막힙니다.</p>
+      <p className="note">기사는 앱에서 직접 가입하며, 여기서 승인해야 내 일정과 기록 입력을 사용할 수 있습니다. "삭제" 는 계정을 완전히 지웁니다(되돌릴 수 없음, 출동 중인 기사는 완료 후) — 그 기사가 남긴 완료 기록의 이름은 유지되고, 지정만 된 일정은 담당이 풀립니다. 다른 관리자 계정은 삭제할 수 없습니다. 기사 계정의 이름·연락처·이메일·비밀번호는 "수정" 으로 고칠 수 있고(출동 중인 건이 있는 기사는 완료 후), 관리자 계정은 본인만 "내 정보" 에서 고칩니다. 휴가는 각 기사가 "내 정보" 에서 직접 넣거나 여기 "휴가" 버튼으로 대신 넣을 수 있습니다 — 휴가인 날에는 신청 목록의 기사 지정 목록에 나오지 않고, 승인된 계정(기사 + 관리자) 가운데 출동 가능한 사람이 2명 미만이 되는 날은 모든 단지의 신청 페이지 접수가 막힙니다.</p>
     </section>
   );
 }
