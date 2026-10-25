@@ -13,7 +13,7 @@ export default function Account() {
   const { requests } = useRequests();
   const vac = useVacations();
   if (!me) return null;
-  // 기사: 출동 중인 건이 있으면 계정 정보를 바꿀 수 없음 (리포트·캘린더에 기사 이름·연락처가 이미 들어감)
+  // 기사: 출동 중인 건이 있으면 계정 정보를 바꿀 수 없음 (리포트에 기사 이름·연락처가 이미 들어감)
   const busy = requests.filter(r => r.status === '출동중' && (r.assignee_id === me.id || r.assignee2_id === me.id || (!r.assignee_id && r.assignee_name === me.name))).length;
 
   async function save(patch: AccountPatch) {

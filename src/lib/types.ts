@@ -36,6 +36,8 @@ export interface Request {
   report_url: string | null;  // 완료 시 구글 드라이브 리포트 폴더 링크
   record: RecordData | null;  // 시공 완료 결과값 (관리자 수정·PDF 재생성용)
   completed_at: string | null; // 처음 완료된 시각 (DB 트리거가 찍고 이후 고정)
+  team_id?: string | null;         // 45차(v24): 자동 배정된 출동 팀(teams.id) — 수동 지정은 null(앱이 정·부로 팀을 알아냄)
+  auto_assigned_at?: string | null; // 45차(v24): 자동 배정 시각(수동 지정은 null)
 }
 
 /** 2인 1조 팀 (v18): lead = 정, sub = 부(선택) */
@@ -44,6 +46,22 @@ export interface Team { lead: { id: string | null; name: string | null }; sub?: 
 /** 담당 표시 "정 김성동 · 부 민동기" (부 없으면 이름만) */
 export const teamLabel = (r: { assignee_name: string | null; assignee2_name?: string | null }) =>
   r.assignee_name ? (r.assignee2_name ? `정 ${r.assignee_name} · 부 ${r.assignee2_name}` : r.assignee_name) : '';
+
+/** 출동 팀 (45차, v24) — 기사 관리 탭에서 2인씩(정 lead_id · 부 sub_id, 부는 선택) 묶음. 한 기사는 한 팀에만.
+ *  단지별 우선순위(Apartment.team_priority)에 따라 신청 페이지 접수가 자동 배정됨 */
+export interface TeamRow { id: string; name: string; lead_id: string | null; sub_id: string | null; sort: number; created_at: string }
+/** 신청 건의 팀 — 자동 배정은 team_id, 수동 지정은 정 기사(또는 부)가 들어 있는 팀. 없으면 null */
+export const teamOfRequest = (r: { team_id?: string | null; assignee_id: string | null; assignee2_id?: string | null }, teams: TeamRow[]) =>
+  (r.team_id && teams.find(t => t.id === r.team_id))
+  || (r.assignee_id && teams.find(t => t.lead_id === r.assignee_id || t.sub_id === r.assignee_id))
+  || (r.assignee2_id && teams.find(t => t.lead_id === r.assignee2_id || t.sub_id === r.assignee2_id)) || null;
+/** 단지의 팀 순서 — team_priority 에 있는 팀 먼저(그 순서), 나머지는 sort 순 (서버 auto_assign_request 와 같은 순서) */
+export const teamOrderFor = (teams: TeamRow[], priority: string[] | null | undefined) => {
+  const p = priority ?? [];
+  return [...teams].sort((a, b) => { const ia = p.indexOf(a.id), ib = p.indexOf(b.id); const ka = ia < 0 ? 1e9 : ia, kb = ib < 0 ? 1e9 : ib; return ka - kb || a.sort - b.sort || a.name.localeCompare(b.name, 'ko'); });
+};
+/** 자동 배정 결과 (서버 admin_auto_assign / mock) */
+export interface AutoAssignResult { assigned: boolean; team_id?: string; team_name?: string; lead?: string | null; sub?: string | null; reason?: string }
 
 /** 접수 불가일 한 줄 (v15). kind: holiday = 공휴일 표, closed = 관리자 접수 중지일, staff = 출동 가능 기사 부족(휴가 — v21 부터 단지 구분 없이 전체 기사 기준, 신청 페이지용) */
 /** apt (v20, 40차): 접수 중지 범위 — '' (또는 없음) = 전체 단지, 단지명 = 그 단지만. 관리자 목록(listClosedDays)에만 들어 있음 */
@@ -101,7 +119,7 @@ export const sizeLabels = (o: SizeOption) => hasHeat(o) ? [`${o.size} 난방배�
 export interface ApartmentInfo { address: string; households: number | null; built_year: number | null; heating: string; ad_cost: number }
 export const HEATINGS = ['개별난방', '지역난방', '중앙난방'];
 export const EMPTY_APT_INFO: ApartmentInfo = { address: '', households: null, built_year: null, heating: '', ad_cost: 0 };
-export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string }   // 41차: 단지별 담당 기사(tech_ids, v18)는 쓰지 않음 — DB 열은 남아 있지만 앱은 읽지도 쓰지도 않음
+export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string; team_priority?: string[] | null }   // 41차: 단지별 담당 기사(tech_ids, v18)는 쓰지 않음 — DB 열은 남아 있지만 앱은 읽지도 쓰지도 않음. 45차(v24): team_priority = 자동 배정 팀 우선순위(teams.id, 앞이 우선)
 export interface ApartmentPublic { name: string; sizes: SizeOption[] }
 
 /** 사진 슬롯: 계통(s=수도, h=난방) × 녹물(dirty)/깨끗한 물(clean) */
@@ -139,6 +157,8 @@ export interface SlotStatus {
   short_staff?: boolean;           // v19: 출동 가능 기사 부족(휴가)으로 마감 — 고객 문구는 "마감", 관리자 폼에서만 사유 표시 (v21: 전체 기사 기준)
   same_day?: boolean;              // v21(41차): 당일(오늘) — 신청 페이지는 당일 접수를 받지 않음
   closed_slots?: Record<string, string>;   // v22(43차): 접수 중지된 시간대 { "12:00~14:00": 사유 } — 그 시간대만 선택 불가
+  no_team?: string[];              // v24(45차): 배정할 출동 팀이 없는 시간대(팀이 등록된 경우만) — 고객 화면 "마감"
+  no_team_day?: boolean;           // v24(45차): 세 시간대 모두 팀이 없어 하루 마감(closed 문구는 "마감")
 }
 
 export interface RequestInput {
@@ -196,8 +216,16 @@ export interface Api {
   removeVacation(id: string): Promise<void>;
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
-  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[] }): Promise<void>;
+  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[]; team_priority?: string[] }): Promise<void>;
   deleteApartment(id: string): Promise<void>;   // 접수 중지 상태에서만 (화면에서 막음)
+
+  // 출동 팀 (45차, v24) — 읽기는 승인 사용자, 쓰기는 관리자
+  listTeams(): Promise<TeamRow[]>;
+  addTeam(t: { name: string; lead_id: string; sub_id: string | null }): Promise<void>;
+  setTeam(id: string, patch: { name?: string; lead_id?: string; sub_id?: string | null; sort?: number }): Promise<void>;
+  deleteTeam(id: string): Promise<void>;   // 배정된 신청의 team_id 는 풀리지만 정·부 기사 지정은 그대로
+  /** 관리자: 신규 건 하나를 단지 우선순위 순으로 팀에 자동 배정(서버 admin_auto_assign). 안 되면 assigned false + reason */
+  autoAssign(id: string): Promise<AutoAssignResult>;
 
   // admin
   listProfiles(): Promise<Profile[]>;

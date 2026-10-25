@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { today } from '../lib/format';
 import { sizeLabels, type ApartmentPublic, type Request, type RequestInput, type SlotStatus } from '../lib/types';
 
 /**
@@ -132,34 +131,36 @@ export function useClosedDays(apt = '', detail = false) {
   useEffect(() => {
     api.publicClosedDays(apt).then(l => setMap(Object.fromEntries(l.map(c => [c.day,
       c.kind === 'holiday' ? '공휴일' + (c.reason ? ' · ' + c.reason : '')
-        : c.kind === 'staff' ? '마감' + (detail ? ' · 출동 가능 기사 부족(휴가)' : '')
+        : c.kind === 'staff' ? '마감' + (detail ? ' · 출동 가능 기사 부족(휴가) 또는 배정할 팀 없음' : '')
         : '접수 중지' + (c.reason ? ' · ' + c.reason : '')])))).catch(() => setMap({}));
   }, [apt, detail]);
   return map;
 }
 
-/** 당일 접수 불가 안내(41차, v21) — 시공 시간이 임박한 당일 신청을 막음. 서버 public_slot_status·submit_public_request 와 같은 문구 */
-export const SAME_DAY_MSG = '당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요';
-/** 내일(로컬) YYYY-MM-DD — 고객 신청 화면의 가장 빠른 날짜 */
-export const tomorrow = () => nextDays(2)[1];
+/** 당일·익일 접수 불가 안내(41차 v21 당일 → 45차 v24 2일 후부터) — 시공 시간이 임박한 신청을 막음. 서버 public_slot_status·submit_public_request 와 같은 문구 */
+export const SAME_DAY_MSG = '접수는 2일 후 날짜부터 가능합니다 — 다른 날짜를 선택해 주세요';
+/** 고객 신청 화면의 가장 빠른 날짜(로컬) = 오늘 + 2일 (45차) */
+export const firstApplyDay = () => nextDays(3)[2];
+/** 고객 화면에서 날짜가 너무 이른지(오늘·내일) */
+export const tooSoon = (d: string) => d < firstApplyDay();
 
 /** 날짜 칩 스트립 — 오늘부터 4주, 주말·공휴일·접수 중지일은 흐리게(고객 화면은 선택 불가). 아래 달력 입력과 같은 값을 씀.
- *  41차: 고객 화면(enforce)은 **오늘 칩도 선택 불가**(당일 접수 불가) — 관리자 폼은 그대로 고를 수 있음 */
+ *  41차: 고객 화면(enforce)은 오늘 칩 선택 불가 → 45차: **오늘·내일 칩 선택 불가**(2일 후부터) — 관리자 폼은 그대로 고를 수 있음 */
 export function DateStrip({ value, onChange, enforce, apt = '' }: { value: string; onChange: (d: string) => void; enforce: boolean; apt?: string }) {
   const days = nextDays(28);
   const closedMap = useClosedDays(apt, !enforce);
-  const t0 = days[0];
+  const first = firstApplyDay();
   return (
     <div className="datestrip" role="listbox" aria-label="받으실 날짜">
       {days.map((d, i) => {
-        const dt = new Date(d + 'T00:00:00'); const wk = isWeekend(d); const same = enforce && d === t0; const off = wk || d in closedMap || same;
-        const first = i === 0 || dt.getDate() === 1;
+        const dt = new Date(d + 'T00:00:00'); const wk = isWeekend(d); const same = enforce && d < first; const off = wk || d in closedMap || same;
+        const firstOfMonth = i === 0 || dt.getDate() === 1;
         return (
           <button key={d} type="button" className={'day' + (value === d ? ' on' : '') + (off ? ' wk' : '') + (!wk && d in closedMap ? ' closed' : '') + (same ? ' sameday' : '')} disabled={enforce && off}
-            title={closedMap[d] ?? (same ? '당일 접수 불가' : undefined)} onClick={() => onChange(d)} role="option" aria-selected={value === d} aria-label={d}>
+            title={closedMap[d] ?? (same ? '접수는 2일 후부터' : undefined)} onClick={() => onChange(d)} role="option" aria-selected={value === d} aria-label={d}>
             <span className="wd">{WD[dt.getDay()]}</span>
             <span className="dn">{dt.getDate()}</span>
-            <span className="mo">{first ? `${dt.getMonth() + 1}월` : ''}</span>
+            <span className="mo">{firstOfMonth ? `${dt.getMonth() + 1}월` : ''}</span>
           </button>
         );
       })}
@@ -193,9 +194,9 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
     if (next.size && !sz.includes(next.size)) next.size = '';
     if (next.apt !== f.apt || next.size !== f.size) setF(next);
   }, [apts, f.apt]);   // eslint-disable-line react-hooks/exhaustive-deps
-  // 41차: 고객 화면에서 오늘(또는 지난 날짜)을 고르면 서버 응답과 무관하게 접수 불가로 표시(v21 SQL 실행 전에도 막힘)
-  if (enforce && status && !status.closed && /^\d{4}-\d{2}-\d{2}$/.test(f.date) && f.date <= today()) status = { ...status, closed: SAME_DAY_MSG, same_day: true };
-  const full = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
+  // 41차 → 45차: 고객 화면에서 오늘·내일(또는 지난 날짜)을 고르면 서버 응답과 무관하게 접수 불가로 표시(v24 SQL 실행 전에도 막힘)
+  if (enforce && status && !status.closed && /^\d{4}-\d{2}-\d{2}$/.test(f.date) && tooSoon(f.date)) status = { ...status, closed: SAME_DAY_MSG, same_day: true };
+  const full = (t: string) => !!status && !status.closed && ((status.slots[t] ?? 0) >= status.capacity || !!status.no_team?.includes(t));   // v24(45차): 배정할 팀이 없는 시간대도 "마감" 
   const slotOff = (t: string) => status?.closed_slots?.[t] ?? null;   // v22: 그 시간대만 접수 중지(사유)
   const left = (t: string) => status && !status.closed ? Math.max(0, status.capacity - (status.slots[t] ?? 0)) : null;
   const blocked = (t: string) => enforce && (!!status?.closed || full(t) || !!slotOff(t));
@@ -269,13 +270,13 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
         {/* 달력에서만 고르게: 키보드 입력·붙여넣기 차단, 칸을 누르면 달력 열기 */}
         <div className="datewrap">
           <span className="lbl">다른 날짜</span>
-          <input ref={dateRef} type="date" value={f.date} min={enforce ? tomorrow() : undefined} onChange={e => set('date', e.target.value)} aria-label="날짜 직접 선택"
+          <input ref={dateRef} type="date" value={f.date} min={enforce ? firstApplyDay() : undefined} onChange={e => set('date', e.target.value)} aria-label="날짜 직접 선택"
             onKeyDown={e => { if (!['Tab', 'Escape', 'Enter', ' '].includes(e.key)) e.preventDefault(); if (e.key === 'Enter' || e.key === ' ') openPicker(); }}
             onPaste={e => e.preventDefault()} onClick={openPicker} />
         </div>
         {status?.closed
-          ? <div className="slot-closed">{status.closed}{!enforce && status.short_staff && ' (출동 가능 기사 부족 — 휴가)'}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
-          : <p className="note">{enforce ? '당일·' : ''}주말·공휴일·회색 날짜는 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대{!enforce && status?.closed_slots && Object.keys(status.closed_slots).length > 0 && ` · 접수 중지 시간대 ${Object.keys(status.closed_slots).join(', ')} (관리자는 그대로 저장 가능)`}</p>}
+          ? <div className="slot-closed">{status.closed}{!enforce && status.short_staff && ' (출동 가능 기사 부족 — 휴가)'}{!enforce && status.no_team_day && ' (배정할 출동 팀이 없음 — 휴가·다른 단지 일정)'}{!enforce && ' — 관리자는 그대로 저장할 수 있습니다'}</div>
+          : <p className="note">{enforce ? '오늘·내일·' : ''}주말·공휴일·회색 날짜는 접수할 수 없습니다 · 시간대당 최대 {status?.capacity ?? 1}세대{!enforce && status?.closed_slots && Object.keys(status.closed_slots).length > 0 && ` · 접수 중지 시간대 ${Object.keys(status.closed_slots).join(', ')} (관리자는 그대로 저장 가능)`}{!enforce && !!status?.no_team?.length && ` · 배정할 팀 없음 ${status.no_team.join(', ')} (신청 페이지는 마감, 관리자는 저장 가능)`}</p>}
       </div>
       <fieldset className="field opts">
         <legend>받으실 시간 <span className="req-mark">*</span>{statusBusy && <span className="note" style={{ display: 'inline', marginLeft: 6 }}>현황 확인 중…</span>}</legend>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { teamLabel, type Request } from '../lib/types';
+import { teamLabel, type Request, type TeamRow } from '../lib/types';
 import { fmtTs, fmtWish, mapHref, telHref } from '../lib/format';
 
 export function MapLink({ addr }: { addr: string }) {
@@ -9,13 +9,15 @@ export function MapLink({ addr }: { addr: string }) {
 const SOURCE: Record<Request['source'], string> = { form: '구글 폼', web: '앱 신청', manual: '수동 추가' };
 
 /** 신청 카드 — 상태 알약 · 신청 시각 / 주소(제목) / 연락처·항목 / 희망 일시 + 버튼(호출 쪽에서 채움) */
-export default function RequestCard({ r, showAssignee, actions }: { r: Request; showAssignee?: boolean; actions: ReactNode }) {
+/** team(45차): 출동 팀 — 있으면 상태 알약 옆에 "1팀" 배지(자동 배정 건은 "1팀 · 자동") */
+export default function RequestCard({ r, showAssignee, team, actions }: { r: Request; showAssignee?: boolean; team?: TeamRow | null; actions: ReactNode }) {
   const pill = r.status === '신규' ? 'new' : r.status === '접수완료' ? 'acc' : r.status === '출동중' ? 'go' : 'done';
   const items = r.extras.split(' · ').map(s => s.trim()).filter(Boolean).map(s => s.replace(/^평형·가격:\s*/, ''));
   return (
     <div className={'req st-' + r.status}>
       <div className="rtop">
         <span className={'pill ' + pill}>{r.status}{showAssignee && r.assignee_name && r.status !== '신규' ? ` · ${teamLabel(r)}` : ''}</span>
+        {team && r.status !== '신규' && <span className="pill team" title={r.auto_assigned_at ? '단지 우선순위에 따라 자동 배정된 건' : '지정된 기사가 속한 팀'}>{team.name}{r.auto_assigned_at ? ' · 자동' : ''}</span>}
         <span className="rwhen">신청 {fmtTs(r.submitted_at).slice(5)} · {SOURCE[r.source] ?? r.source}</span>
       </div>
       {/* 이름은 받지 않음 — 주소가 카드 제목 */}

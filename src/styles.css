@@ -674,3 +674,38 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 .dayclose .dc-add{width:100%;margin:0 0 12px}
 .tech.closed .ctag.slot{background:#E4ECF7;color:#1F4F8F}
 .opt.slotoff{background:repeating-linear-gradient(135deg,#FBFCFD 0 6px,#EEF1F5 6px 12px)}
+
+/* ---- 45차(v24): 출동 팀 · 단지 팀 우선순위 · 자동 배정 배지 · 기사 완료 건 펼침 · 단지 QR·링크 ---- */
+.pill.team{background:#EFEAFB;color:#5B3FA8;font-weight:800}
+.btn.sm.auto{background:#5B3FA8}
+.warn.teamother{margin-top:8px;font-size:12.5px}
+.teamscard{margin-bottom:12px}
+.teamlist .teamrow .tname{color:#5B3FA8}
+.teamrow .tinfo{flex-basis:100%}
+.teamform .teamgrid{display:grid;grid-template-columns:1fr;gap:8px}
+.teamform .field span{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:4px}
+@media (min-width:600px){.teamform .teamgrid{grid-template-columns:1fr 1fr 1fr}.teamrow .tinfo{flex:1 1 220px}}
+.tech .trole.team{background:#EFEAFB;color:#5B3FA8}
+.tech .donebtn[disabled]{opacity:.5}
+.donebox{margin:-4px 0 10px}
+.donelist{display:flex;flex-direction:column;gap:4px}
+.donerow{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:6px 8px;align-items:center;padding:7px 10px;border-radius:10px;background:#fff;border:1px solid var(--line);font-size:13px}
+.donerow .dd{font-weight:800;color:var(--deep);white-space:nowrap;font-variant-numeric:tabular-nums}
+.donerow .da{font-weight:700;overflow-wrap:anywhere}
+.donerow .drole{font-size:11px;font-weight:800;padding:2px 7px;border-radius:99px;background:var(--soft);color:var(--deep)} .donerow .drole.sub{background:#EEF2F6;color:var(--ink2)}
+.donerow .dp{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.donerow .dl{font-size:12px;font-weight:700;color:var(--deep)} .donerow .dl.off{color:var(--muted)}
+@media (max-width:480px){.donerow{grid-template-columns:auto 1fr auto}.donerow .dp,.donerow .dl{grid-column:2 / span 2;justify-self:start}}
+.aptteams{margin-top:2px;color:#5B3FA8;font-weight:700}
+.teamprio{margin-top:4px}
+.priorow{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:#fff;border:1px solid var(--line);margin-bottom:4px}
+.priorow .pn{width:22px;height:22px;border-radius:99px;background:#5B3FA8;color:#fff;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.priorow .pt{flex:1;font-weight:800}
+.priorow .btn.sm{padding:0 10px;height:30px}
+.qrbtn.on{border-color:var(--deep)}
+.aptqr{margin:-4px 0 10px}
+.qrwrap{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.qrimg{flex:none;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;line-height:0} .qrimg svg{width:168px;height:168px;display:block}
+.qrside{flex:1 1 220px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.qrurl{width:100%;font-size:12.5px;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);overflow-wrap:anywhere}
+.qrbtns{flex-wrap:wrap;gap:6px}

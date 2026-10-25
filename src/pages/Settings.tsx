@@ -5,15 +5,19 @@ import { TIMES } from '../components/RequestFields';
 import { Pager, usePaging } from '../components/ListTools';
 import { useRequests } from '../lib/data';
 import { fmtWish, today } from '../lib/format';
-import { useTechs } from '../components/TeamPicker';
+import { useTechs, useTeams } from '../components/TeamPicker';
 import { blockedDays, fmtDays, useVacations } from '../components/Vacations';
-import { EMPTY_APT_INFO, HEATINGS, sizeLabels, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption } from '../lib/types';
+import { qrPngDataUrl, qrSvg } from '../lib/qr';
+import { EMPTY_APT_INFO, HEATINGS, sizeLabels, teamOrderFor, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption, type TeamRow } from '../lib/types';
 import { useUi } from '../lib/ui';
 
-/** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 접수 중지일 (41차: 단지별 담당 기사 지정은 없앰 — 기사 지정은 신청 목록에서 건마다) */
+/** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 접수 중지일 (41차: 단지별 담당 기사 지정은 없앰 — 기사 지정은 신청 목록에서 건마다)
+ *  45차: 단지 정보에 **팀 우선순위**(자동 배정 순서) · 단지 행 "QR·링크" → 그 단지 신청 페이지 주소(#/apply?apt=단지명) QR 다운로드·링크 복사 */
 export default function Settings() {
   const { toast, confirm } = useUi();
   const [list, setList] = useState<Apartment[] | null>(null);
+  const tms = useTeams();   // 45차: 단지별 팀 우선순위 표시·편집용
+  const [qrId, setQrId] = useState<string | null>(null);   // 45차: QR·링크 패널이 열린 단지
   const [name, setName] = useState('');
   const [info, setInfo] = useState<ApartmentInfo>(EMPTY_APT_INFO);   // 새 단지 정보(주소·세대 수·준공연도·난방·광고비)
   const [newRows, setNewRows] = useState<SizeRow[]>([{ size: '', price: '', heat: '' }]);   // 새 단지 평형·가격
@@ -94,14 +98,17 @@ export default function Settings() {
                 <div className="tname">{a.name}</div>
                 <div className="note" style={{ marginTop: 2 }}>{a.active ? '접수 중' : '접수 중지'}{!a.sizes.length && ' · 평형·가격 미등록(접수 불가)'}</div>
                 <div className="note aptmeta">{aptMeta(a)}</div>
+                {tms.teams.length > 0 && <div className="note aptteams">팀 우선순위 {teamOrderFor(tms.teams, a.team_priority).map(t => t.name).join(' → ')}{!(a.team_priority ?? []).length && ' (기본 순서 — 단지 정보에서 바꿀 수 있음)'}</div>}
               </div>
-              <button className="btn sm ghost" onClick={() => { setInfoId(infoId === a.id ? null : a.id); setOpenId(null); }}>{infoId === a.id ? '닫기' : '단지 정보'}</button>
-              <button className={'btn sm ' + (a.sizes.length ? 'ghost' : '')} onClick={() => { setOpenId(openId === a.id ? null : a.id); setInfoId(null); }}>{openId === a.id ? '닫기' : a.sizes.length ? `평형·가격 (${a.sizes.length})` : '평형·가격 등록'}</button>
+              <button className={'btn sm ghost qrbtn' + (qrId === a.id ? ' on' : '')} onClick={() => { setQrId(qrId === a.id ? null : a.id); setInfoId(null); setOpenId(null); }} aria-expanded={qrId === a.id}>{qrId === a.id ? '닫기' : 'QR·링크'}</button>
+              <button className="btn sm ghost" onClick={() => { setInfoId(infoId === a.id ? null : a.id); setOpenId(null); setQrId(null); }}>{infoId === a.id ? '닫기' : '단지 정보'}</button>
+              <button className={'btn sm ' + (a.sizes.length ? 'ghost' : '')} onClick={() => { setOpenId(openId === a.id ? null : a.id); setInfoId(null); setQrId(null); }}>{openId === a.id ? '닫기' : a.sizes.length ? `평형·가격 (${a.sizes.length})` : '평형·가격 등록'}</button>
               <button className={'btn sm ' + (a.active ? 'ghost' : '')} onClick={() => toggle(a)}>{a.active ? '중지' : '다시 받기'}</button>
               {!a.active && <button className="btn sm danger" onClick={() => remove(a)} aria-label="삭제">삭제</button>}
             </div>
           )).flatMap((el, i) => pg.items[i].id === openId ? [el, <SizesEditor key={'s' + pg.items[i].id} a={pg.items[i]} onSaved={async () => { await load(); }} />]
-            : pg.items[i].id === infoId ? [el, <AptInfoEditor key={'i' + pg.items[i].id} a={pg.items[i]} onSaved={async () => { setInfoId(null); await load(); }} />] : [el])}
+            : pg.items[i].id === infoId ? [el, <AptInfoEditor key={'i' + pg.items[i].id} a={pg.items[i]} teams={tms.teams} onSaved={async () => { setInfoId(null); await load(); }} />]
+            : pg.items[i].id === qrId ? [el, <AptQr key={'q' + pg.items[i].id} a={pg.items[i]} />] : [el])}
         {list && <Pager t={pg} />}
       </div>
 
@@ -163,7 +170,7 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
   return (
     <div className="card closedcard">
       <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>접수 중지일</h3>
-      <p className="note" style={{ margin: '0 0 12px' }}>고른 날짜 하루(또는 <b>시간대 하나만</b>)는 신청 페이지 접수가 막힙니다(주말·공휴일과 같은 처리). <b>전체 단지</b>를 막거나 <b>단지 하나만</b> 골라 막을 수 있습니다 — 예: 인덕원은 막고 다른 단지는 그대로 접수. 이미 잡힌 신청은 그대로 남고, 신청 목록 격자의 날짜 박스(하루 전체)·빈 시간대 칸(그 시간대)을 눌러도 같은 설정을 할 수 있습니다. 관리자 수동 추가는 그대로 저장됩니다. 신청 페이지는 <b>당일 접수도 받지 않습니다</b>(내일 날짜부터 선택).</p>
+      <p className="note" style={{ margin: '0 0 12px' }}>고른 날짜 하루(또는 <b>시간대 하나만</b>)는 신청 페이지 접수가 막힙니다(주말·공휴일과 같은 처리). <b>전체 단지</b>를 막거나 <b>단지 하나만</b> 골라 막을 수 있습니다 — 예: 인덕원은 막고 다른 단지는 그대로 접수. 이미 잡힌 신청은 그대로 남고, 신청 목록 격자의 날짜 박스(하루 전체)·빈 시간대 칸(그 시간대)을 눌러도 같은 설정을 할 수 있습니다. 관리자 수동 추가는 그대로 저장됩니다. 신청 페이지는 <b>오늘·내일 접수도 받지 않습니다</b>(2일 후 날짜부터 선택, 45차).</p>
       <div className={'note vacclosed' + (vacDays.length ? ' on' : '')}>{vacDays.length
         ? <>휴가로 자동 접수 불가(출동 가능 기사 2명 미만) — <b>{fmtDays(vacDays)}</b> · 전체 단지. 풀려면 기사 관리에서 휴가를 고치세요.</>
         : '휴가로 출동 가능 기사(기사 + 관리자)가 2명 미만이 되는 날은 자동으로 전체 단지 접수가 막힙니다 — 앞으로 60일 안에는 해당하는 날이 없습니다.'}</div>
@@ -225,15 +232,17 @@ function AptInfoFields({ v, onChange }: { v: ApartmentInfo; onChange: (v: Apartm
   );
 }
 
-/** 기존 단지의 정보 수정 */
-function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void> }) {
+/** 기존 단지의 정보 수정 (+ 45차: 팀 우선순위 — 자동 배정이 이 순서로 팀을 고름) */
+function AptInfoEditor({ a, teams, onSaved }: { a: Apartment; teams: TeamRow[]; onSaved: () => Promise<void> }) {
   const { toast } = useUi();
   const [v, setV] = useState<ApartmentInfo>({ address: a.address ?? '', households: a.households ?? null, built_year: a.built_year ?? null, heating: a.heating ?? '', ad_cost: a.ad_cost ?? 0 });
+  const [order, setOrder] = useState<string[]>(() => teamOrderFor(teams, a.team_priority).map(t => t.id));
   const [busy, setBusy] = useState(false);
+  const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= order.length) return; const c = [...order]; [c[i], c[j]] = [c[j], c[i]]; setOrder(c); };
   async function save() {
     if (v.built_year && (v.built_year < 1950 || v.built_year > 2100)) return toast('준공연도를 확인하세요 (예: 2004)');
     setBusy(true);
-    try { await api.setApartment(a.id, { ...v }); toast(`${a.name} 단지 정보 저장`); await onSaved(); }
+    try { await api.setApartment(a.id, { ...v, ...(teams.length ? { team_priority: order } : {}) }); toast(`${a.name} 단지 정보 저장`); await onSaved(); }
     catch (ex) { toast('저장 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -241,6 +250,13 @@ function AptInfoEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<vo
     <div className="sizes-editor">
       <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 현황 탭의 단지 카드에 표시됩니다. 광고비는 이 단지에 쓴 누적 금액을 적습니다.</div>
       <AptInfoFields v={v} onChange={setV} />
+      {teams.length > 0 && <div className="teamprio" aria-label="팀 우선순위">
+        <div className="note" style={{ margin: '8px 0 4px' }}><b>팀 우선순위</b> — 이 단지 신청이 들어오면 위에서부터 차례로 배정합니다(팀원 휴가 · 같은 날 다른 단지 일정 · 같은 시간대 일정이 있는 팀은 건너뜀). 예: 송파삼성래미안은 1팀 → 2팀, 인덕원은 2팀 → 1팀.</div>
+        {order.map((id, i) => { const t = teams.find(x => x.id === id); return t ? (
+          <div key={id} className="priorow"><span className="pn">{i + 1}</span><span className="pt">{t.name}</span>
+            <button type="button" className="btn sm ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${t.name} 우선순위 위로`}>↑</button>
+            <button type="button" className="btn sm ghost" onClick={() => move(i, 1)} disabled={i === order.length - 1} aria-label={`${t.name} 우선순위 아래로`}>↓</button></div>) : null; })}
+      </div>}
       <div className="row" style={{ marginTop: 8 }}><span style={{ flex: 1 }} /><button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '단지 정보 저장'}</button></div>
     </div>
   );
@@ -310,6 +326,38 @@ function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void
       <div className="row" style={{ marginTop: 8 }}>
         <span style={{ flex: 1 }} />
         <button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '평형·가격 저장'}</button>
+      </div>
+    </div>
+  );
+}
+
+/** 45차: 단지 신청 페이지 QR·링크 — 주소 = 이 앱 주소 + #/apply?apt=단지명(URL 인코딩). QR 은 앱 안에서 생성(lib/qr), PNG·SVG 로 저장 · 링크 복사 */
+function AptQr({ a }: { a: Apartment }) {
+  const { toast } = useUi();
+  const url = `${window.location.origin}${window.location.pathname}#/apply?apt=${encodeURIComponent(a.name)}`;
+  const svg = qrSvg(url, 192);
+  const file = `QR_${a.name}_신청페이지`;
+  const download = (href: string, name: string) => { const el = document.createElement('a'); el.href = href; el.download = name; document.body.appendChild(el); el.click(); el.remove(); };
+  async function copy() {
+    try { await navigator.clipboard.writeText(url); toast('신청 페이지 링크를 복사했습니다'); }
+    catch { window.prompt('아래 링크를 길게 눌러 복사하세요', url); }
+  }
+  function savePng() { const d = qrPngDataUrl(url, 12); if (!d) return toast('QR 을 만들 수 없습니다'); download(d, file + '.png'); toast('QR(PNG)을 저장합니다'); }
+  function saveSvg() { if (!svg) return toast('QR 을 만들 수 없습니다'); const b = new Blob([svg], { type: 'image/svg+xml' }); const u = URL.createObjectURL(b); download(u, file + '.svg'); setTimeout(() => URL.revokeObjectURL(u), 2000); toast('QR(SVG)을 저장합니다'); }
+  return (
+    <div className="sizes-editor aptqr" data-apt={a.name}>
+      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} 신청 페이지 — 이 QR 을 찍거나 링크를 열면 단지가 고정된 신청 1단계로 바로 들어갑니다. 단지 이름을 바꾸면 QR 도 다시 만들어야 합니다{!a.active && ' · 지금은 접수 중지 상태라 신청 페이지에서 단지를 다시 고르게 됩니다'}.</div>
+      <div className="qrwrap">
+        {svg ? <div className="qrimg" dangerouslySetInnerHTML={{ __html: svg }} aria-label={`${a.name} 신청 페이지 QR`} /> : <div className="warn">QR 을 만들 수 없습니다</div>}
+        <div className="qrside">
+          <input className="qrurl" readOnly value={url} aria-label="신청 페이지 링크" onFocus={e => e.currentTarget.select()} />
+          <div className="row qrbtns">
+            <button type="button" className="btn sm" onClick={copy}>링크 복사</button>
+            <button type="button" className="btn sm ghost" onClick={savePng}>QR 저장 (PNG)</button>
+            <button type="button" className="btn sm ghost" onClick={saveSvg}>QR 저장 (SVG)</button>
+          </div>
+          <div className="note" style={{ margin: 0 }}>인쇄물에는 PNG(큰 그림) 또는 SVG(벡터)를 쓰세요. 주소가 바뀌면(도메인 연결 등) 다시 저장해야 합니다.</div>
+        </div>
       </div>
     </div>
   );

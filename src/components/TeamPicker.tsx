@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { Request, Team, TechRef } from '../lib/types';
+import type { Team, TeamRow, TechRef } from '../lib/types';
 
 /** 승인된 기사·관리자 목록 (동행 기사 선택용, v18 list_techs). 못 받으면 빈 목록 */
 export function useTechs() {
@@ -9,13 +9,13 @@ export function useTechs() {
   return techs;
 }
 
-/** 요청의 정·부 기사 연락처(캘린더 초대용) — 목록에 없으면 이름만 */
-export function teamOf(r: Request, techs: TechRef[]) {
-  const find = (id: string | null | undefined, name: string | null | undefined) => {
-    const t = id ? techs.find(x => x.id === id) : undefined;
-    return t ? { name: t.name, phone: t.phone, email: t.email ?? '' } : name ? { name, phone: '', email: '' } : null;
-  };
-  return { lead: find(r.assignee_id, r.assignee_name), sub: find(r.assignee2_id, r.assignee2_name) };
+/** 출동 팀 목록 (45차, v24) — 승인 사용자 읽기. 못 받으면 빈 목록. reload 로 다시 읽음 */
+export function useTeams() {
+  const [teams, setTeams] = useState<TeamRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const reload = () => api.listTeams().then(t => { setTeams(t); setError(null); }).catch(e => { setTeams([]); setError((e as Error).message); });
+  useEffect(() => { void reload(); }, []);
+  return { teams, error, reload };
 }
 
 /** 정·부 기사 선택 (2인 1조, 28차). 부는 선택 — 정과 같은 사람은 고를 수 없음.

@@ -5,13 +5,12 @@ import { DayGrid, MonthNav } from '../components/DayGrid';
 import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
 import RequestFields, { DateStrip, EMPTY_FIELDS, MEMO_MAX, PhoneInput, TIMES, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
-import { TeamPicker, teamOf, useTechs } from '../components/TeamPicker';
+import { TeamPicker, useTechs, useTeams } from '../components/TeamPicker';
 import { useVacations } from '../components/Vacations';
 import { useMe } from '../lib/auth';
-import { addDispatchEvent, googleEnabled } from '../lib/google';
 import { useApts, useRequests } from '../lib/data';
 import { fmtTs, fmtWish, today } from '../lib/format';
-import { crewShort, isOffBooks, onVacation, teamLabel, type ClosedDay, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
+import { crewShort, isOffBooks, onVacation, teamLabel, teamOfRequest, type ClosedDay, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 신청 목록 — 41차부터 **관리자 전용**. 관리자가 신규 건에 출동 기사(정·부)를 지정하면 접수완료가 되고, 지정된 기사의 '내 일정' 탭에 나타남.
@@ -52,6 +51,25 @@ export default function Requests() {
   const waitCount = requests.filter(r => r.status === '신규').length;   // 기사 지정을 기다리는 건
 
   const techs = useTechs();
+  // 45차(v24): 출동 팀 — 카드에 팀 배지, 신규 카드 "자동 배정" 버튼(단지 우선순위 순, 서버 admin_auto_assign)
+  const tms = useTeams();
+  useEffect(() => { void tms.reload(); }, [requests]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [autoBusy, setAutoBusy] = useState<string | null>(null);
+  async function autoAssign(r: Request) {
+    setAutoBusy(r.id);
+    try {
+      const res = await api.autoAssign(r.id); await reload();
+      if (res.assigned) toast(`${res.team_name} 에 자동 배정 — 정 ${res.lead}${res.sub ? ` · 부 ${res.sub}` : ''} (접수완료)`);
+      else { setAcceptOf(null); toast(`자동 배정할 수 있는 팀이 없습니다 — ${res.reason || '사유 없음'}. 아래 "기사 지정" 으로 직접 지정하세요`); }
+    } catch (e) { toast('실패: ' + (e as Error).message); }
+    finally { setAutoBusy(null); }
+  }
+  /** 수동 지정 패널 경고(45차): 고른 정·부가 그 날 **다른 단지** 일정이 있으면 — 자동 배정은 이런 팀을 건너뛰지만 수동 지정은 관리자 판단으로 저장 가능 */
+  const otherAptOn = (r: Request, ids: (string | null | undefined)[]) => {
+    const day = r.wish.slice(0, 10), apt = aptNames?.find(n => r.addr === n || r.addr.startsWith(n + ' '));
+    const aptOf = (a: string) => aptNames?.find(n => a === n || a.startsWith(n + ' ')) ?? a;
+    return requests.filter(x => x.id !== r.id && x.status !== '신규' && x.wish.slice(0, 10) === day && ids.some(id => id && (x.assignee_id === id || x.assignee2_id === id)) && aptOf(x.addr) !== (apt ?? r.addr)).map(x => aptOf(x.addr));
+  };
   // 32차 → 41차: 휴가 — 격자 행에 "휴가 OOO" 한 줄. 출동 가능 기사(승인된 기사·관리자 전체)가 2명 미만인 날은 전체 단지 접수 불가(v21 crew_short)
   const vac = useVacations();
   useEffect(() => { vac.reload(); }, [requests]);   // eslint-disable-line react-hooks/exhaustive-deps — 새로고침·변경 때 휴가도 다시 읽음(기사가 방금 넣은 휴가가 지정 목록에 바로 반영되게)
@@ -64,7 +82,7 @@ export default function Requests() {
     return { text: `휴가 ${off.map(x => x.name).join(', ')}` + (short ? ' · 전체 단지 접수 불가(출동 가능 기사 2명 미만)' : ''), block: short };
   };
   /** 기사 지정(41차): 관리자가 신규 건에 정·부를 정하면 접수완료 → 그 기사의 '내 일정' 에 표시. "내가 접수" 는 정 = 나로 채운 같은 패널.
-   *  접수완료 건은 "기사 변경" 으로 같은 패널을 열어 팀을 바꿈(캘린더 일정은 새 팀으로 다시 만듦). 그 날 휴가인 기사는 목록에 나오지 않음 */
+   *  접수완료 건은 "기사 변경" 으로 같은 패널을 열어 팀을 바꿈. 그 날 휴가인 기사는 목록에 나오지 않음. 45차: 캘린더 연동 없음 — 일정은 '내 일정' 탭에서만 */
   const [acceptOf, setAcceptOf] = useState<string | null>(null);   // 기사 지정 패널이 열린 건
   const [team, setTeam] = useState<Team>({ lead: { id: null, name: null }, sub: null });
   const openAccept = (r: Request, mine = false) => {
@@ -79,10 +97,8 @@ export default function Requests() {
     try {
       await api.setRequestStatus(r.id, '접수완료', team); await reload(); setAcceptOf(null);
       const next = { ...r, assignee_id: team.lead.id, assignee_name: team.lead.name, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null };
-      const tm = teamOf(next, techs);
-      if (tm.lead) void addDispatchEvent(r, { lead: tm.lead, sub: tm.sub }, change);   // 관리자 캘린더 일정 + 정·부 구글 캘린더 초대 (설정된 경우, 실패해도 무시). 기사 변경이면 기존 일정을 지우고 다시
       const who = teamLabel(next);
-      toast((change ? `담당 기사를 바꿨습니다 — ${who}` : team.lead.id === me.id ? `접수완료 — '내 일정' 에 추가되었습니다${team.sub?.name ? ` (부 ${team.sub.name})` : ''}` : `접수완료 — ${who} 기사에게 배정했습니다`) + (googleEnabled ? ' · 캘린더에 일정이 초대됩니다' : ''));
+      toast(change ? `담당 기사를 바꿨습니다 — ${who}` : team.lead.id === me.id ? `접수완료 — '내 일정' 에 추가되었습니다${team.sub?.name ? ` (부 ${team.sub.name})` : ''}` : `접수완료 — ${who} 기사에게 배정했습니다`);
     }
     catch (e) { toast('실패: ' + (e as Error).message); }
   }
@@ -127,8 +143,9 @@ export default function Requests() {
           : <>
           {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 아래 "수정"에서 시공 일정을 조정하세요</div>}
           {isOffBooks(r, aptNames) && <div className="note offnote">미등록 단지 수동 추가 건 — 현황·통계·기사 실적에는 들어가지 않습니다</div>}
-          <RequestCard r={r} showAssignee actions={<>
+          <RequestCard r={r} showAssignee team={teamOfRequest(r, tms.teams)} actions={<>
             {r.status === '신규' && <>
+              {tms.teams.length > 0 && <button className="btn sm auto" onClick={() => autoAssign(r)} disabled={autoBusy === r.id}>{autoBusy === r.id ? '배정 중…' : '자동 배정'}</button>}
               <button className="btn sm" onClick={() => acceptOf === r.id ? setAcceptOf(null) : openAccept(r)} aria-expanded={acceptOf === r.id}>기사 지정</button>
               <button className="btn sm ghost mine" onClick={() => openAccept(r, true)}>내가 접수</button>
             </>}
@@ -141,8 +158,9 @@ export default function Requests() {
             <div className="card acceptpanel">
               <div className="note" style={{ marginTop: 0 }}>{r.status === '신규'
                 ? '출동할 기사를 지정하면 접수완료로 바뀌고, 지정된 기사의 \'내 일정\' 에 표시됩니다. 혼자 출동하면 부는 비워 두세요.'
-                : '담당 기사를 바꾸면 새로 지정된 기사의 \'내 일정\' 으로 옮겨지고 캘린더 일정도 다시 만들어집니다.'}</div>
+                : '담당 기사를 바꾸면 새로 지정된 기사의 \'내 일정\' 으로 옮겨집니다.'}</div>
               <TeamPicker techs={techs} team={team} onChange={setTeam} offIds={offOn(r.wish.slice(0, 10))} />
+              {otherAptOn(r, [team.lead.id, team.sub?.id]).length > 0 && <div className="warn teamother">⚠ 이 기사는 같은 날 다른 단지({Array.from(new Set(otherAptOn(r, [team.lead.id, team.sub?.id]))).join(', ')}) 일정이 있습니다 — 하루에 한 단지만 맡기려면 다른 기사를 고르세요 (그대로 저장할 수도 있습니다)</div>}
               <div className="row" style={{ marginTop: 10 }}><button className="btn sm" onClick={() => accept(r)}>{r.status === '신규' ? '접수 확정' : '기사 변경 저장'}</button><button className="btn sm ghost" onClick={() => setAcceptOf(null)}>취소</button></div>
             </div>
           )}
@@ -206,11 +224,6 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
       let id = r?.id ?? '';
       if (isNew) { id = (await api.createRequest(input)).id; if (st !== '신규') await api.updateRequest(id, { status: st, ...assign }); }
       else await api.updateRequest(r!.id, { ...input, status: st, ...assign });
-      // 정 기사를 새로 지정해 접수완료가 되면 캘린더 일정(정·부 초대)
-      if (lead && st === '접수완료' && (isNew || r!.status === '신규' || r!.assignee_id !== lead.id)) {
-        const tm = teamOf({ ...(r ?? ({} as Request)), ...input, id, assignee_id: lead.id, assignee_name: lead.name, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null, submitted_at: r?.submitted_at ?? new Date().toISOString() } as Request, techs);
-        if (tm.lead) void addDispatchEvent({ ...(r ?? ({} as Request)), ...input, id, submitted_at: r?.submitted_at ?? new Date().toISOString() } as Request, { lead: tm.lead, sub: tm.sub });
-      }
       toast(isNew ? (st === '접수완료' ? `신청이 추가되고 ${lead!.name} 기사에게 배정되었습니다` : '신청이 추가되었습니다') : '수정되었습니다'); onSaved(id);
     } catch (ex) { toast('실패: ' + (ex as Error).message); }
     finally { setBusy(false); }

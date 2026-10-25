@@ -4,7 +4,7 @@ import { fmtPhone } from '../lib/format';
 import { keepLogin, setKeepLogin } from '../lib/authStorage';
 import { PhoneInput } from '../components/RequestFields';
 
-/** 로그인 — 기본은 이메일+비밀번호. 기사 가입은 Gmail 로 고정(아이디만 입력, @gmail.com 자동) — 출동 일정이 그 주소의 구글 캘린더로 초대됨.
+/** 로그인 — 기본은 이메일+비밀번호. 기사 가입은 Gmail 로 고정(아이디만 입력, @gmail.com 자동). 45차: 캘린더 초대는 없음(일정은 앱 '내 일정' 탭).
  *  Google OAuth 버튼은 Netlify 환경변수 VITE_GOOGLE_LOGIN=1 일 때만 표시 (Google Cloud OAuth 설정을 마친 뒤 켜기) */
 const GOOGLE_LOGIN = import.meta.env.VITE_GOOGLE_LOGIN === '1';
 
@@ -55,7 +55,7 @@ export default function Login() {
       {mode === 'google' && <>
         <button className="btn google" type="button" onClick={google} disabled={busy}><GoogleMark /> Google 계정으로 계속하기</button>
         <p className="note" style={{ textAlign: 'center', margin: '10px 0 0' }}>
-          처음이면 Google 로그인 후 관리자가 승인하면 사용할 수 있습니다.<br />출동 일정이 이 계정의 Google 캘린더에 등록됩니다.
+          처음이면 Google 로그인 후 관리자가 승인하면 사용할 수 있습니다.
         </p>
         <div className="or">또는</div>
         <div className="switch" style={{ marginTop: 0 }}>
@@ -70,7 +70,7 @@ export default function Login() {
             <div className="field"><label>연락처 (완료 리포트에 기사 연락처로 표시됩니다)</label><PhoneInput value={phone} onChange={setPhone} /></div>
           </>}
           {mode === 'up'
-            ? <div className="field"><label>Gmail 주소 (출동 일정이 이 계정의 구글 캘린더로 초대됩니다)</label>
+            ? <div className="field"><label>Gmail 주소</label>
                 <div className="gmailwrap">
                   <input value={gid} onChange={e => setGid(e.target.value.replace(/@.*$/, '').replace(/[^A-Za-z0-9._+-]/g, ''))} autoComplete="username" inputMode="email" placeholder="아이디" aria-label="Gmail 아이디" />
                   <span className="suffix">@gmail.com</span>
@@ -90,7 +90,7 @@ export default function Login() {
             ? <>처음이신가요? <button type="button" onClick={() => go('up')}>기사 가입</button>{GOOGLE_LOGIN && <> · <button type="button" onClick={() => go('google')}>Google 로그인</button></>}</>
             : <>이미 계정이 있나요? <button type="button" onClick={() => go('in')}>로그인</button>{GOOGLE_LOGIN && <> · <button type="button" onClick={() => go('google')}>Google 로그인</button></>}</>}
         </div>
-        {mode === 'up' && <p className="note" style={{ textAlign: 'center' }}>가입 후 관리자가 승인하면 사용할 수 있습니다.<br />기사 계정은 Gmail 로만 가입할 수 있으며, 출동 시작 시 이 Gmail 의 구글 캘린더에 일정이 자동으로 초대됩니다.</p>}
+        {mode === 'up' && <p className="note" style={{ textAlign: 'center' }}>가입 후 관리자가 승인하면 사용할 수 있습니다.<br />기사 계정은 Gmail 로만 가입할 수 있습니다. 출동 일정은 앱의 '내 일정' 탭에서 확인합니다.</p>}
       </>}
       {err && <div className="err" style={{ marginTop: 10 }}>{err}</div>}
     </div>

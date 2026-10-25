@@ -1,4 +1,4 @@
-// v6 목업 E2E(2026-10-12 41차): 홈 단지 카드 → 신청 3단계(당일 접수 불가), 기사 화면(내 일정·완료 목록), 관리자 기사 지정 → 기사 출동→리포트 저장→완료, 관리자 목록·설정, 휴가(전체 기사 기준), QR 꼬리표
+// v7 목업 E2E(2026-10-25 45차: 출동 팀·자동 배정·2일 후 접수·기사 완료 건·단지 QR 추가 / 2026-10-12 41차): 홈 단지 카드 → 신청 3단계(당일 접수 불가), 기사 화면(내 일정·완료 목록), 관리자 기사 지정 → 기사 출동→리포트 저장→완료, 관리자 목록·설정, 휴가(전체 기사 기준), QR 꼬리표
 import { chromium } from 'playwright';  // 사용: npm i -D playwright → VITE_MOCK=1 npx vite build && npx vite preview --port 4173 → node tests/flow-test.js http://localhost:4173
 const base = process.argv[2];
 (async () => {
@@ -37,10 +37,12 @@ const base = process.argv[2];
   await page.fill('input[type=date]', fmt(sat)); await page.waitForTimeout(300);
   out.weekendMsg = await page.textContent('.slot-closed').catch(() => null);
   out.weekendDisabled = await page.locator('input[name=time]:disabled').count();
-  // 41차(v21): 당일 접수 불가 — 오늘 칩은 선택 불가(.sameday), 달력 입력 최소값은 내일, 억지로 오늘을 넣어도 안내 + 시간대 비활성, 서버(목업)도 거절
-  const today0 = fmt(new Date());
+  // 41차(v21) 당일 접수 불가 → 45차(v24) 2일 후부터: 오늘·내일 칩 선택 불가(.sameday), 달력 입력 최소값은 오늘+2일, 억지로 오늘을 넣어도 안내 + 시간대 비활성, 서버(목업)도 거절
+  const today0 = fmt(new Date()), tomorrow0 = fmt(new Date(Date.now() + 86400000));
   out.sameDay = { chip: await page.locator(`.datestrip .day[aria-label="${today0}"]`).evaluate(b => ({ disabled: b.disabled, sameday: b.classList.contains('sameday') })),
-    minIsTomorrow: (await page.getAttribute('input[type=date]', 'min')) === fmt(new Date(Date.now() + 86400000)),
+    chipTomorrow: await page.locator(`.datestrip .day[aria-label="${tomorrow0}"]`).evaluate(b => ({ disabled: b.disabled, sameday: b.classList.contains('sameday') })),
+    minIsDayAfter: (await page.getAttribute('input[type=date]', 'min')) === fmt(new Date(Date.now() + 2 * 86400000)),
+    submitTomorrow: await page.evaluate(d => window.__mockApi.submitPublicRequest({ name: '', phone: '010-1212-3435', addr: '인덕원센트럴자이아파트 101동 102호', wish: d + ' 9:00~11:00', extras: '평형·가격: 25평형(300,000원)' }).then(() => 'accepted').catch(e => e.message), tomorrow0),
     api: await page.evaluate(d => window.__mockApi.getSlotStatus(d, '인덕원센트럴자이아파트').then(s => ({ same: s.same_day, closed: !!s.closed })), today0),
     submit: await page.evaluate(d => window.__mockApi.submitPublicRequest({ name: '', phone: '010-1212-3434', addr: '인덕원센트럴자이아파트 101동 101호', wish: d + ' 9:00~11:00', extras: '평형·가격: 25평형(300,000원)' }).then(() => 'accepted').catch(e => e.message), today0) };
   await page.fill('input[type=date]', today0); await page.waitForTimeout(400);
@@ -937,6 +939,105 @@ const base = process.argv[2];
   if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.promoCard = { cards: await page.locator('.dslot.has').count(), extras: await page.locator('.req .rmeta:has-text("홍보")').first().textContent().catch(() => null) };
   await page.fill('.toolbar input.search', '');
+  // 11. 45차(v24): 출동 팀(기사 관리) → 단지 팀 우선순위(설정) → 신청 페이지 접수 자동 배정 → "자동 배정" 버튼 사유 → 기사 완료 건 펼침 → 단지 QR·링크
+  await page.goto(base + '/#/techs'); await page.waitForTimeout(500);
+  out.teamsEmpty = { card: await page.locator('.teamscard').count(), empty: await page.locator('.teamscard .empty').count(), autoBtn: 0 };
+  await page.click('.teamscard button:has-text("＋ 팀 추가")'); await page.waitForTimeout(200);
+  out.teamFormDefault = await page.inputValue('.teamform input[aria-label="팀 이름"]');   // "1팀"
+  await page.selectOption('.teamform select[aria-label="팀 정 기사"]', 'u-kim'); await page.selectOption('.teamform select[aria-label="팀 부 기사"]', 'u-min');
+  await page.click('.teamform button:has-text("팀 추가")'); await page.waitForTimeout(400);
+  out.team1Toast = await toastNow();
+  out.team1Row = await page.locator('.teamrow[data-team="1팀"] .note').textContent().then(x => x.replace(/\s+/g, ' '));
+  await page.click('.teamscard button:has-text("＋ 팀 추가")'); await page.waitForTimeout(200);
+  out.team2Default = await page.inputValue('.teamform input[aria-label="팀 이름"]');   // "2팀"
+  out.team2KimDisabled = await page.locator('.teamform select[aria-label="팀 정 기사"] option[value="u-kim"]').evaluate(o => ({ disabled: o.disabled, text: o.textContent }));   // 다른 팀에 든 기사는 비활성 "김성동 · 1팀"
+  await page.selectOption('.teamform select[aria-label="팀 정 기사"]', 'u-admin');
+  await page.click('.teamform button:has-text("팀 추가")'); await page.waitForTimeout(400);
+  out.teamRows = await page.locator('.teamrow').evaluateAll(rs => rs.map(r => r.dataset.team));
+  out.teamDup = await page.evaluate(() => window.__mockApi.addTeam({ name: '3팀', lead_id: 'u-min', sub_id: null }).then(() => 'added').catch(e => e.message));   // 민동기는 1팀 부 → 거절
+  out.teamBadge = await page.locator('.tech .trole.team').allTextContents();   // 기사 행 배지: 관리자 "2팀 정", 김성동 "1팀 정", 민동기 "1팀 부"
+  // 기사별 완료 건 펼침 — 김성동(목업 완료 q3 + 테스트에서 완료한 건)
+  const kimDone = await page.evaluate(() => window.__mockApi.listRequests().then(l => l.filter(r => r.status === '완료' && (r.assignee_id === 'u-kim' || r.assignee2_id === 'u-kim')).length));
+  const kimRow45 = page.locator('.tech:has(.tname:has-text("김성동"))').first();
+  out.doneBtn = await kimRow45.locator('.donebtn').textContent();   // "완료 N건"
+  await kimRow45.locator('.donebtn').click(); await page.waitForTimeout(250);
+  out.doneBox = { rows: await page.locator('.donebox[data-tech="김성동"] .donerow').count(), expect: kimDone, first: await page.locator('.donebox[data-tech="김성동"] .donerow').first().evaluate(r => Array.from(r.children).map(c => c.textContent)),
+    roles: await page.locator('.donebox[data-tech="김성동"] .drole').allTextContents(), head: (await page.textContent('.donebox[data-tech="김성동"] .note')).replace(/\s+/g, ' ').slice(0, 40) };
+  const adminDone = await page.evaluate(() => window.__mockApi.listRequests().then(l => l.filter(r => r.status === '완료' && (r.assignee_id === 'u-admin' || r.assignee2_id === 'u-admin')).length));
+  out.doneBoxAdmin = { ...(await page.locator('.tech:has(.tname:has-text("관리자")) .donebtn').first().evaluate(b => ({ text: b.textContent, disabled: b.disabled }))), expect: adminDone };   // 완료 0건이면 비활성
+  await shot('12-techs-teams');
+  // 설정: 단지 정보의 팀 우선순위(기본 1팀 → 2팀) → 2팀 → 1팀 으로 저장
+  await page.goto(base + '/#/settings'); await page.waitForTimeout(500);
+  const inRow = page.locator(`.tech:has(.tname:text-is("${IN}"))`).first();
+  out.aptTeamsDefault = await inRow.locator('.aptteams').textContent().then(x => x.replace(/\s+/g, ' '));
+  await inRow.locator('button:has-text("단지 정보")').click(); await page.waitForTimeout(250);
+  out.prioRows = await page.locator('.teamprio .priorow .pt').allTextContents();
+  await page.click('.teamprio .priorow:nth-child(3) button[aria-label="2팀 우선순위 위로"]'); await page.waitForTimeout(100);   // .note 가 첫 자식
+  out.prioAfterMove = await page.locator('.teamprio .priorow .pt').allTextContents();
+  await page.click('button:has-text("단지 정보 저장")'); await page.waitForTimeout(400);
+  out.prioSaved = { toast: await toastNow(), line: await page.locator(`.tech:has(.tname:text-is("${IN}"))`).first().locator('.aptteams').textContent().then(x => x.replace(/\s+/g, ' ')),
+    api: await page.evaluate(() => window.__mockApi.adminListApartments().then(l => l.find(a => a.name === '인덕원센트럴자이아파트').team_priority)) };
+  // 단지 QR·링크
+  await inRow.locator('button:has-text("QR·링크")').click(); await page.waitForTimeout(300);
+  out.aptQr = { svg: await page.locator('.aptqr .qrimg svg').count(), url: await page.inputValue('.aptqr .qrurl'), expectUrl: base + '/#/apply?apt=' + encodeURIComponent(IN), btns: await page.locator('.aptqr .qrbtns button').allTextContents() };
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('.aptqr button:has-text("QR 저장 (PNG)")')]);
+  out.aptQr.png = dl ? dl.suggestedFilename() : null;
+  const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('.aptqr button:has-text("QR 저장 (SVG)")')]);
+  out.aptQr.svgFile = dl2 ? dl2.suggestedFilename() : null;
+  await page.click('.aptqr button:has-text("링크 복사")'); await page.waitForTimeout(300);
+  out.aptQr.copyToast = await toastNow();
+  await shot('13-settings-qr');
+  // 신청 페이지 접수 → 자동 배정: 인덕원 = 2팀(관리자) → 1팀. 자유로운 평일 D(오늘+40일 이후 첫 평일)
+  const D = weekday(40), TA = '테스트아파트';
+  const sub45 = (addr, w, ph) => page.evaluate(([a, w2, p2]) => window.__mockApi.submitPublicRequest({ name: '', phone: p2, addr: a, wish: w2, extras: a.startsWith('테스트') ? '평형·가격: 30평형 수도+난방배관(350,000원)' : '평형·가격: 25평형(300,000원)' }).then(id => id).catch(e => 'ERR ' + e.message), [addr, w, ph]);
+  const row = id => page.evaluate(i => window.__mockApi.listRequests().then(l => { const r = l.find(x => x.id === i); return r && { status: r.status, lead: r.assignee_name, sub: r.assignee2_name, team: r.team_id, auto: !!r.auto_assigned_at }; }), id);
+  const teamName = async id => page.evaluate(t => window.__mockApi.listTeams().then(l => l.find(x => x.id === t)?.name ?? null), id);
+  const a1 = await sub45(IN + ' 501동 101호', D + ' 9:00~11:00', '010-4545-0001'); const r1 = await row(a1);
+  out.autoIn = { ...r1, team: await teamName(r1.team) };   // 2팀(관리자) — 우선순위 2팀 → 1팀
+  const a2 = await sub45(TA + ' 501동 102호', D + ' 9:00~11:00', '010-4545-0002'); const r2 = await row(a2);
+  out.autoOther = { ...r2, team: await teamName(r2.team) };   // 2팀은 같은 날 인덕원 → 1팀(김성동·민동기)
+  const a3 = await sub45(IN + ' 501동 103호', D + ' 12:00~14:00', '010-4545-0003'); const r3 = await row(a3);
+  out.autoIn2 = { ...r3, team: await teamName(r3.team) };   // 2팀(같은 단지라 같은 날 계속)
+  const a4 = await sub45(TA + ' 501동 104호', D + ' 12:00~14:00', '010-4545-0004'); const r4 = await row(a4);
+  out.autoOther2 = { ...r4, team: await teamName(r4.team) };   // 1팀
+  await page.evaluate(([d]) => window.__mockApi.addVacation({ tech_id: 'u-min', start_day: d, end_day: d, note: '' }), [D]);   // 이 뒤 테스트아파트 건은 1팀 휴가(민동기)·2팀 같은 날 인덕원 → 자동 배정 불가
+  // 배정 가능한 팀이 없는 시간대/날은 신청 페이지 마감(v24 ④-2): 테스트아파트 D 는 1팀 휴가·2팀 인덕원 → 세 시간대 모두 no_team → 하루 마감, 접수 거절. 인덕원 D 15시는 2팀 가능
+  out.noTeam = { ta: await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => ({ closed: s.closed, no_team: s.no_team, day: s.no_team_day })), [D, TA]),
+    inn: await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => ({ closed: s.closed, no_team: s.no_team, day: s.no_team_day })), [D, IN]),
+    submit: await sub45(TA + ' 501동 107호', D + ' 15:00~17:00', '010-4545-0007'),
+    closedDays: await page.evaluate(([d, a]) => window.__mockApi.publicClosedDays(a).then(l => l.filter(c => c.day === d).map(c => c.kind)), [D, TA]),
+    closedDaysIn: await page.evaluate(([d, a]) => window.__mockApi.publicClosedDays(a).then(l => l.filter(c => c.day === d).map(c => c.kind)), [D, IN]) };
+  // 신청 페이지에서 보면: 테스트아파트는 D 칩 회색 "마감"
+  await page.goto(base + '/#/apply?apt=' + encodeURIComponent(TA)); await page.waitForTimeout(500);
+  await page.fill('.unitwrap input.dong', '501'); await page.fill('.unitwrap input.ho', '108'); await page.type('.phonewrap input', '45450008'); await page.click('.opt:has-text("30평형")'); await page.click('button[type=submit]'); await page.waitForTimeout(400);
+  await page.fill('input[type=date]', D); await page.waitForTimeout(500);   // D 는 4주 칩 밖 — 달력 입력으로
+  out.noTeamApply = { msg: await page.textContent('.slot-closed').catch(() => null), disabled: await page.locator('input[name=time]:disabled').count() };   // 하루 마감 문구 + 시간대 3개 비활성
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
+  const held = await page.evaluate(([d]) => window.__mockApi.createRequest({ name: '', phone: '010-4545-0006', addr: '테스트아파트 501동 106호', wish: d + ' 15:00~17:00', extras: '평형·가격: 30평형 수도+난방배관(350,000원)' }).then(r => r.id), [D]);
+  out.manualStaysNew = await row(held);   // 관리자 수동 추가는 자동 배정하지 않음 → 신규
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(500); await gotoDay(D);
+  out.teamPills = await page.locator(`.dday[data-date="${D}"] .dslot.has`).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));
+  await page.click(`.dday[data-date="${D}"] .dslot.has[aria-label*="106호"]`); await page.waitForTimeout(250);
+  out.autoBtn = await page.locator('.ddetail .racts button.auto').count();
+  await page.click('.ddetail .racts button.auto'); await page.waitForTimeout(500);
+  out.autoBtnToast = await toastNow();   // 1팀: 휴가(민동기) · 2팀: 같은 날 인덕원 — 또는 같은 시간대
+  out.heldStill = await row(held);
+  await page.click(`.dday[data-date="${D}"] .dslot.has[aria-label*="101호"]`); await page.waitForTimeout(250);
+  out.teamPillCard = await page.locator('.ddetail .pill.team').textContent().catch(() => null);   // "2팀 · 자동"
+  await page.click('.ddetail .racts button:has-text("기사 변경")'); await page.waitForTimeout(250);
+  await page.selectOption('.acceptpanel select[aria-label="정 기사"]', 'u-kim'); await page.waitForTimeout(150);
+  out.teamOtherWarn = await page.locator('.acceptpanel .warn.teamother').textContent().catch(() => null);   // 김성동은 같은 날 테스트아파트 일정 → 경고
+  await page.click('.acceptpanel button:has-text("취소")'); await page.waitForTimeout(150);
+  await shot('14-requests-team');
+  // 정리: 휴가 삭제 · 테스트 건 삭제 · 팀 삭제(팀 삭제 → team_id null, 기사 지정 유지)
+  await page.evaluate(async ([d]) => { const A = window.__mockApi; for (const v of await A.listVacations()) if (v.tech_id === 'u-min' && v.start_day === d) await A.removeVacation(v.id); }, [D]);
+  const t2 = await page.evaluate(() => window.__mockApi.listTeams().then(l => l.find(t => t.name === '2팀').id));
+  await page.evaluate(t => window.__mockApi.deleteTeam(t), t2);
+  out.teamDeleted = { ...(await row(a1)), teams: await page.evaluate(() => window.__mockApi.listTeams().then(l => l.map(t => t.name))) };   // team null · 정 관리자 유지
+  await page.evaluate(async ids => { const A = window.__mockApi; for (const i of ids) await A.deleteRequest(i); }, [a1, a2, a3, a4, held]);
+  await page.evaluate(() => window.__mockApi.listTeams().then(async l => { for (const t of l) await window.__mockApi.deleteTeam(t.id); }));
+  await page.evaluate(() => window.__mockApi.adminListApartments().then(async l => { for (const a of l) await window.__mockApi.setApartment(a.id, { team_priority: [] }); }));
+  await backToThisWeek();
   // 10. 로그아웃 → 홈 단지 카드(평형 등록된 단지만 활성) → 기사 가입 화면: Gmail 고정
   await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(400);
   out.homeCards = await page.locator('.apt-card').evaluateAll(cs => cs.map(c => ({ name: c.querySelector('.an').textContent, sub: c.querySelector('.as').textContent, off: c.disabled })));

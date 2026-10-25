@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Apartment, ApartmentPublic, Api, ClosedDay, Profile, Request, SlotStatus, TechRef, Vacation } from '../lib/types';
+import type { Apartment, ApartmentPublic, Api, AutoAssignResult, ClosedDay, Profile, Request, SlotStatus, TeamRow, TechRef, Vacation } from '../lib/types';
 import { authStorage } from '../lib/authStorage';
 
 export function createSupabaseApi(): Api {
@@ -171,8 +171,31 @@ export function createSupabaseApi(): Api {
       const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];
     },
     async addApartment(name, info) { const { error } = await sb.from('apartments').insert({ name, ...(info ?? {}) }); fail(error); },
-    async setApartment(id, patch) { const { error } = await sb.from('apartments').update(patch).eq('id', id); fail(error); },
+    async setApartment(id, patch) {
+      const { error } = await sb.from('apartments').update(patch).eq('id', id);
+      if (error && patch.team_priority && /team_priority|42703|PGRST204/.test(error.code + ' ' + error.message)) throw new Error('팀 우선순위 저장은 Supabase 에서 migration-v24 SQL 을 먼저 실행해야 합니다');
+      fail(error);
+    },
     async deleteApartment(id) { const { error } = await sb.from('apartments').delete().eq('id', id).eq('active', false); fail(error); },
+
+    /* ---------- 출동 팀 (45차, v24) ---------- */
+    async listTeams() {
+      const { data, error } = await sb.from('teams').select('*').order('sort').order('name');
+      if (error && /42P01|teams/.test(error.code + ' ' + error.message)) return [];   // v24 SQL 실행 전 — 팀 없음으로 동작
+      fail(error); return (data ?? []) as TeamRow[];
+    },
+    async addTeam(t) {
+      const { error } = await sb.from('teams').insert(t);
+      if (error && /42P01/.test(error.code ?? '')) throw new Error('출동 팀은 Supabase 에서 migration-v24 SQL 을 먼저 실행해야 합니다');
+      fail(error);
+    },
+    async setTeam(id, patch) { const { error } = await sb.from('teams').update(patch).eq('id', id); fail(error); },
+    async deleteTeam(id) { const { error } = await sb.from('teams').delete().eq('id', id); fail(error); },
+    async autoAssign(id) {
+      const { data, error } = await sb.rpc('admin_auto_assign', { rid: id });
+      if (error && /PGRST202|42883/.test(error.code ?? '')) throw new Error('자동 배정은 Supabase 에서 migration-v24 SQL 을 먼저 실행해야 합니다');
+      fail(error); return data as AutoAssignResult;
+    },
 
     /* ---------- admin ---------- */
     async listProfiles() {

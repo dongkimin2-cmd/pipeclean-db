@@ -1,9 +1,9 @@
 /** 구글 워크스페이스 연동 (supabase/calendar-script.gs 웹 앱 호출)
- *   · 접수(접수완료) → 관리자 캘린더 일정 + 기사 초대 (fire-and-forget)
- *   · 시공 완료 → 드라이브(사진·PDF)·시트 저장 + 완료 메일 + 일정 삭제 (응답을 확인하고 실패하면 오류)
+ *   · (45차부터 캘린더 연동 없음 — 접수·일정 변경 때 캘린더 일정을 만들지 않음. 스크립트의 dispatch 처리는 남아 있지만 앱이 부르지 않음)
+ *   · 시공 완료 → 드라이브(사진·PDF)·시트 저장 + 완료 메일 (응답을 확인하고 실패하면 오류)
  *   · 신규 신청 알림 메일(notifyNewRequest) — 30차부터 '배관세정 신청 목록' 시트 저장은 하지 않음(신청 목록은 앱(Supabase)에만) · 공개 신청은 notify:true 로 신규 신청 메일까지 (스크립트 v17)
  *   · 완료 기록 수정 → 시공 기록 시트 행 갱신 + PDF 재생성 (updateReport)
- *  환경변수 VITE_CAL_WEBHOOK_URL/VITE_CAL_WEBHOOK_TOKEN 이 없으면 캘린더는 조용히 꺼지고, 리포트 저장은 오류를 냄. */
+ *  환경변수 VITE_CAL_WEBHOOK_URL/VITE_CAL_WEBHOOK_TOKEN 이 없으면 알림 메일은 조용히 꺼지고, 리포트 저장은 오류를 냄. */
 import { isMock } from '../api';
 import type { PhotoSlot, Profile, RecordData, RecordInput, Request } from './types';
 
@@ -27,32 +27,13 @@ async function post<T = { ok: boolean; error?: string }>(body: object, timeoutMs
   } finally { clearTimeout(t); }
 }
 
-/** 기사 접수 → 캘린더 일정 (기사 이메일로 초대). 실패해도 접수 처리에는 영향 없음 */
-/** 출동 팀(2인 1조, v18): lead = 정, sub = 부(선택). 스크립트 v19 는 둘 다 캘린더 참석자로 초대 */
-export interface DispatchTeam { lead: { name: string; phone: string; email: string }; sub?: { name: string; phone: string; email: string } | null }
-export const soloTeam = (me: Profile): DispatchTeam => ({ lead: { name: me.name, phone: me.phone, email: me.email ?? '' } });
-export async function addDispatchEvent(r: Request, team: DispatchTeam, replace = false): Promise<void> {   // replace: 일정 변경 — 기존 일정을 지우고 다시 만듦(스크립트 v16)
-  if (!URL) return;
-  try {
-    await fetch(URL, {
-      method: 'POST', mode: 'no-cors',
-      body: JSON.stringify({
-        type: 'dispatch', token: TOKEN, reqId: r.id, name: r.name, phone: r.phone, addr: r.addr,
-        wish: r.wish, extras: r.extras, tech: team.lead.name, techPhone: team.lead.phone, techEmail: team.lead.email,
-        tech2: team.sub?.name ?? '', techPhone2: team.sub?.phone ?? '', techEmail2: team.sub?.email ?? '',
-        submittedAt: r.submitted_at, replace,
-      }),
-    });
-  } catch { /* 무시 */ }
-}
-
 export interface ReportResult { ok: true; folderUrl: string; pdfUrl: string; sheetUrl: string; mail?: string; mailError?: string; calendarRemoved?: number; calendarError?: string }
 
 /** 시공 완료 → 구글 드라이브·시트에 리포트 저장. 사진은 압축 JPEG data URL. 실패하면 throw */
 export async function submitReport(input: RecordInput, me: Profile, photos: Partial<{ [k in PhotoSlot]: Blob | null }>): Promise<ReportResult> {
   if (isMock) {   // 목업 모드: 전송하지 않고 가짜 링크 반환
     await new Promise(r => setTimeout(r, 400));
-    return { ok: true, folderUrl: 'https://drive.google.com/drive/folders/mock', pdfUrl: 'https://drive.google.com/file/mock', sheetUrl: 'https://docs.google.com/spreadsheets/mock', mail: 'sent', calendarRemoved: 1 };
+    return { ok: true, folderUrl: 'https://drive.google.com/drive/folders/mock', pdfUrl: 'https://drive.google.com/file/mock', sheetUrl: 'https://docs.google.com/spreadsheets/mock', mail: 'sent' };
   }
   const enc: Partial<{ [k in PhotoSlot]: string }> = {};
   for (const k of Object.keys(photos) as PhotoSlot[]) {

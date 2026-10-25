@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, isMock } from '../api';
-import RequestFields, { EMPTY_FIELDS, cleanPromo, toInput, useApartments, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
-import { today } from '../lib/format';
+import RequestFields, { EMPTY_FIELDS, SAME_DAY_MSG, cleanPromo, toInput, tooSoon, useApartments, useSlotStatus, validateFields, type ReqFields } from '../components/RequestFields';
 import { CheckIcon } from '../components/Logo';
 import { go, useHash } from '../lib/router';
 import { notifyNewRequest } from '../lib/google';
@@ -9,7 +8,7 @@ import { notifyNewRequest } from '../lib/google';
 /**
  * 공개 신청 페이지 (#/apply) — 로그인 없이 누구나 접수. 입력 칸은 components/RequestFields (관리자 추가/수정과 공용)
  * 3단계: 1 세대(단지·동호·연락처·평형·메모) → 2 일정(날짜·시간) → 3 확인 → 접수
- * 접수 규칙: 당일 제외(41차 — 내일 날짜부터, 서버 v21) · 주말·공휴일 제외(서버 holidays 표) · 시간대별 최대 1건(서버 slot_capacity, v12) — 날짜를 고르면 서버에서 현황을 받아 꽉 찬 시간대는 비활성화
+ * 접수 규칙: 오늘·내일 제외(45차 — 2일 후 날짜부터, 서버 v24. 41차는 익일부터였음) · 주말·공휴일 제외(서버 holidays 표) · 시간대별 최대 1건(서버 slot_capacity, v12) — 날짜를 고르면 서버에서 현황을 받아 꽉 찬 시간대는 비활성화
  * 주소 꼬리표: ?apt=단지명 (홈 단지 카드에서 옴 — 단지 고정) · ?src=홍보물 (QR — 항목에 "홍보: …")
  */
 const FORM_TITLE = '세정 신청';
@@ -39,7 +38,7 @@ export default function Apply() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ addr: string; phone: string; wish: string; size: string } | null>(null);
   const { status, busy: statusBusy, refresh } = useSlotStatus(f.date, f.apt);
-  const slotFull = (t: string) => !!status && !status.closed && (status.slots[t] ?? 0) >= status.capacity;
+  const slotFull = (t: string) => !!status && !status.closed && ((status.slots[t] ?? 0) >= status.capacity || !!status.no_team?.includes(t));   // v24: 배정할 팀 없는 시간대도 마감
   useEffect(() => { setErr(null); }, [f]);   // 입력을 고치면 안내문은 지움
   // 홈에서 넘어온 단지가 목록에 없으면(중지·오타) 고정 해제하고 직접 고르게
   useEffect(() => { if (apts && aptFromHome && !apts.some(a => a.name === aptFromHome)) { setAptLocked(false); setF(x => ({ ...x, apt: '' })); } }, [apts, aptFromHome]);
@@ -49,7 +48,7 @@ export default function Apply() {
     if (step === 0) { const v = validateUnit(f); if (v) return setErr(v); }
     if (step === 1) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return setErr('받으실 날짜를 선택하세요');
-      if (f.date <= today()) return setErr('당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요');   // 41차(v21): 당일 접수 불가
+      if (tooSoon(f.date)) return setErr(SAME_DAY_MSG);   // 41차 → 45차(v24): 2일 후부터
       if (status?.closed) return setErr(status.closed);
       if (!f.time) return setErr('받으실 시간을 선택하세요');
       if (slotFull(f.time)) return setErr(`${f.time}는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요`);
@@ -63,7 +62,7 @@ export default function Apply() {
     if (trap) return;
     if (step < 2) return next();
     const v = validateFields(f); if (v) return setErr(v);
-    if (f.date <= today()) return setErr('당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요');   // 41차(v21): 당일 접수 불가
+    if (tooSoon(f.date)) return setErr(SAME_DAY_MSG);   // 41차 → 45차(v24): 2일 후부터
     if (status?.closed) return setErr(status.closed);
     if (slotFull(f.time)) return setErr(`${f.time}는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요`);
     const input = toInput(f, { promo });

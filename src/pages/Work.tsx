@@ -9,8 +9,7 @@ import { TIMES } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { today } from '../lib/format';
-import { addDispatchEvent, soloTeam } from '../lib/google';
-import { teamOf, useTechs } from '../components/TeamPicker';
+import { useTechs } from '../components/TeamPicker';
 import { fmtRange, mdw, useVacations } from '../components/Vacations';
 import type { ChecklistKind } from '../lib/checklist';
 import { crewShort, type Request } from '../lib/types';
@@ -29,7 +28,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   const me = useMe();
   const admin = me.role === 'admin';
   const mine = useMyWork();
-  const techs = useTechs();   // 캘린더 일정 변경 때 정·부 연락처
+  const techs = useTechs();   // 휴가 판정(출동 가능 기사 수)용
   const { requests, reload, loading } = useRequests();
   const { toast, confirm } = useUi();
   const t = useListTools(mine, { withAssignee: true, defaultSort: 'wish_asc' });   // 검색 · 단지만 씀(정렬은 날짜 격자가 대신함)
@@ -91,13 +90,12 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
     } catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setBusy(false); }
   }
-  /** 시공 일정·메모 변경 → DB · (일정이 바뀌면) 캘린더 기존 일정 삭제 후 재생성 */
+  /** 시공 일정·메모 변경 → DB (45차: 캘린더 연동 없음) */
   async function saveSchedule(r: Request, wish: string, extras: string) {
     setBusy(true);
     try {
       await api.updateRequest(r.id, { wish, extras }); await reload();
-      if (wish !== r.wish) { const tm = teamOf(r, techs); addDispatchEvent({ ...r, wish, extras }, tm.lead ? { lead: tm.lead, sub: tm.sub } : soloTeam(me), true); }
-      toast(wish !== r.wish ? '시공 일정을 바꿨습니다 — 캘린더 일정도 옮겨집니다' : '메모를 저장했습니다'); setEditing(null);
+      toast(wish !== r.wish ? '시공 일정을 바꿨습니다' : '메모를 저장했습니다'); setEditing(null);
     } catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setBusy(false); }
   }
@@ -150,7 +148,7 @@ function ScheduleEditor({ r, busy, onSave, onCancel }: { r: Request; busy: boole
   const changed = wish !== r.wish || extras !== r.extras;
   return (
     <div className="sizes-editor schedit">
-      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>고객과 협의한 시공 일정으로 바꾸고, 통화 내용이나 현장 메모를 남깁니다. 일정이 바뀌면 캘린더 일정도 함께 옮겨집니다.</div>
+      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>고객과 협의한 시공 일정으로 바꾸고, 통화 내용이나 현장 메모를 남깁니다.</div>
       <div className="two">
         <div><label>시공 날짜</label><input type="date" value={date} onChange={e => setDate(e.target.value)} aria-label="시공 날짜" /></div>
         <div><label>시간대</label>

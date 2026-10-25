@@ -3,7 +3,7 @@
  *  - 이메일에 'admin' 이 들어가면 관리자, 'pending' 이 들어가면 승인 대기 상태로 로그인됨. Google 버튼은 기사(김성동)
  *  - 데이터는 메모리에만 있으며 새로고침하면 초기화됨
  */
-import { EMPTY_APT_INFO, crewShort, type Apartment, type Api, type Profile, type Request, type SizeOption, type Vacation } from '../lib/types';
+import { EMPTY_APT_INFO, crewShort, onVacation, teamOrderFor, type Apartment, type Api, type AutoAssignResult, type Profile, type Request, type SizeOption, type TeamRow, type Vacation } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 // 목업 접수 중지일(v15) — 처음엔 없음, 설정 탭에서 추가
@@ -33,13 +33,51 @@ export function createMockApi(): Api {
   const MOCK_SIZES: SizeOption[] = [{ size: '25평형', price: 300000 }, { size: '30평형', price: 320000 }];
   // 주소 앞의 단지명 (목업 단지 목록에서 가장 긴 접두어) — 없으면 ''. 하루 한 단지 규칙(v17) 판정용
   const aptOfAddr = (addr: string) => apartments.filter(a => addr === a.name || addr.startsWith(a.name + ' ')).sort((a, b) => b.name.length - a.name.length)[0]?.name ?? '';
-  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000 }];
+  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000, team_priority: [] }];
+  // 출동 팀(45차, v24) — 처음엔 없음. 기사 관리 탭 "출동 팀" 카드에서 추가(테스트는 __mockApi.addTeam)
+  let teams: TeamRow[] = [];
+  /** 오늘(로컬)+n 일 YYYY-MM-DD */
+  const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  /** 그 날·시간대·단지에 배정할 팀 하나(서버 team_for_slot 과 같은 규칙): 단지 우선순위 순 — 팀원 휴가·같은 날 다른 단지 일정·같은 시간대 일정·정 없음이면 건너뜀. excludeId = 지금 배정하려는 건 */
+  const pickTeam = (day: string, time: string, apt: string, excludeId?: string): { team: TeamRow; lead: Profile; sub: Profile | null } | { reason: string } => {
+    if (!teams.length) return { reason: '등록된 출동 팀이 없습니다 — 기사 관리에서 팀을 만드세요' };
+    const why: string[] = [];
+    const busy = requests.filter(x => !x.deleted_at && x.id !== excludeId && (x.status === '접수완료' || x.status === '출동중' || x.status === '완료'));
+    for (const t of teamOrderFor(teams, apartments.find(a => a.name === apt)?.team_priority)) {
+      const lead = profiles.find(p => p.id === t.lead_id && p.approved), sub = t.sub_id ? profiles.find(p => p.id === t.sub_id) : null;
+      const members = [t.lead_id, t.sub_id].filter((x): x is string => !!x);
+      const has = (x: Request) => members.includes(x.assignee_id ?? '') || members.includes(x.assignee2_id ?? '');
+      let skip: string | null = null;
+      if (!lead) skip = '정 기사 없음';
+      else if (t.sub_id && !(sub && sub.approved)) skip = '부 기사 승인 안 됨';
+      if (!skip) { const off = members.filter(m => onVacation(vacations, m, day)).map(m => profiles.find(p => p.id === m)?.name ?? m); if (off.length) skip = `휴가(${off.join(', ')})`; }
+      if (!skip) { const other = busy.find(x => x.wish.slice(0, 10) === day && has(x) && (aptOfAddr(x.addr) || x.addr) !== apt); if (other) skip = `같은 날 ${aptOfAddr(other.addr) || other.addr} 일정`; }
+      if (!skip && time) { const same = busy.find(x => x.wish === day + ' ' + time && has(x)); if (same) skip = `같은 시간대 일정(${same.addr})`; }
+      if (skip) { why.push(`${t.name}: ${skip}`); continue; }
+      return { team: t, lead: lead!, sub: sub ?? null };
+    }
+    return { reason: why.join(' · ') };
+  };
+  /** 팀이 등록돼 있는데 그 시간대에 배정할 팀이 없으면 true (서버 slot_no_team) */
+  const slotNoTeam = (day: string, time: string, apt: string) => teams.length > 0 && 'reason' in pickTeam(day, time, apt);
+  /** 자동 배정(서버 auto_assign_request) */
+  const autoAssignOne = (id: string): AutoAssignResult => {
+    const r = requests.find(x => x.id === id && !x.deleted_at);
+    if (!r) return { assigned: false, reason: '신청을 찾을 수 없습니다' };
+    if (r.status !== '신규') return { assigned: false, reason: `이미 접수된 건입니다 (${r.status})` };
+    if (!/^\d{4}-\d{2}-\d{2}/.test(r.wish)) return { assigned: false, reason: '시공 날짜가 없는 건은 자동 배정하지 않습니다' };
+    const day = r.wish.slice(0, 10), time = r.wish.slice(11).trim();
+    const apt = aptOfAddr(r.addr);
+    if (!apt) return { assigned: false, reason: '등록 단지가 아닌 주소는 자동 배정하지 않습니다' };
+    const f = pickTeam(day, time, apt, r.id);
+    if ('reason' in f) return { assigned: false, reason: f.reason };
+    requests = requests.map(x => x.id !== r.id ? x : { ...x, status: '접수완료', assignee_id: f.lead.id, assignee_name: f.lead.name, assignee2_id: f.sub?.id ?? null, assignee2_name: f.sub?.name ?? null, team_id: f.team.id, auto_assigned_at: now(), updated_at: now() });
+    return { assigned: true, team_id: f.team.id, team_name: f.team.name, lead: f.lead.name, sub: f.sub?.name ?? null };
+  };
   // 기사 휴가(v19) — 처음엔 없음. 내 정보·기사 관리에서 추가
   let vacations: Vacation[] = [];
   /** 출동 가능 기사가 모자란 날인지 (서버 crew_short(v21) 와 같은 규칙 — 단지와 무관하게 승인된 계정 전체에서 휴가가 아닌 사람이 2명 미만) */
   const shortOn = (day: string) => crewShort(profiles.filter(p => p.approved).map(p => p.id), day, vacations);
-  /** 오늘(로컬) YYYY-MM-DD — 당일 접수 불가(v21) 판정용 */
-  const todayYmd = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   let me: Profile | null = null;
   const listeners = new Set<(p: Profile | null) => void>();
   const reqListeners = new Set<() => void>();
@@ -112,27 +150,34 @@ export function createMockApi(): Api {
     },
     async submitPublicRequest(input) {
       const st = await this.getSlotStatus(input.wish.slice(0, 10), aptOfAddr(input.addr));
-      if (st.same_day || input.wish.slice(0, 10) <= todayYmd()) throw new Error('당일 신청은 받지 않습니다. 내일 이후 날짜를 선택해 주세요');   // v21
+      if (st.same_day || input.wish.slice(0, 10) <= plusDays(1)) throw new Error('접수는 2일 후 날짜부터 가능합니다. 다른 날짜를 선택해 주세요');   // v21 → v24(45차): 2일 후부터
       if (st.closed) throw new Error(st.closed);
       if (st.closed_slots?.[input.wish.slice(11)]) throw new Error(input.wish.slice(11) + ' ' + st.closed_slots[input.wish.slice(11)]);   // v22
       if ((st.slots[input.wish.slice(11)] ?? 0) >= st.capacity) throw new Error(input.wish + '는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요');
+      if (st.no_team?.includes(input.wish.slice(11))) throw new Error(input.wish + '는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요');   // v24(45차): 배정할 팀이 없는 시간대는 받지 않음
       const r: Request = { id: 'q' + uid(), source: 'web', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null };
-      requests.unshift(r); emitReq(); return delay(r.id);
+      requests.unshift(r);
+      const res = autoAssignOne(r.id);   // v24(45차): 저장 직후 팀 자동 배정 — 팀이 등록돼 있는데 안 되면 접수 거절(서버와 같음)
+      if (teams.length && !res.assigned) { requests = requests.filter(x => x.id !== r.id); throw new Error(input.wish + '는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요'); }
+      emitReq(); return delay(r.id);
     },
     async getSlotStatus(day, apt) {
       const dow = new Date(day + 'T00:00:00').getDay();
       const closed = dow === 0 || dow === 6 ? '주말에는 접수할 수 없습니다' : HOLIDAYS[day] ? `공휴일(${HOLIDAYS[day]})에는 접수할 수 없습니다`
         : closedFor(day, apt) ? '이 날은 접수를 받지 않습니다' + (closedFor(day, apt).reason ? ` (${closedFor(day, apt).reason})` : '') : null;
       const short = shortOn(day);   // v19 → v21: 출동 가능 기사 부족(휴가, 전체 기사 기준) — 고객에게는 사유 없이 "마감"
-      const sameDay = day === todayYmd();   // v21: 당일은 신청 페이지에서 접수 불가(주말·공휴일·중지일 사유가 있으면 그쪽 우선)
+      const sameDay = day <= plusDays(1);   // v21 → v24(45차): 오늘·내일은 접수 불가(2일 후부터). 주말·공휴일·중지일 사유가 있으면 그쪽 우선
       const slots: Record<string, number> = {};
       // v18: apt 를 주면 그 단지 건만 셈 — 다른 단지끼리는 같은 시간대에 겹쳐도 됨
       const closed_slots: Record<string, string> = {};
+      const no_team: string[] = [];
       for (const t of TIMES) {
         slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t && (!apt || aptOfAddr(r.addr) === apt)).length;
         const sc = slotClosedFor(day, t, apt); if (sc) closed_slots[t] = '이 시간대는 접수를 받지 않습니다' + (sc.reason ? ` (${sc.reason})` : '');   // v22
+        if (!closed && !sameDay && !short && apt && slotNoTeam(day, t, apt)) no_team.push(t);   // v24: 배정할 팀이 없는 시간대
       }
-      return delay({ closed: closed ?? (sameDay ? '당일 신청은 받지 않습니다 — 내일 이후 날짜를 선택해 주세요' : short ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: short, same_day: sameDay, closed_slots });
+      const noTeamDay = !closed && !sameDay && !short && no_team.length === 3;
+      return delay({ closed: closed ?? (sameDay ? '접수는 2일 후 날짜부터 가능합니다 — 다른 날짜를 선택해 주세요' : short || noTeamDay ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: short, same_day: sameDay, closed_slots, no_team, no_team_day: noTeamDay });
     },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
@@ -149,7 +194,7 @@ export function createMockApi(): Api {
       const staff: { day: string; reason: string; kind: 'staff' }[] = [];
       for (let x = new Date(t); x <= end; x = new Date(x.getTime() + 86400000)) {
         const d = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
-        if (x.getDay() !== 0 && x.getDay() !== 6 && !HOLIDAYS[d] && !closedFor(d, apt) && shortOn(d)) staff.push({ day: d, reason: '', kind: 'staff' });
+        if (x.getDay() !== 0 && x.getDay() !== 6 && !HOLIDAYS[d] && !closedFor(d, apt) && (shortOn(d) || (!!apt && teams.length > 0 && TIMES.every(t => slotNoTeam(d, t, apt))))) staff.push({ day: d, reason: '', kind: 'staff' });   // v24: 팀이 하루 내내 없는 날도 '마감'
       }
       return delay([...Object.entries(HOLIDAYS).filter(([d]) => inRange(d)).map(([day, reason]) => ({ day, reason, kind: 'holiday' as const })),
         ...Array.from(new Set(closedDays.map(c => c.day))).filter(d => inRange(d) && !HOLIDAYS[d] && closedFor(d, apt)).map(day => ({ day, reason: closedFor(day, apt).reason, kind: 'closed' as const })), ...staff].sort((a, b) => a.day.localeCompare(b.day)));
@@ -168,6 +213,37 @@ export function createMockApi(): Api {
     },
     async setApartment(id, patch) { const a = apartments.find(x => x.id === id); if (a) Object.assign(a, patch); },
     async deleteApartment(id) { const i = apartments.findIndex(x => x.id === id && !x.active); if (i >= 0) apartments.splice(i, 1); },
+    // 출동 팀(45차) — 서버 teams_guard 와 같은 검사
+    async listTeams() { return delay([...teams].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'ko'))); },
+    async addTeam(t) {
+      if (!me || me.role !== 'admin') throw new Error('관리자만 할 수 있습니다');
+      const name = t.name.trim(); if (!name) throw new Error('팀 이름을 입력하세요');
+      if (!t.lead_id) throw new Error('정(대표) 기사를 선택하세요');
+      if (t.sub_id && t.sub_id === t.lead_id) throw new Error('정과 부는 다른 기사여야 합니다');
+      if (teams.some(x => x.name === name)) throw new Error(`"${name}" 팀 이름이 이미 있습니다`);
+      if (teams.some(x => [x.lead_id, x.sub_id].some(m => m && (m === t.lead_id || m === t.sub_id)))) throw new Error('이미 다른 팀에 들어 있는 기사입니다 (한 기사는 한 팀에만)');
+      teams = [...teams, { id: 't' + uid(), name, lead_id: t.lead_id, sub_id: t.sub_id, sort: teams.length, created_at: now() }]; await delay(undefined);
+    },
+    async setTeam(id, patch) {
+      if (!me || me.role !== 'admin') throw new Error('관리자만 할 수 있습니다');
+      const cur = teams.find(x => x.id === id); if (!cur) throw new Error('팀을 찾을 수 없습니다');
+      const next = { ...cur, ...patch, name: (patch.name ?? cur.name).trim() };
+      if (!next.name) throw new Error('팀 이름을 입력하세요');
+      if (next.sub_id && next.sub_id === next.lead_id) throw new Error('정과 부는 다른 기사여야 합니다');
+      if (teams.some(x => x.id !== id && x.name === next.name)) throw new Error(`"${next.name}" 팀 이름이 이미 있습니다`);
+      if (teams.some(x => x.id !== id && [x.lead_id, x.sub_id].some(m => m && (m === next.lead_id || m === next.sub_id)))) throw new Error('이미 다른 팀에 들어 있는 기사입니다 (한 기사는 한 팀에만)');
+      teams = teams.map(x => x.id === id ? next : x); await delay(undefined);
+    },
+    async deleteTeam(id) {
+      if (!me || me.role !== 'admin') throw new Error('관리자만 할 수 있습니다');
+      teams = teams.filter(x => x.id !== id);
+      requests = requests.map(r => r.team_id === id ? { ...r, team_id: null } : r);   // on delete set null — 정·부 지정은 그대로
+      await delay(undefined);
+    },
+    async autoAssign(id) {
+      if (!me || me.role !== 'admin') throw new Error('관리자만 할 수 있습니다');
+      const res = autoAssignOne(id); if (res.assigned) emitReq(); return delay(res);
+    },
     async listProfiles() { return delay([...profiles]); },
     async setProfile(id, patch) { const p = profiles.find(x => x.id === id); if (p) Object.assign(p, patch); if (me?.id === id) { me = { ...me!, ...patch }; emit(); } },
     async adminDeleteUser(id) {
@@ -177,6 +253,7 @@ export function createMockApi(): Api {
       if (p.role === 'admin') throw new Error('다른 관리자 계정은 삭제할 수 없습니다');
       if (requests.some(r => !r.deleted_at && r.status === '출동중' && (r.assignee_id === id || r.assignee2_id === id))) throw new Error('출동 중인 건이 있어 삭제할 수 없습니다. 완료 후 다시 시도하세요');
       profiles.splice(profiles.indexOf(p), 1); vacations = vacations.filter(v => v.tech_id !== id);
+      teams = teams.map(t => ({ ...t, lead_id: t.lead_id === id ? null : t.lead_id, sub_id: t.sub_id === id ? null : t.sub_id }));   // on delete set null
       requests = requests.map(r => ({ ...r, assignee_id: r.assignee_id === id ? null : r.assignee_id, assignee2_id: r.assignee2_id === id ? null : r.assignee2_id }));   // on delete set null — 이름은 남음
       emitReq(); await delay(undefined);
     },
