@@ -2,14 +2,14 @@ import { Fragment, useEffect, useState } from 'react';
 import { Pager, usePaging } from '../components/ListTools';
 import { api } from '../api';
 import { AccountForm, type AccountPatch } from '../components/AccountForm';
-import { VacationEditor, fmtRange, useVacations } from '../components/Vacations';
+import { VacationEditor, WeeklyOffEditor, fmtRange, useVacations } from '../components/Vacations';
 import { TeamsCard } from '../components/Teams';
 import { useTeams } from '../components/TeamPicker';
 import { go } from '../lib/router';
 import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { fmtTs, fmtWish, telHref, today } from '../lib/format';
-import { priceOfRequest, type Profile, type Request } from '../lib/types';
+import { fmtWeeklyOff, priceOfRequest, type Profile, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 import { workDay, workTime } from './Done';
 
@@ -26,6 +26,7 @@ export default function Techs() {
   const [vacId, setVacId] = useState<string | null>(null);
   const t0 = today();
   const vacOf = (p: Profile) => vac.list.filter(v => v.tech_id === p.id && v.end_day >= t0).sort((a, b) => a.start_day.localeCompare(b.start_day));
+  const woffOf = (p: Profile) => vac.offs.filter(w => w.tech_id === p.id).sort((a, b) => a.dow - b.dow || a.slot.localeCompare(b.slot));   // 47차: 요일 휴무
   /** 출동 중인 건이 있는 기사는 계정 정보를 바꿀 수 없음 (관리자도) */
   const busyOf = (p: Profile) => requests.filter(r => r.status === '출동중' && (r.assignee_id === p.id || (!r.assignee_id && r.assignee_name === p.name))).length;
   // 45차: 출동 팀 · 기사별 완료 건 펼침
@@ -76,13 +77,14 @@ export default function Techs() {
         <div className="tname">{p.name} {p.id === me.id && <span className="note" style={{ display: 'inline', marginLeft: 4 }}>(나)</span>}</div>
         <div className="temail">{p.email}{p.phone ? <> · <a href={telHref(p.phone)}>{p.phone}</a></> : <> · <span style={{ color: 'var(--rust)' }}>연락처 없음</span></>}<span className="tdate">가입 {fmtTs(p.created_at)}</span></div>
         {vacOf(p).length > 0 && <div className="tvac">휴가 {vacOf(p).slice(0, 3).map(fmtRange).join(' · ')}{vacOf(p).length > 3 ? ` 외 ${vacOf(p).length - 3}건` : ''}</div>}
+        {woffOf(p).length > 0 && <div className="tvac woff">휴무 {woffOf(p).map(fmtWeeklyOff).join(' · ')}</div>}
       </div>
       {p.approved && teamOf(p) && <span className="trole team">{teamOf(p)}</span>}
       <span className={'trole' + (p.role === 'admin' ? ' admin' : '')}>{p.role === 'admin' ? '관리자' : '기사'}</span>
       {p.approved && <button className="btn sm ghost donebtn" onClick={() => { setDoneId(doneId === p.id ? null : p.id); }} aria-expanded={doneId === p.id} disabled={!doneOf(p).length}>{doneId === p.id ? '닫기' : `완료 ${doneOf(p).length}건`}</button>}
       {!p.approved && <button className="btn sm" onClick={() => patch(p, { approved: true }, p.name + ' 승인됨')}>승인</button>}
       {!p.approved && p.id !== me.id && <button className="btn sm danger" onClick={() => remove(p)}>삭제</button>}
-      {p.approved && <button className="btn sm ghost vacbtn" onClick={() => { setVacId(vacId === p.id ? null : p.id); setEditId(null); }} aria-expanded={vacId === p.id}>{vacId === p.id ? '닫기' : vacOf(p).length ? `휴가 (${vacOf(p).length})` : '휴가'}</button>}
+      {p.approved && <button className="btn sm ghost vacbtn" onClick={() => { setVacId(vacId === p.id ? null : p.id); setEditId(null); }} aria-expanded={vacId === p.id}>{vacId === p.id ? '닫기' : vacOf(p).length + woffOf(p).length ? `휴가·휴무 (${vacOf(p).length + woffOf(p).length})` : '휴가·휴무'}</button>}
       {p.id === me.id && <button className="btn sm ghost" onClick={() => go('/me')}>내 정보</button>}
       {p.id !== me.id && p.role !== 'admin' && <button className="btn sm ghost" onClick={() => { const b = busyOf(p); if (b) return toast(`${p.name} 기사는 출동 중인 건이 ${b}건 있어 지금은 수정할 수 없습니다`); setEditId(editId === p.id ? null : p.id); setVacId(null); }}>{editId === p.id ? '닫기' : '수정'}</button>}
       {p.approved && p.id !== me.id && <>
@@ -120,13 +122,13 @@ export default function Techs() {
           <h3 style={{ margin: '16px 0 8px', fontSize: 15, color: 'var(--deep)' }}>사용 중</h3>
           {active.map(p => <Fragment key={p.id}>
             <Row p={p} />
-            {vacId === p.id && <div className="sizes-editor vacbox"><div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{p.name} 휴가 — 휴가인 날에는 기사 지정 목록에 나오지 않고, 출동 가능한 기사가 전체에서 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다.</div><VacationEditor techId={p.id} techName={p.name} vacations={vac.list} onChanged={vac.reload} mine={p.id === me.id} /></div>}
+            {vacId === p.id && <div className="sizes-editor vacbox"><div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{p.name} 휴가·요일 휴무 — 휴가인 날(요일 휴무인 시간대)에는 기사 지정 목록에 나오지 않고 팀 자동 배정에서도 빠지며, 출동 가능한 기사가 전체에서 2명 미만이 되는 날(시간대)은 신청 페이지에서 접수를 받지 않습니다.</div><VacationEditor techId={p.id} techName={p.name} vacations={vac.list} offs={vac.offs} onChanged={vac.reload} mine={p.id === me.id} /><WeeklyOffEditor techId={p.id} techName={p.name} offs={vac.offs} vacations={vac.list} onChanged={vac.reload} mine={p.id === me.id} /></div>}
             {doneId === p.id && <TechDone p={p} list={doneOf(p)} />}
           </Fragment>)}
         </>}
         <Pager t={pg} />
       </>}
-      <p className="note">기사는 앱에서 직접 가입하며, "완료 N건" 을 누르면 그 기사가 정·부로 시공을 마친 건을 시공일 최신순으로 펼쳐 봅니다(기록 수정·삭제는 완료 기록 탭에서). 출동 팀은 위 카드에서 2인씩 묶고, 단지별 팀 우선순위는 설정 탭 → 단지 정보에서 정합니다. 여기서 승인해야 내 일정과 기록 입력을 사용할 수 있습니다. "삭제" 는 계정을 완전히 지웁니다(되돌릴 수 없음, 출동 중인 기사는 완료 후) — 그 기사가 남긴 완료 기록의 이름은 유지되고, 지정만 된 일정은 담당이 풀립니다. 다른 관리자 계정은 삭제할 수 없습니다. 기사 계정의 이름·연락처·이메일·비밀번호는 "수정" 으로 고칠 수 있고(출동 중인 건이 있는 기사는 완료 후), 관리자 계정은 본인만 "내 정보" 에서 고칩니다. 휴가는 각 기사가 "내 정보" 에서 직접 넣거나 여기 "휴가" 버튼으로 대신 넣을 수 있습니다 — 휴가인 날에는 신청 목록의 기사 지정 목록에 나오지 않고, 승인된 계정(기사 + 관리자) 가운데 출동 가능한 사람이 2명 미만이 되는 날은 모든 단지의 신청 페이지 접수가 막힙니다.</p>
+      <p className="note">기사는 앱에서 직접 가입하며, "완료 N건" 을 누르면 그 기사가 정·부로 시공을 마친 건을 시공일 최신순으로 펼쳐 봅니다(기록 수정·삭제는 완료 기록 탭에서). 출동 팀은 위 카드에서 2인씩 묶고, 단지별 팀 우선순위는 설정 탭 → 단지 정보에서 정합니다. 여기서 승인해야 내 일정과 기록 입력을 사용할 수 있습니다. "삭제" 는 계정을 완전히 지웁니다(되돌릴 수 없음, 출동 중인 기사는 완료 후) — 그 기사가 남긴 완료 기록의 이름은 유지되고, 지정만 된 일정은 담당이 풀립니다. 다른 관리자 계정은 삭제할 수 없습니다. 기사 계정의 이름·연락처·이메일·비밀번호는 "수정" 으로 고칠 수 있고(출동 중인 건이 있는 기사는 완료 후), 관리자 계정은 본인만 "내 정보" 에서 고칩니다. 휴가·요일 휴무는 각 기사가 "내 정보" 에서 직접 넣거나 여기 "휴가·휴무" 버튼으로 대신 넣을 수 있습니다 — 휴가인 날·요일 휴무인 시간대에는 신청 목록의 기사 지정 목록에 나오지 않고 팀 자동 배정에서도 빠지며, 승인된 계정(기사 + 관리자) 가운데 출동 가능한 사람이 2명 미만이 되는 날(시간대)은 모든 단지의 신청 페이지 접수가 막힙니다.</p>
     </section>
   );
 }

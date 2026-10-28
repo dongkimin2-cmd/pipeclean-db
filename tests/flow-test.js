@@ -1,4 +1,4 @@
-// v7 목업 E2E(2026-10-25 45차: 출동 팀·자동 배정·2일 후 접수·기사 완료 건·단지 QR 추가 / 2026-10-12 41차): 홈 단지 카드 → 신청 3단계(당일 접수 불가), 기사 화면(내 일정·완료 목록), 관리자 기사 지정 → 기사 출동→리포트 저장→완료, 관리자 목록·설정, 휴가(전체 기사 기준), QR 꼬리표
+// v7 목업 E2E(2026-10-28 47차: 기사별 요일 휴무·완료 건 주소 수정 추가 / 2026-10-25 45차: 출동 팀·자동 배정·2일 후 접수·기사 완료 건·단지 QR 추가 / 2026-10-12 41차): 홈 단지 카드 → 신청 3단계(당일 접수 불가), 기사 화면(내 일정·완료 목록), 관리자 기사 지정 → 기사 출동→리포트 저장→완료, 관리자 목록·설정, 휴가(전체 기사 기준), QR 꼬리표
 import { chromium } from 'playwright';  // 사용: npm i -D playwright → VITE_MOCK=1 npx vite build && npx vite preview --port 4173 → node tests/flow-test.js http://localhost:4173
 const base = process.argv[2];
 (async () => {
@@ -1038,6 +1038,96 @@ const base = process.argv[2];
   await page.evaluate(() => window.__mockApi.listTeams().then(async l => { for (const t of l) await window.__mockApi.deleteTeam(t.id); }));
   await page.evaluate(() => window.__mockApi.adminListApartments().then(async l => { for (const a of l) await window.__mockApi.setApartment(a.id, { team_priority: [] }); }));
   await backToThisWeek();
+  // 12. 47차(v25): 기사별 요일 휴무 — 기사 관리 "휴가·휴무" 패널의 요일 휴무 편집기(김성동 매주 금 15~17) → 2명 남아 영향 없음 → 관리자도 금 15~17 휴무(목업) → 그 시간대만 마감(현황·접수 거절·불가일 목록엔 없음)
+  //     → 민동기·관리자 수요일 하루 전체 휴무 → 수요일 하루 마감(불가일 staff) · 격자 한 줄 → 팀 자동 배정이 휴무 팀을 건너뜀 · 기사 지정 목록에서 숨김 · 내 정보 편집기 · 삭제
+  //     + 완료 기록 주소 수정(잘못 입력한 채 완료한 건)
+  const nextDow = (dw) => { const d = new Date(Date.now() + 86400000 * 3); while ((d.getDay() === 0 ? 7 : d.getDay()) !== dw || hol[fmt(d)]) d.setDate(d.getDate() + 1); return fmt(d); };
+  const FRI = nextDow(5), WED = nextDow(3), THU = nextDow(4);
+  await page.goto(base + '/#/techs'); await page.waitForTimeout(500);
+  const kimRow47 = page.locator('.techlist .tech:has-text("김성동")');
+  out.woffBtn = await kimRow47.locator('button.vacbtn').textContent();   // "휴가·휴무"
+  await kimRow47.locator('button.vacbtn').click(); await page.waitForTimeout(300);
+  out.woffEditor = { box: await page.locator('.vacbox .woffedit').count(), dows: await page.locator('.woffform select[aria-label="휴무 요일"] option').allTextContents(), slots: await page.locator('.woffform select[aria-label="휴무 시간대"] option').allTextContents(), empty: await page.locator('.woffedit .note').last().textContent() };
+  await page.selectOption('.woffform select[aria-label="휴무 요일"]', '5'); await page.selectOption('.woffform select[aria-label="휴무 시간대"]', '15:00~17:00'); await page.fill('.woffform input[aria-label="휴무 메모"]', '학원');
+  await page.click('.woffform button:has-text("요일 휴무 등록")'); await page.waitForTimeout(400);
+  out.woffAddToast = await toastNow();   // 2명 남으니 접수 영향 없음(확인창 없음)
+  out.woffRows = await page.locator('.wofflist .vacrow').evaluateAll(rs => rs.map(r => r.dataset.dow + '|' + r.dataset.slot + '|' + r.querySelector('b').textContent + '|' + (r.querySelector('.vmemo')?.textContent ?? '') + '|' + r.querySelector('.vimpact').textContent));
+  out.woffRowLine = await kimRow47.locator('.tvac.woff').textContent();   // "휴무 매주 금 15~17시"
+  await page.waitForTimeout(2100);
+  await page.click('.woffform button:has-text("요일 휴무 등록")'); await page.waitForTimeout(300);
+  out.woffDupToast = await toastNow();   // 같은 요일·시간대 중복
+  await shot('15-techs-weekly-off');
+  out.woffStatus1 = await page.evaluate(([f, IN]) => window.__mockApi.getSlotStatus(f, IN).then(s => ({ closed: s.closed, s15: s.closed_slots?.['15:00~17:00'] ?? null })), [FRI, IN]);   // 3명 중 1명 → 열림
+  // 관리자도 금 15~17 휴무 → 출동 가능 1명 → 그 시간대만 마감
+  await page.evaluate(() => window.__mockApi.addWeeklyOff({ tech_id: 'u-admin', dow: 5, slot: '15:00~17:00', note: '' }));
+  out.woffStatus2 = await page.evaluate(([f, IN]) => window.__mockApi.getSlotStatus(f, IN).then(s => ({ closed: s.closed, s15: s.closed_slots?.['15:00~17:00'] ?? null, s9: s.closed_slots?.['9:00~11:00'] ?? null, short: s.short_staff })), [FRI, IN]);
+  out.woffReject = await page.evaluate(([f]) => Promise.all([
+    window.__mockApi.submitPublicRequest({ name: '', phone: '010-7777-0001', addr: '인덕원센트럴자이아파트 701동 701호', wish: f + ' 15:00~17:00', extras: '평형·가격: 25평형(300,000원)' }).then(() => 'accepted').catch(e => e.message),
+    window.__mockApi.submitPublicRequest({ name: '', phone: '010-7777-0002', addr: '인덕원센트럴자이아파트 701동 702호', wish: f + ' 9:00~11:00', extras: '평형·가격: 25평형(300,000원)' }).then(id => { window.__w47 = id; return 'accepted'; }).catch(e => e.message)]), [FRI]);
+  const w47 = await page.evaluate(() => window.__w47);
+  // 민동기·관리자 수요일 하루 전체 → 수요일 crew_short → 하루 마감 + 불가일 staff
+  await page.evaluate(() => Promise.all([window.__mockApi.addWeeklyOff({ tech_id: 'u-min', dow: 3, slot: '', note: '' }), window.__mockApi.addWeeklyOff({ tech_id: 'u-admin', dow: 3, slot: '', note: '' })]));
+  out.woffStatusWed = await page.evaluate(([w, t, IN]) => Promise.all([window.__mockApi.getSlotStatus(w, IN), window.__mockApi.getSlotStatus(t, IN)]).then(([a, b]) => ({ wed: a.closed, wedShort: a.short_staff, thu: b.closed })), [WED, THU, IN]);
+  out.woffRejectWed = await page.evaluate(([w]) => window.__mockApi.submitPublicRequest({ name: '', phone: '010-7777-0003', addr: '인덕원센트럴자이아파트 701동 703호', wish: w + ' 9:00~11:00', extras: '평형·가격: 25평형(300,000원)' }).then(() => 'accepted').catch(e => e.message), [WED]);
+  out.woffClosedDays = await page.evaluate(([w, f]) => window.__mockApi.publicClosedDays('인덕원센트럴자이아파트').then(l => ({ wed: l.find(x => x.day === w) ?? null, wedCount: l.filter(x => x.kind === 'staff' && new Date(x.day + 'T00:00:00').getDay() === 3).length, fri: l.find(x => x.day === f) ?? null })), [WED, FRI]);
+  // 신청 페이지: 금요일 칩은 선택 가능, 15~17 시간대만 비활성 "마감"
+  await page.goto(base + '/#/apply?apt=' + encodeURIComponent('인덕원센트럴자이아파트')); await page.waitForTimeout(500);
+  await page.fill('.unitwrap input.dong', '701'); await page.fill('.unitwrap input.ho', '704'); await page.type('.phonewrap input', '77770004'); await page.click('.opt:has-text("25평형")'); await page.click('button[type=submit]'); await page.waitForTimeout(500);
+  out.woffApplyChips = await page.locator(`.datestrip .day[aria-label="${WED}"], .datestrip .day[aria-label="${FRI}"]`).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label') + '|' + b.disabled + '|' + b.className.replace(/\s+/g, ' ')));
+  if (await page.locator(`.datestrip .day[aria-label="${FRI}"]`).count()) { await page.click(`.datestrip .day[aria-label="${FRI}"]`); await page.waitForTimeout(500); }
+  else { await page.fill('input[type=date]', FRI); await page.waitForTimeout(500); }
+  out.woffApplySlots = await page.locator('input[name=time]').evaluateAll(es => es.map(e => e.value + '|' + e.disabled + '|' + (e.closest('label')?.textContent.replace(/\s+/g, ' ') ?? '')));   // 15~17 만 비활성 "마감"
+  out.woffApplyMsg = await page.textContent('.slot-closed').catch(() => null);
+  await shot('16-apply-weekly-off-slot');
+  // 신청 목록 격자: 수요일 행 한 줄 "요일 휴무 관리자, 민동기 · 전체 단지 접수 불가" · 금요일 행 "15~17시 휴무 관리자, 김성동 · 15~17시 접수 불가(기사 부족)"
+  await page.evaluate(() => window.__mockLogin('admin')); await page.goto(base + '/#/requests'); await page.waitForTimeout(600);
+  for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${WED}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
+  out.woffGrid = { wed: await page.locator(`.dday[data-date="${WED}"] .dvac`).last().evaluate(e => e.className + '|' + e.textContent).catch(() => null), fri: await page.locator(`.dday[data-date="${FRI}"] .dvac`).last().evaluate(e => e.className + '|' + e.textContent).catch(() => null) };
+  await shot('17-requests-weekly-off');
+  await backToThisWeek();
+  // 관리자 휴무 삭제 → 팀: 1팀 김성동+민동기, 2팀 관리자 → 금 15~17 접수 → 1팀은 요일 휴무(김성동) 로 건너뛰고 2팀 자동 배정 · 사유 문구 · 기사 지정 목록에서 김성동 숨김
+  await page.evaluate(() => window.__mockApi.listWeeklyOff().then(async l => { for (const w of l) if (w.tech_id === 'u-admin') await window.__mockApi.removeWeeklyOff(w.id); }));
+  await page.evaluate(() => window.__mockApi.addTeam({ name: '1팀', lead_id: 'u-kim', sub_id: 'u-min' }).then(() => window.__mockApi.addTeam({ name: '2팀', lead_id: 'u-admin', sub_id: null })));
+  const w47b = await page.evaluate(([f]) => window.__mockApi.submitPublicRequest({ name: '', phone: '010-7777-0005', addr: '인덕원센트럴자이아파트 701동 705호', wish: f + ' 15:00~17:00', extras: '평형·가격: 25평형(300,000원)' }).catch(e => 'ERR ' + e.message), [FRI]);
+  out.woffAuto = typeof w47b === 'string' && w47b.startsWith('ERR') ? w47b : { ...(await row(w47b)), teamName: await page.evaluate(id => window.__mockApi.listRequests().then(l => l.find(r => r.id === id)).then(r => window.__mockApi.listTeams().then(t => t.find(x => x.id === r.team_id)?.name ?? null)), w47b) };   // 2팀 · 관리자
+  await page.evaluate(() => window.__mockApi.addTeam({ name: '3팀', lead_id: 'u-min', sub_id: null }).catch(() => null));   // 민동기는 1팀 → 거절(무시)
+  out.woffWhy = await page.evaluate(([f]) => window.__mockApi.autoAssign(f).then(r => r.reason ?? r), [w47]);   // 이미 접수된 건(금 9~11, 팀 없을 때 신규) → 1팀 배정
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(600);
+  for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${FRI}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
+  await page.click(`.dday[data-date="${FRI}"] .dslot.has:has-text("15~17")`).catch(() => page.click(`.dday[data-date="${FRI}"] .dslot.has >> nth=-1`)); await page.waitForTimeout(300);
+  await page.click('.ddetail .racts button:has-text("기사 변경")'); await page.waitForTimeout(250);
+  out.woffPickerOpts = await page.locator('.acceptpanel select[aria-label="정 기사"] option').allTextContents();   // 김성동 없음(금 15~17 휴무)
+  await page.click('.acceptpanel button:has-text("취소")'); await page.waitForTimeout(150);
+  await backToThisWeek();
+  // 내 정보에도 요일 휴무 편집기(관리자 본인)
+  await page.goto(base + '/#/me'); await page.waitForTimeout(500);
+  out.woffMine = { editor: await page.locator('.vaccard .woffedit').count(), title: await page.textContent('.vaccard h3') };
+  // 삭제(기사 관리 편집기) → 원복
+  await page.goto(base + '/#/techs'); await page.waitForTimeout(500);
+  await kimRow47.locator('button.vacbtn').click(); await page.waitForTimeout(300);
+  await page.click('.wofflist .vacrow[data-dow="5"] button:has-text("삭제")'); await page.waitForTimeout(200);
+  out.woffRemoveConfirm = await page.textContent('.modal .sheet p').catch(() => null);
+  await page.click('.modal .sheet button:has-text("삭제")'); await page.waitForTimeout(400);
+  out.woffRemoved = { toast: await toastNow(), rows: await page.locator('.wofflist .vacrow').count(), line: await kimRow47.locator('.tvac.woff').count() };
+  await page.evaluate(() => window.__mockApi.listWeeklyOff().then(async l => { for (const w of l) await window.__mockApi.removeWeeklyOff(w.id); }));
+  await page.evaluate(async ids => { const A = window.__mockApi; for (const i of ids) if (i && !String(i).startsWith('ERR')) await A.deleteRequest(i); }, [w47, w47b]);
+  await page.evaluate(() => window.__mockApi.listTeams().then(async l => { for (const t of l) await window.__mockApi.deleteTeam(t.id); }));
+  out.woffCleanup = await page.evaluate(() => Promise.all([window.__mockApi.listWeeklyOff().then(l => l.length), window.__mockApi.listTeams().then(l => l.length)]));
+  // 완료 기록 주소 수정: 완료 기록 탭 첫 행 "수정" → 주소 입력란(현재 주소) → 동·호 고쳐 저장 → 토스트·표·목업 반영 → 원복
+  await page.goto(base + '/#/done'); await page.waitForTimeout(600);
+  const addrEditId = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.status === '완료').sort((a, b) => (b.record?.work_date ?? '').localeCompare(a.record?.work_date ?? ''))[0]));
+  await page.click('table.donetbl tbody tr >> nth=0 >> button:has-text("수정")'); await page.waitForTimeout(400);
+  out.addrEditField = { value: await page.inputValue('.recedit [aria-label="주소"]'), same: (await page.inputValue('.recedit [aria-label="주소"]')) === addrEditId.addr, head: await page.textContent('.recedit-head small') };
+  await page.fill('.recedit [aria-label="주소"]', ''); await page.click('.recedit button[type=submit]'); await page.waitForTimeout(200);
+  out.addrEditEmptyErr = await page.textContent('.recedit .err').catch(() => null);
+  const fixedAddr = addrEditId.addr.replace(/\d+호$/, '1909호');
+  await page.fill('.recedit [aria-label="주소"]', fixedAddr); await page.waitForTimeout(100);
+  out.addrEditHead = await page.textContent('.recedit-head small');   // "옛 주소 → 새 주소"
+  await page.click('.recedit button[type=submit]'); await page.waitForTimeout(1200);
+  out.addrEditSaved = { toast: await toastNow(), closed: await page.locator('.recedit').count() === 0, rowHasNew: await page.locator(`table.donetbl tbody tr:has-text("${fixedAddr}")`).count(),
+    mock: await page.evaluate(id => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.id === id); return { addr: r.addr, status: r.status, price: r.record.price }; }), addrEditId.id) };
+  await page.evaluate(([id, a]) => window.__mockApi.updateRequest(id, { addr: a }), [addrEditId.id, addrEditId.addr]);   // 원복
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
   // 10. 로그아웃 → 홈 단지 카드(평형 등록된 단지만 활성) → 기사 가입 화면: Gmail 고정
   await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(400);
   out.homeCards = await page.locator('.apt-card').evaluateAll(cs => cs.map(c => ({ name: c.querySelector('.an').textContent, sub: c.querySelector('.as').textContent, off: c.disabled })));

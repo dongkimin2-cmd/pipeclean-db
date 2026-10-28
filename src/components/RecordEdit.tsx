@@ -26,7 +26,7 @@ export default function RecordEdit({ r, offBooks = false, onClose, onSaved }: { 
   const [apt, setApt] = useState('');   // '' = 직접 입력
   const [dong, setDong] = useState('');
   const [ho, setHo] = useState('');
-  const [addr, setAddr] = useState('');
+  const [addr, setAddr] = useState(r?.addr ?? '');   // 46차: 수정 때도 주소를 고칠 수 있음(잘못 입력한 채 완료한 건)
   const [phone, setPhone] = useState('');
   const [size, setSize] = useState('');   // 직접 입력: 평형 숫자 / 등록 단지: 평형·가격 라벨("25평형(300,000원)")
   const aptSizes = (apts ?? []).find(a => a.name === apt)?.sizes.flatMap(sizeLabels) ?? [];
@@ -84,6 +84,9 @@ export default function RecordEdit({ r, offBooks = false, onClose, onSaved }: { 
       finally { setBusy(false); }
       return;
     }
+    const addrNew = addr.replace(/\s+/g, ' ').trim();   // 46차
+    if (addrNew.length < 2) return setErr('주소를 입력하세요');
+    const addrChanged = addrNew !== r.addr;
     const teamChanged = (lead?.id ?? null) !== (r.assignee_id ?? null) || (lead?.name ?? null) !== (r.assignee_name ?? null)
       || (team.sub?.id ?? null) !== (r.assignee2_id ?? null) || (team.sub?.name ?? null) !== (r.assignee2_name ?? null);
     setBusy(true);
@@ -91,10 +94,11 @@ export default function RecordEdit({ r, offBooks = false, onClose, onSaved }: { 
       await api.updateRecord(r.id, next);
       // 정이 처음부터 비어 있던 옛 건(리포트 작성 기사만 있음)은 사용자가 팀을 건드리지 않으면 그대로 둠
       if (teamChanged && (lead?.id || r.assignee_id)) await api.updateRequest(r.id, { assignee_id: lead?.id ?? null, assignee_name: lead?.name ?? null, assignee2_id: team.sub?.id ?? null, assignee2_name: team.sub?.name ?? null });
-      let msg = '완료 기록을 수정했습니다';
+      if (addrChanged) await api.updateRequest(r.id, { addr: addrNew });   // 46차: 주소 수정 → 현황·통계 단지 집계도 새 주소 기준
+      let msg = addrChanged ? '완료 기록과 주소를 수정했습니다' : '완료 기록을 수정했습니다';
       if (sync && canGoogle) {
         try {
-          const res = await updateReport(r, next);
+          const res = await updateReport(addrChanged ? { ...r, addr: addrNew } : r, next);   // 46차: 시트 행·PDF 주소도 새 주소로
           if (res.pdfUrl && res.pdfUrl !== next.pdf_url) await api.updateRecord(r.id, { ...next, pdf_url: res.pdfUrl });
           msg += ' · 구글 시트·PDF 도 갱신했습니다';
         } catch (ex) { msg = '앱 기록은 수정했습니다 — 구글 시트·PDF 반영 실패: ' + (ex as Error).message; }
@@ -118,7 +122,7 @@ export default function RecordEdit({ r, offBooks = false, onClose, onSaved }: { 
     <div className="modal recedit-modal" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }} onKeyDown={e => { if (e.key === 'Escape' && !busy) onClose(); }}>
       <form className={'sheet recedit' + (isNew ? ' new' : '')} role="dialog" aria-modal="true" aria-label={isNew ? '완료 기록 추가' : '완료 기록 수정'} onSubmit={submit} noValidate>
         <div className="recedit-head"><b>{isNew ? '완료 기록 추가' : '완료 기록 수정'}{off ? <span className="ptag">미등록 단지 · 통계 제외</span> : isNew && <span className="ptag on">등록 단지 · 통계 반영</span>}</b>
-          <small>{r ? r.addr : '등록된 단지의 기록은 현황·통계에 반영되고, 등록되지 않은 단지·주택(직접 입력)은 완료 기록에만 저장됩니다. 구글 시트·리포트는 만들지 않습니다.'}</small></div>
+          <small>{r ? (r.addr === addr.replace(/\s+/g, ' ').trim() ? r.addr : <>{r.addr} → <b>{addr.replace(/\s+/g, ' ').trim() || '(비어 있음)'}</b></>) : '등록된 단지의 기록은 현황·통계에 반영되고, 등록되지 않은 단지·주택(직접 입력)은 완료 기록에만 저장됩니다. 구글 시트·리포트는 만들지 않습니다.'}</small></div>
         {isNew && <>
           <div style={{ marginBottom: 10 }}><label>단지</label>
             <select value={apt} onChange={e => { setApt(e.target.value); setSize(''); }} aria-label="단지">
@@ -138,6 +142,9 @@ export default function RecordEdit({ r, offBooks = false, onClose, onSaved }: { 
               : <div><label>평형 <span style={{ fontWeight: 400 }}>(선택)</span></label><input inputMode="numeric" value={size} onChange={e => setSize(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder="예: 34" aria-label="평형" /></div>}
           </div>
         </>}
+        {!isNew && <div style={{ marginBottom: 10 }}><label>주소 <span style={{ fontWeight: 400 }}>(잘못 입력했으면 여기서 수정)</span></label>
+          <input value={addr} onChange={e => setAddr(e.target.value)} maxLength={120} placeholder="예: OO아파트 101동 1001호" aria-label="주소" />
+          <div className="note" style={{ margin: '4px 0 0' }}>등록 단지명으로 시작해야(예: "인덕원센트럴자이아파트 103동 804호") 현황·통계에 그 단지 건으로 잡힙니다. 구글 시트·PDF 갱신을 켜면 리포트 주소도 바뀝니다.</div></div>}
         <div className="two">
           <div><label>시공일</label><input type="date" value={date} max={today()} onChange={e => setDate(e.target.value)} aria-label="시공일" /></div>
           <div><label>받은 금액 (원)</label><input inputMode="numeric" value={price ? Number(price.replace(/\D/g, '')).toLocaleString('ko-KR') : ''} onChange={e => setPrice(e.target.value.replace(/\D/g, ''))} placeholder={base ? `${base.toLocaleString('ko-KR')} (평형 가격)` : '미입력'} aria-label="받은 금액" /></div>

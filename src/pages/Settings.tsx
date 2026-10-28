@@ -139,7 +139,7 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
   const techs = useTechs();
   const vac = useVacations();
   const end60 = (() => { const t = new Date(); t.setDate(t.getDate() + 60); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })();
-  const vacDays = blockedDays(techs.map(x => x.id), vac.list, t0, end60);
+  const vacDays = blockedDays(techs.map(x => x.id), vac.list, t0, end60, vac.offs);   // 47차: 하루 전체 요일 휴무 포함
   /** 그 날(그 단지에) 이미 잡힌 미완료 신청 */
   const countOn = (d: string, a = '', t = '') => requests.filter(r => r.status !== '완료' && (t ? r.wish === d + ' ' + t : r.wish.startsWith(d)) && (!a || r.addr === a || r.addr.startsWith(a + ' '))).length;
   const what = (d: string, a = '', t = '') => `${fmtWish(d)}${t ? ' ' + shortSlot(t) : ''} ${scopeLabel(a)}`;
@@ -172,8 +172,8 @@ function ClosedDaysCard({ apts }: { apts: string[] }) {
       <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>접수 중지일</h3>
       <p className="note" style={{ margin: '0 0 12px' }}>고른 날짜 하루(또는 <b>시간대 하나만</b>)는 신청 페이지 접수가 막힙니다(주말·공휴일과 같은 처리). <b>전체 단지</b>를 막거나 <b>단지 하나만</b> 골라 막을 수 있습니다 — 예: 인덕원은 막고 다른 단지는 그대로 접수. 이미 잡힌 신청은 그대로 남고, 신청 목록 격자의 날짜 박스(하루 전체)·빈 시간대 칸(그 시간대)을 눌러도 같은 설정을 할 수 있습니다. 관리자 수동 추가는 그대로 저장됩니다. 신청 페이지는 <b>오늘·내일 접수도 받지 않습니다</b>(2일 후 날짜부터 선택, 45차).</p>
       <div className={'note vacclosed' + (vacDays.length ? ' on' : '')}>{vacDays.length
-        ? <>휴가로 자동 접수 불가(출동 가능 기사 2명 미만) — <b>{fmtDays(vacDays)}</b> · 전체 단지. 풀려면 기사 관리에서 휴가를 고치세요.</>
-        : '휴가로 출동 가능 기사(기사 + 관리자)가 2명 미만이 되는 날은 자동으로 전체 단지 접수가 막힙니다 — 앞으로 60일 안에는 해당하는 날이 없습니다.'}</div>
+        ? <>휴가·요일 휴무로 자동 접수 불가(출동 가능 기사 2명 미만) — <b>{fmtDays(vacDays)}</b> · 전체 단지. 풀려면 기사 관리에서 휴가·요일 휴무를 고치세요.</>
+        : '휴가·요일 휴무로 출동 가능 기사(기사 + 관리자)가 2명 미만이 되는 날은 자동으로 전체 단지 접수가 막힙니다(시간대 휴무는 그 시간대만 마감) — 앞으로 60일 안에는 해당하는 날이 없습니다.'}</div>
       <form className="row closedform" onSubmit={add} noValidate>
         <input type="date" value={day} min={t0} onChange={e => setDay(e.target.value)} aria-label="중지할 날짜" />
         <select value={apt} onChange={e => setApt(e.target.value)} aria-label="중지할 단지">

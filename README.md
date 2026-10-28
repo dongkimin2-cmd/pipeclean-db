@@ -162,6 +162,7 @@ supabase/
   migration-v22-closed-slots.sql     시간대별 접수 중지(closed_days.slot, '' = 하루 전체 · 기본 키 (day, apt, slot)) — slot_closed_reason·public_slot_status closed_slots·접수 함수 — v21 다음에 한 번 실행
   migration-v23-delete-user.sql      기사 계정 삭제 함수 admin_delete_user(기사 관리 "차단" → "삭제") — v22 다음에 한 번 실행
   migration-v24-teams.sql            출동 팀(teams, 정·부) · 단지별 팀 우선순위(apartments.team_priority) · 신청 자동 배정(auto_assign_request/admin_auto_assign, requests.team_id) · 접수는 2일 후 날짜부터 — v23 다음에 한 번 실행
+  migration-v25-tech-weekly-off.sql  기사별 요일 휴무(tech_weekly_off: 기사 × 요일 × 시간대/하루 전체) — tech_off·crew_short_slot, crew_short·team_for_slot·public_slot_status·submit_public_request·public_closed_days 가 휴무를 휴가처럼 봄 — v24 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 앱 신청 목록 + 신규 알림 메일)
   calendar-script.gs           구글 워크스페이스 웹 앱 (드라이브/시트 리포트 · [캘린더 초대는 45차부터 앱이 부르지 않음] · 완료 메일 · v17 신규 신청 메일 · v18 탁도·사진 없는 리포트 · v19 정·부 기사 초대 · v20 시공 금액 열 · v21 신청 목록 시트 저장 안 함)
 ```

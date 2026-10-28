@@ -10,7 +10,7 @@ import { useVacations } from '../components/Vacations';
 import { useMe } from '../lib/auth';
 import { useApts, useRequests } from '../lib/data';
 import { fmtTs, fmtWish, today } from '../lib/format';
-import { crewShort, isOffBooks, onVacation, teamLabel, teamOfRequest, type ClosedDay, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
+import { crewShort, isOffBooks, onVacation, teamLabel, teamOfRequest, techOff, weeklyOffOn, type ClosedDay, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 신청 목록 — 41차부터 **관리자 전용**. 관리자가 신규 건에 출동 기사(정·부)를 지정하면 접수완료가 되고, 지정된 기사의 '내 일정' 탭에 나타남.
@@ -74,12 +74,17 @@ export default function Requests() {
   const vac = useVacations();
   useEffect(() => { vac.reload(); }, [requests]);   // eslint-disable-line react-hooks/exhaustive-deps — 새로고침·변경 때 휴가도 다시 읽음(기사가 방금 넣은 휴가가 지정 목록에 바로 반영되게)
   const crew = techs.map(x => x.id);
-  const offOn = (day: string) => new Set(techs.filter(x => onVacation(vac.list, x.id, day)).map(x => x.id));
+  const offOn = (day: string, slot?: string) => new Set(techs.filter(x => techOff(vac.list, vac.offs, x.id, day, slot)).map(x => x.id));   // 47차: 휴가 + 요일 휴무(그 시간대)
   const dayNote = (d: string) => {
     const off = techs.filter(x => onVacation(vac.list, x.id, d));
-    if (!off.length) return null;
-    const short = crewShort(crew, d, vac.list);
-    return { text: `휴가 ${off.map(x => x.name).join(', ')}` + (short ? ' · 전체 단지 접수 불가(출동 가능 기사 2명 미만)' : ''), block: short };
+    const woff = techs.filter(x => !onVacation(vac.list, x.id, d) && weeklyOffOn(vac.offs, x.id, d));   // 47차: 하루 전체 요일 휴무
+    const soff = TIMES.map(t => ({ t, names: techs.filter(x => !onVacation(vac.list, x.id, d) && !weeklyOffOn(vac.offs, x.id, d) && weeklyOffOn(vac.offs, x.id, d, t)).map(x => x.name) })).filter(x => x.names.length);   // 시간대 휴무
+    if (!off.length && !woff.length && !soff.length) return null;
+    const short = crewShort(crew, d, vac.list, vac.offs);
+    const shortSlots = short ? [] : TIMES.filter(t => crewShort(crew, d, vac.list, vac.offs, t));
+    const parts = [off.length ? `휴가 ${off.map(x => x.name).join(', ')}` : '', woff.length ? `요일 휴무 ${woff.map(x => x.name).join(', ')}` : '',
+      ...soff.map(x => `${x.t.replace(/^(\d{1,2}):00~(\d{1,2}):00$/, '$1~$2시')} 휴무 ${x.names.join(', ')}`)].filter(Boolean);
+    return { text: parts.join(' · ') + (short ? ' · 전체 단지 접수 불가(출동 가능 기사 2명 미만)' : shortSlots.length ? ` · ${shortSlots.map(t => t.replace(/^(\d{1,2}):00~(\d{1,2}):00$/, '$1~$2시')).join('·')} 접수 불가(기사 부족)` : ''), block: short };
   };
   /** 기사 지정(41차): 관리자가 신규 건에 정·부를 정하면 접수완료 → 그 기사의 '내 일정' 에 표시. "내가 접수" 는 정 = 나로 채운 같은 패널.
    *  접수완료 건은 "기사 변경" 으로 같은 패널을 열어 팀을 바꿈. 그 날 휴가인 기사는 목록에 나오지 않음. 45차: 캘린더 연동 없음 — 일정은 '내 일정' 탭에서만 */
@@ -159,7 +164,7 @@ export default function Requests() {
               <div className="note" style={{ marginTop: 0 }}>{r.status === '신규'
                 ? '출동할 기사를 지정하면 접수완료로 바뀌고, 지정된 기사의 \'내 일정\' 에 표시됩니다. 혼자 출동하면 부는 비워 두세요.'
                 : '담당 기사를 바꾸면 새로 지정된 기사의 \'내 일정\' 으로 옮겨집니다.'}</div>
-              <TeamPicker techs={techs} team={team} onChange={setTeam} offIds={offOn(r.wish.slice(0, 10))} />
+              <TeamPicker techs={techs} team={team} onChange={setTeam} offIds={offOn(r.wish.slice(0, 10), r.wish.slice(11).trim() || undefined)} />
               {otherAptOn(r, [team.lead.id, team.sub?.id]).length > 0 && <div className="warn teamother">⚠ 이 기사는 같은 날 다른 단지({Array.from(new Set(otherAptOn(r, [team.lead.id, team.sub?.id]))).join(', ')}) 일정이 있습니다 — 하루에 한 단지만 맡기려면 다른 기사를 고르세요 (그대로 저장할 수도 있습니다)</div>}
               <div className="row" style={{ marginTop: 10 }}><button className="btn sm" onClick={() => accept(r)}>{r.status === '신규' ? '접수 확정' : '기사 변경 저장'}</button><button className="btn sm ghost" onClick={() => setAcceptOf(null)}>취소</button></div>
             </div>
@@ -207,7 +212,8 @@ function RequestForm({ target, onClose, onSaved }: { target: Request | NewPreset
   const slot = useSlotStatus(mode === 'list' ? f.date : d.date, mode === 'list' ? f.apt : '');
   const vac = useVacations();   // 32차: 고른 날짜에 휴가인 기사는 팀 선택에 "휴가" 표시
   const pickDay = mode === 'list' ? f.date : d.date;
-  const offIds = new Set(techs.filter(t => pickDay && onVacation(vac.list, t.id, pickDay)).map(t => t.id));
+  const pickTime = mode === 'list' ? f.time : d.time;
+  const offIds = new Set(techs.filter(t => pickDay && techOff(vac.list, vac.offs, t.id, pickDay, pickTime || undefined)).map(t => t.id));   // 47차: 요일 휴무(그 시간대)도
 
   async function submit(e: FormEvent) {
     e.preventDefault();

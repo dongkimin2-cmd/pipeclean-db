@@ -287,7 +287,7 @@ export default function RequestFields({ f, setF, status, statusBusy, enforce, au
               <label key={t} className={'opt' + (f.time === t ? ' on' : '') + (off ? ' off' : '') + (so ? ' slotoff' : '')} title={so ?? undefined}>
                 <input type="radio" name="time" value={t} checked={f.time === t} disabled={off} onChange={() => set('time', t)} />
                 <span>{t}</span>
-                {status && !status.closed && <span className={'slot-tag' + (isFull || so ? ' full' : '')}>{so ? '중지' : isFull ? '마감' : status.capacity === 1 ? '가능' : `잔여 ${left(t)}`}</span>}
+                {status && !status.closed && <span className={'slot-tag' + (isFull || so ? ' full' : '')}>{so ? (/마감/.test(so) ? '마감' : '중지') : isFull ? '마감' : status.capacity === 1 ? '가능' : `잔여 ${left(t)}`}</span>}
               </label>
             );
           })}

@@ -3,7 +3,7 @@
  *  - 이메일에 'admin' 이 들어가면 관리자, 'pending' 이 들어가면 승인 대기 상태로 로그인됨. Google 버튼은 기사(김성동)
  *  - 데이터는 메모리에만 있으며 새로고침하면 초기화됨
  */
-import { EMPTY_APT_INFO, crewShort, onVacation, teamOrderFor, type Apartment, type Api, type AutoAssignResult, type Profile, type Request, type SizeOption, type TeamRow, type Vacation } from '../lib/types';
+import { EMPTY_APT_INFO, crewShort, onVacation, teamOrderFor, weeklyOffOn, type Apartment, type Api, type AutoAssignResult, type Profile, type Request, type SizeOption, type TeamRow, type Vacation, type WeeklyOff } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 // 목업 접수 중지일(v15) — 처음엔 없음, 설정 탭에서 추가
@@ -51,6 +51,7 @@ export function createMockApi(): Api {
       if (!lead) skip = '정 기사 없음';
       else if (t.sub_id && !(sub && sub.approved)) skip = '부 기사 승인 안 됨';
       if (!skip) { const off = members.filter(m => onVacation(vacations, m, day)).map(m => profiles.find(p => p.id === m)?.name ?? m); if (off.length) skip = `휴가(${off.join(', ')})`; }
+      if (!skip) { const off = members.filter(m => weeklyOffOn(weeklyOffs, m, day, time || undefined)).map(m => profiles.find(p => p.id === m)?.name ?? m); if (off.length) skip = `요일 휴무(${off.join(', ')})`; }   // v25(47차)
       if (!skip) { const other = busy.find(x => x.wish.slice(0, 10) === day && has(x) && (aptOfAddr(x.addr) || x.addr) !== apt); if (other) skip = `같은 날 ${aptOfAddr(other.addr) || other.addr} 일정`; }
       if (!skip && time) { const same = busy.find(x => x.wish === day + ' ' + time && has(x)); if (same) skip = `같은 시간대 일정(${same.addr})`; }
       if (skip) { why.push(`${t.name}: ${skip}`); continue; }
@@ -76,8 +77,9 @@ export function createMockApi(): Api {
   };
   // 기사 휴가(v19) — 처음엔 없음. 내 정보·기사 관리에서 추가
   let vacations: Vacation[] = [];
+  let weeklyOffs: WeeklyOff[] = [];   // 47차: 기사별 요일 휴무 — 처음엔 없음
   /** 출동 가능 기사가 모자란 날인지 (서버 crew_short(v21) 와 같은 규칙 — 단지와 무관하게 승인된 계정 전체에서 휴가가 아닌 사람이 2명 미만) */
-  const shortOn = (day: string) => crewShort(profiles.filter(p => p.approved).map(p => p.id), day, vacations);
+  const shortOn = (day: string, slot?: string) => crewShort(profiles.filter(p => p.approved).map(p => p.id), day, vacations, weeklyOffs, slot);   // 47차: 요일 휴무 포함, slot 을 주면 그 시간대(서버 crew_short_slot)
   let me: Profile | null = null;
   const listeners = new Set<(p: Profile | null) => void>();
   const reqListeners = new Set<() => void>();
@@ -170,14 +172,16 @@ export function createMockApi(): Api {
       const slots: Record<string, number> = {};
       // v18: apt 를 주면 그 단지 건만 셈 — 다른 단지끼리는 같은 시간대에 겹쳐도 됨
       const closed_slots: Record<string, string> = {};
-      const no_team: string[] = [];
+      const no_team: string[] = []; let nShort = 0;
       for (const t of TIMES) {
         slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t && (!apt || aptOfAddr(r.addr) === apt)).length;
         const sc = slotClosedFor(day, t, apt); if (sc) closed_slots[t] = '이 시간대는 접수를 받지 않습니다' + (sc.reason ? ` (${sc.reason})` : '');   // v22
-        if (!closed && !sameDay && !short && apt && slotNoTeam(day, t, apt)) no_team.push(t);   // v24: 배정할 팀이 없는 시간대
+        if (!sc && !short && shortOn(day, t)) { closed_slots[t] = '이 시간대는 마감되었습니다 — 다른 시간대를 선택해 주세요'; nShort++; }   // v25(47차): 그 시간대 기사 부족(요일 휴무)
+        if (!closed && !sameDay && !short && !closed_slots[t] && apt && slotNoTeam(day, t, apt)) no_team.push(t);   // v24: 배정할 팀이 없는 시간대
       }
-      const noTeamDay = !closed && !sameDay && !short && no_team.length === 3;
-      return delay({ closed: closed ?? (sameDay ? '접수는 2일 후 날짜부터 가능합니다 — 다른 날짜를 선택해 주세요' : short || noTeamDay ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: short, same_day: sameDay, closed_slots, no_team, no_team_day: noTeamDay });
+      const shortDay = short || nShort === 3;   // 세 시간대 모두 기사 부족이면 하루 마감
+      const noTeamDay = !closed && !sameDay && !shortDay && no_team.length === 3;
+      return delay({ closed: closed ?? (sameDay ? '접수는 2일 후 날짜부터 가능합니다 — 다른 날짜를 선택해 주세요' : shortDay || noTeamDay ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: shortDay, same_day: sameDay, closed_slots, no_team, no_team_day: noTeamDay });
     },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
@@ -194,7 +198,7 @@ export function createMockApi(): Api {
       const staff: { day: string; reason: string; kind: 'staff' }[] = [];
       for (let x = new Date(t); x <= end; x = new Date(x.getTime() + 86400000)) {
         const d = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
-        if (x.getDay() !== 0 && x.getDay() !== 6 && !HOLIDAYS[d] && !closedFor(d, apt) && (shortOn(d) || (!!apt && teams.length > 0 && TIMES.every(t => slotNoTeam(d, t, apt))))) staff.push({ day: d, reason: '', kind: 'staff' });   // v24: 팀이 하루 내내 없는 날도 '마감'
+        if (x.getDay() !== 0 && x.getDay() !== 6 && !HOLIDAYS[d] && !closedFor(d, apt) && (shortOn(d) || TIMES.every(t => shortOn(d, t)) || (!!apt && teams.length > 0 && TIMES.every(t => slotNoTeam(d, t, apt))))) staff.push({ day: d, reason: '', kind: 'staff' });   // v24: 팀이 하루 내내 없는 날도 '마감' · v25: 세 시간대 모두 기사 부족
       }
       return delay([...Object.entries(HOLIDAYS).filter(([d]) => inRange(d)).map(([day, reason]) => ({ day, reason, kind: 'holiday' as const })),
         ...Array.from(new Set(closedDays.map(c => c.day))).filter(d => inRange(d) && !HOLIDAYS[d] && closedFor(d, apt)).map(day => ({ day, reason: closedFor(day, apt).reason, kind: 'closed' as const })), ...staff].sort((a, b) => a.day.localeCompare(b.day)));
@@ -206,6 +210,13 @@ export function createMockApi(): Api {
       vacations = [...vacations, { id: 'v' + uid(), created_at: now(), ...v }]; await delay(undefined);
     },
     async removeVacation(id) { vacations = vacations.filter(v => v.id !== id || !(me && (me.role === 'admin' || v.tech_id === me.id))); await delay(undefined); },
+    async listWeeklyOff() { return delay([...weeklyOffs].sort((a, b) => a.dow - b.dow || a.slot.localeCompare(b.slot))); },
+    async addWeeklyOff(w) {
+      if (!me || !me.approved || (me.role !== 'admin' && w.tech_id !== me.id)) throw new Error('본인 요일 휴무만 입력할 수 있습니다');
+      if (weeklyOffs.some(x => x.tech_id === w.tech_id && x.dow === w.dow && x.slot === w.slot)) throw new Error('이미 등록된 요일 휴무입니다');
+      weeklyOffs = [...weeklyOffs, { id: 'w' + uid(), created_at: now(), ...w }]; await delay(undefined);
+    },
+    async removeWeeklyOff(id) { weeklyOffs = weeklyOffs.filter(w => w.id !== id || !(me && (me.role === 'admin' || w.tech_id === me.id))); await delay(undefined); },
     async adminListApartments() { return delay([...apartments]); },
     async addApartment(name, info) {
       if (apartments.some(a => a.name === name)) throw new Error('이미 있는 단지입니다');
@@ -252,7 +263,7 @@ export function createMockApi(): Api {
       const p = profiles.find(x => x.id === id); if (!p) throw new Error('계정을 찾을 수 없습니다');
       if (p.role === 'admin') throw new Error('다른 관리자 계정은 삭제할 수 없습니다');
       if (requests.some(r => !r.deleted_at && r.status === '출동중' && (r.assignee_id === id || r.assignee2_id === id))) throw new Error('출동 중인 건이 있어 삭제할 수 없습니다. 완료 후 다시 시도하세요');
-      profiles.splice(profiles.indexOf(p), 1); vacations = vacations.filter(v => v.tech_id !== id);
+      profiles.splice(profiles.indexOf(p), 1); vacations = vacations.filter(v => v.tech_id !== id); weeklyOffs = weeklyOffs.filter(w => w.tech_id !== id);
       teams = teams.map(t => ({ ...t, lead_id: t.lead_id === id ? null : t.lead_id, sub_id: t.sub_id === id ? null : t.sub_id }));   // on delete set null
       requests = requests.map(r => ({ ...r, assignee_id: r.assignee_id === id ? null : r.assignee_id, assignee2_id: r.assignee2_id === id ? null : r.assignee2_id }));   // on delete set null — 이름은 남음
       emitReq(); await delay(undefined);

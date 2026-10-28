@@ -62,7 +62,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
       return;
     }
     const jobs = mine.filter(r => r.wish.slice(0, 10) === d);
-    const short = crewShort(techs.map(x => x.id), d, [...vac.list, { id: 'new', tech_id: me.id, start_day: d, end_day: d, note: '', created_at: '' }]);
+    const short = crewShort(techs.map(x => x.id), d, [...vac.list, { id: 'new', tech_id: me.id, start_day: d, end_day: d, note: '', created_at: '' }], vac.offs);
     if (!await confirm(`${mdw(d)} 하루를 내 휴가로 등록할까요?`
       + (jobs.length ? `\n이 날 내게 지정된 일정이 ${jobs.length}건 있습니다 — 일정은 그대로 남으니 관리자에게 알려 주세요.` : '')
       + (short ? '\n이 날은 출동 가능한 기사가 2명 미만이 되어 신청 페이지 접수가 막힙니다(이미 잡힌 신청은 그대로).' : ''), '휴가 등록')) return;

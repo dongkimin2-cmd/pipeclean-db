@@ -19,7 +19,7 @@ export function useTeams() {
 }
 
 /** 정·부 기사 선택 (2인 1조, 28차). 부는 선택 — 정과 같은 사람은 고를 수 없음.
- *  41차: 그 일정 날짜에 휴가인 기사(offIds)는 **목록에 나오지 않음**(예전엔 " · 휴가" 표시만 하고 고를 수 있었음).
+ *  41차: 그 일정 날짜에 휴가인 기사(offIds)는 **목록에 나오지 않음**(예전엔 " · 휴가" 표시만 하고 고를 수 있었음). 47차: 요일 휴무(그 시간대)도 offIds 에 들어옴
  *  이미 정·부로 지정돼 있던 사람이 그 날 휴가면 그 사람만 "이름 · 휴가" 로 남기고 아래에 경고 — 다른 기사로 바꾸면 목록에서 사라짐 */
 export function TeamPicker({ techs, team, onChange, leadLabel = '정 (대표 기사)', subLabel = '부 (동행 기사, 선택)', offIds }: {
   techs: TechRef[]; team: Team; onChange: (t: Team) => void; leadLabel?: string; subLabel?: string;

@@ -303,6 +303,34 @@ create policy "tech_vacations_write" on public.tech_vacations for all
   using (public.is_approved() and (tech_id = auth.uid() or public.is_admin()))
   with check (public.is_approved() and (tech_id = auth.uid() or public.is_admin()));
 
+-- 기사별 요일 휴무 (v25, 47차) — 휴가(기간)와 별개로 "매주 금요일 15:00~17:00" 처럼 기사 × 요일 × 시간대(또는 하루 전체)를 상시 휴무로. 휴가와 똑같이 취급(출동 가능 기사 계산·팀 배정)
+create table if not exists public.tech_weekly_off (
+  id         uuid primary key default gen_random_uuid(),
+  tech_id    uuid not null references public.profiles(id) on delete cascade,
+  dow        smallint not null check (dow between 1 and 7),   -- ISO 요일: 1 월 … 5 금
+  slot       text not null default '',    -- '' = 하루 전체, '15:00~17:00' = 그 시간대만
+  note       text not null default '',
+  created_at timestamptz not null default now(),
+  constraint tech_weekly_off_uniq unique (tech_id, dow, slot)
+);
+alter table public.tech_weekly_off enable row level security;
+drop policy if exists "tech_weekly_off_read"  on public.tech_weekly_off;
+drop policy if exists "tech_weekly_off_write" on public.tech_weekly_off;
+-- 읽기: 승인 사용자 전체(동료 휴무를 봐야 팀을 짤 수 있음) · 쓰기: 본인 것 또는 관리자 (휴가와 같음)
+create policy "tech_weekly_off_read"  on public.tech_weekly_off for select using (public.is_approved());
+create policy "tech_weekly_off_write" on public.tech_weekly_off for all
+  using (public.is_approved() and (tech_id = auth.uid() or public.is_admin()))
+  with check (public.is_approved() and (tech_id = auth.uid() or public.is_admin()));
+
+-- 기사가 그 날(그 시간대) 출동할 수 없는지 — 휴가 또는 요일 휴무. t 가 null 이면 하루 전체 휴무만 봄
+create or replace function public.tech_off(p_tech uuid, d date, t text default null)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.tech_vacations v where v.tech_id = p_tech and d between v.start_day and v.end_day)
+      or exists (select 1 from public.tech_weekly_off w where w.tech_id = p_tech and w.dow = extract(isodow from d) and (w.slot = '' or w.slot = coalesce(t, '')))
+$$;
+revoke all on function public.tech_off(uuid, date, text) from public, anon;
+grant execute on function public.tech_off(uuid, date, text) to authenticated;
+
 -- 그 날 출동할 수 있는 기사가 모자라면 true (v21, 41차) — **단지 구분 없이 전체 기사 기준**
 --  (v19 의 apt_short_staffed(d, apt) = 단지별 담당 기사 기준은 v21 에서 없앰 — 단지별 담당 기사 지정(apartments.tech_ids) 자체를 쓰지 않음)
 --  출동 인원 = 승인된 계정 전부(기사 + 관리자 — 관리자도 출동함, list_techs 와 같은 범위). 그 날 휴가가 아닌 사람이 2명 미만이면 모든 단지 접수 불가.
@@ -312,14 +340,27 @@ returns boolean language sql stable security definer set search_path = public as
   select coalesce((
     select x.n_all >= 1 and x.n_ok < least(2, x.n_all)
       from (select count(*) as n_all,
-                   count(*) filter (where not exists (select 1 from public.tech_vacations v
-                                                       where v.tech_id = p.id and d between v.start_day and v.end_day)) as n_ok
+                   count(*) filter (where not public.tech_off(p.id, d, null)) as n_ok
               from public.profiles p
              where p.approved) x
   ), false)
 $$;
 revoke all on function public.crew_short(date) from public, anon;
 grant execute on function public.crew_short(date) to authenticated;   -- 신청 페이지(anon)는 아래 security definer 함수들을 거쳐서만 씀
+-- 그 시간대에 출동 가능한 기사 부족(v25, 47차) — 휴가 + 하루 전체 휴무 + 그 시간대 휴무
+create or replace function public.crew_short_slot(d date, t text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((
+    select x.n_all >= 1 and x.n_ok < least(2, x.n_all)
+      from (select count(*) as n_all,
+                   count(*) filter (where not public.tech_off(p.id, d, t)) as n_ok
+              from public.profiles p
+             where p.approved) x
+  ), false)
+$$;
+revoke all on function public.crew_short_slot(date, text) from public, anon;
+grant execute on function public.crew_short_slot(date, text) to authenticated;
+
 
 -- 출동 팀 · 단지별 팀 우선순위 · 자동 배정 (v24, 45차) — 기사 2인 1조(정·부), 신청 페이지 접수가 들어오면 단지의 우선순위 순으로 팀을 배정해 접수완료.
 --  건너뛰는 팀: 팀원 휴가 · 그 날 다른 단지 일정 · 같은 시간대 다른 일정 · 정 기사 없음. 어느 팀도 안 되면 신규로 남김(관리자 수동 지정 또는 "자동 배정" 버튼)
@@ -368,7 +409,7 @@ alter table public.requests   add column if not exists auto_assigned_at timestam
 --   p_rid = 지금 배정하려는 신청(그 건 자체는 충돌로 보지 않음). 자동 배정·신청 페이지 현황·접수 거절이 모두 이 함수를 씀
 create or replace function public.team_for_slot(d date, t text, p_apt text, p_rid uuid default null)
 returns table (team_id uuid, team_name text, lead_id uuid, sub_id uuid, reason text) language plpgsql stable security definer set search_path = public as $$
-declare tm record; v_why text[] := '{}'; v_skip text; v_wish text := to_char(d, 'YYYY-MM-DD') || coalesce(' ' || t, '');
+declare tm record; v_why text[] := '{}'; v_skip text; v_off text; v_wish text := to_char(d, 'YYYY-MM-DD') || coalesce(' ' || t, '');
 begin
   if not exists (select 1 from public.teams) then
     return query select null::uuid, null::text, null::uuid, null::uuid, '등록된 출동 팀이 없습니다 — 기사 관리에서 팀을 만드세요'::text; return;
@@ -384,10 +425,16 @@ begin
     elsif tm.sub_id is not null and not exists (select 1 from public.profiles p where p.id = tm.sub_id and p.approved) then v_skip := '부 기사 승인 안 됨';
     end if;
     if v_skip is null then   -- 팀원 휴가
-      select string_agg(p.name, ', ') into v_skip from public.profiles p
+      select string_agg(p.name, ', ') into v_off from public.profiles p
        where p.id in (tm.lead_id, tm.sub_id)
          and exists (select 1 from public.tech_vacations v where v.tech_id = p.id and d between v.start_day and v.end_day);
-      if v_skip is not null then v_skip := '휴가(' || v_skip || ')'; end if;
+      if v_off is not null then v_skip := '휴가(' || v_off || ')'; end if;
+    end if;
+    if v_skip is null then   -- v25(47차): 팀원 요일 휴무(하루 전체 또는 이 시간대)
+      select string_agg(p.name, ', ') into v_off from public.profiles p
+       where p.id in (tm.lead_id, tm.sub_id)
+         and exists (select 1 from public.tech_weekly_off w where w.tech_id = p.id and w.dow = extract(isodow from d) and (w.slot = '' or w.slot = coalesce(t, '')));
+      if v_off is not null then v_skip := '요일 휴무(' || v_off || ')'; end if;
     end if;
     if v_skip is null then   -- 같은 날 다른 단지 일정(정 또는 부 누구라도) — "그 날 그 팀은 그 단지만"
       select '같은 날 ' || coalesce(public.apt_of_addr(q.addr), q.addr) || ' 일정' into v_skip
@@ -464,21 +511,22 @@ drop function if exists public.public_slot_status(date);
 drop function if exists public.public_slot_status(date, text);
 create or replace function public.public_slot_status(day date, apt text default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare t text; slots jsonb := '{}'::jsonb; cslots jsonb := '{}'::jsonb; noteam jsonb := '[]'::jsonb; v_noteam_day boolean := false; v_closed text; v_short boolean := false; v_same boolean := false; v_sr text;
+declare t text; slots jsonb := '{}'::jsonb; cslots jsonb := '{}'::jsonb; noteam jsonb := '[]'::jsonb; v_noteam_day boolean := false; v_closed text; v_short boolean := false; v_same boolean := false; v_sr text; v_nshort int := 0;
 begin
   if day is null then raise exception '날짜가 필요합니다' using errcode = '22023'; end if;
   v_closed := public.day_closed_reason(day, apt);   -- v20: 전체 단지 중지 + 이 단지만 중지
-  v_short := public.crew_short(day);                -- v21: 전체 기사 기준(단지와 무관)
+  v_short := public.crew_short(day);                -- v21: 전체 기사 기준(단지와 무관) · v25: 하루 전체 요일 휴무 포함
   v_same := (day <= (now() at time zone 'Asia/Seoul')::date + 1);   -- v24(45차): 오늘·내일 접수 불가 — 2일 후부터
   foreach t in array array['9:00~11:00','12:00~14:00','15:00~17:00'] loop
     slots := slots || jsonb_build_object(t, public.slot_count(day, t, apt));
     v_sr := public.slot_closed_reason(day, t, apt);   -- v22: 시간대별 중지 → closed_slots { 시간대: 사유 }
+    if v_sr is null and not v_short and public.crew_short_slot(day, t) then v_sr := '이 시간대는 마감되었습니다 — 다른 시간대를 선택해 주세요'; v_nshort := v_nshort + 1; end if;   -- v25(47차): 그 시간대 기사 부족
     if v_sr is not null then cslots := cslots || jsonb_build_object(t, v_sr); end if;
-    -- v24(45차): 배정할 팀이 없는 시간대(팀이 등록된 경우만) → no_team 목록(앱은 "마감" 으로 표시). 이미 닫힌 날은 셈 안 함
-    if v_closed is null and not v_same and not v_short and apt is not null and public.slot_no_team(day, t, btrim(apt)) then noteam := noteam || to_jsonb(t); end if;
+    -- v24(45차): 배정할 팀이 없는 시간대(팀이 등록된 경우만) → no_team 목록(앱은 "마감" 으로 표시). 이미 닫힌 날·시간대는 셈 안 함
+    if v_closed is null and not v_same and not v_short and v_sr is null and apt is not null and public.slot_no_team(day, t, btrim(apt)) then noteam := noteam || to_jsonb(t); end if;
   end loop;
   if v_closed is null and v_same then v_closed := '접수는 2일 후 날짜부터 가능합니다 — 다른 날짜를 선택해 주세요'; end if;
-  if v_closed is null and v_short then v_closed := '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요'; end if;   -- 고객에게는 사유 없이 "마감"
+  if v_closed is null and (v_short or v_nshort = 3) then v_closed := '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요'; v_short := true; end if;   -- 고객에게는 사유 없이 "마감"
   if v_closed is null and jsonb_array_length(noteam) = 3 then v_closed := '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요'; v_noteam_day := true; end if;   -- v24: 세 시간대 모두 팀 없음 → 하루 마감
   return jsonb_build_object('closed', v_closed, 'capacity', public.slot_capacity(), 'slots', slots, 'short_staff', v_short, 'same_day', v_same, 'closed_slots', cslots, 'no_team', noteam, 'no_team_day', v_noteam_day);
 end $$;
@@ -490,6 +538,7 @@ grant execute on function public.public_slot_status(date, text) to anon, authent
 --  v20: 접수 중지일은 전체 단지 중지 + apt 로 준 단지의 중지만(다른 단지만 막은 날은 안 나옴). 함수 안에서는 매개변수를 public_closed_days.apt 로 씀(closed_days.apt 열과 구분)
 --  v21: 기사 부족일은 전체 기사 기준(crew_short) — apt 를 주지 않아도 나옴. 당일(오늘)은 이 목록에 넣지 않고 앱이 직접 막음(서버는 public_slot_status·접수 함수에서 거절)
 --  v24(45차): apt 를 준 경우 그 단지에 배정할 팀이 세 시간대 모두 없는 날도 'staff'(칩 "마감")
+--  v25(47차): 요일 휴무로 세 시간대 모두 출동 가능 기사가 부족한 날도 'staff'
 drop function if exists public.public_closed_days();
 drop function if exists public.public_closed_days(text);
 create or replace function public.public_closed_days(apt text default null)
@@ -499,7 +548,7 @@ returns table (day date, reason text, kind text) language sql stable security de
   union all
   select x.day, x.reason, 'closed' from (
     select distinct on (c.day) c.day, c.reason from public.closed_days c, rng
-     where c.day between rng.d0 and rng.d1 and c.slot = '' and c.apt in ('', btrim(coalesce(public_closed_days.apt, '')))   -- v20: 전체 단지 중지 + 이 단지 중지 · v22: 하루 전체 줄만(시간대만 막힌 날은 칩이 열려 있고 시간대에서 막힘)
+     where c.day between rng.d0 and rng.d1 and c.slot = '' and c.apt in ('', btrim(coalesce(public_closed_days.apt, '')))
        and not exists (select 1 from public.holidays h where h.day = c.day)
      order by c.day, (c.apt = '') desc) x
   union all
@@ -507,8 +556,9 @@ returns table (day date, reason text, kind text) language sql stable security de
    where extract(isodow from g.d) < 6
      and not exists (select 1 from public.holidays h where h.day = g.d::date)
      and not exists (select 1 from public.closed_days c where c.day = g.d::date and c.slot = '' and c.apt in ('', btrim(coalesce(public_closed_days.apt, ''))))
-     and (public.crew_short(g.d::date)   -- v21: 단지와 무관
-          or (public_closed_days.apt is not null and exists (select 1 from public.teams)   -- v24(45차): 그 단지에 배정할 팀이 세 시간대 모두 없는 날(팀이 등록된 경우만, 단지를 준 경우만)
+     and (public.crew_short(g.d::date)
+          or not exists (select 1 from unnest(array['9:00~11:00','12:00~14:00','15:00~17:00']) s(t) where not public.crew_short_slot(g.d::date, s.t))   -- v25(47차)
+          or (public_closed_days.apt is not null and exists (select 1 from public.teams)
               and not exists (select 1 from unnest(array['9:00~11:00','12:00~14:00','15:00~17:00']) s(t) where not public.slot_no_team(g.d::date, s.t, btrim(public_closed_days.apt)))))
   order by 1
 $$;
@@ -592,8 +642,11 @@ begin
   if v_reason is not null then raise exception '%', v_reason using errcode = '22023'; end if;
   v_reason := public.slot_closed_reason(v_day, v_time, v_apt);   -- v22: 그 시간대만 중지
   if v_reason is not null then raise exception '% %', v_time, v_reason using errcode = '22023'; end if;
-  if public.crew_short(v_day) then   -- v19 → v21: 그 날 출동 가능한 기사가 전체에서 2명 미만(휴가) — 고객에게는 사유 없이 마감
+  if public.crew_short(v_day) then   -- v19 → v21: 그 날 출동 가능한 기사가 전체에서 2명 미만(휴가·하루 전체 요일 휴무) — 고객에게는 사유 없이 마감
     raise exception '% 는 마감되었습니다. 다른 날짜를 선택해 주세요', to_char(v_day, 'YYYY-MM-DD') using errcode = '22023';
+  end if;
+  if public.crew_short_slot(v_day, v_time) then   -- v25(47차): 그 시간대에 출동 가능한 기사가 2명 미만(요일 휴무)
+    raise exception '% %는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요', to_char(v_day, 'YYYY-MM-DD'), v_time using errcode = '22023';
   end if;
 
   if (select count(*) from public.requests where source = 'web' and submitted_at > now() - interval '1 hour') >= 30 then

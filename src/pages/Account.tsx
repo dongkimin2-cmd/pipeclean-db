@@ -1,6 +1,6 @@
 import { api } from '../api';
 import { AccountForm, type AccountPatch } from '../components/AccountForm';
-import { VacationEditor, useVacations } from '../components/Vacations';
+import { VacationEditor, WeeklyOffEditor, useVacations } from '../components/Vacations';
 import { useAuth } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { go } from '../lib/router';
@@ -35,10 +35,11 @@ export default function Account() {
       </div>
       {/* 32차 → 41차: 내 휴가 — 전체 기사(기사 + 관리자) 중 출동 가능한 사람이 2명 미만이 되는 날은 신청 페이지에서 모든 단지 접수가 막힘 */}
       <div className="card vaccard">
-        <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>내 휴가</h3>
-        <p className="note" style={{ margin: '0 0 12px' }}>휴가 기간을 등록하면 그 날은 출동 인원에서 빠지고, 관리자가 기사를 지정할 때 목록에 나오지 않습니다. 출동할 수 있는 기사가 전체에서 2명 미만이 되는 날은 신청 페이지에서 접수를 받지 않습니다(이미 잡힌 신청은 그대로).</p>
+        <h3 style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--deep)' }}>내 휴가 · 요일 휴무</h3>
+        <p className="note" style={{ margin: '0 0 12px' }}>휴가 기간(또는 매주 같은 요일·시간대의 휴무)을 등록하면 그 날(그 시간대)은 출동 인원에서 빠지고, 관리자가 기사를 지정할 때 목록에 나오지 않으며 팀 자동 배정에서도 빠집니다. 출동할 수 있는 기사가 전체에서 2명 미만이 되는 날(시간대)은 신청 페이지에서 접수를 받지 않습니다(이미 잡힌 신청은 그대로).</p>
         {vac.error && <div className="warn">휴가 목록을 불러오지 못했습니다: {vac.error}</div>}
-        <VacationEditor techId={me.id} techName={me.name} vacations={vac.list} onChanged={vac.reload} mine />
+        <VacationEditor techId={me.id} techName={me.name} vacations={vac.list} offs={vac.offs} onChanged={vac.reload} mine />
+        <WeeklyOffEditor techId={me.id} techName={me.name} offs={vac.offs} vacations={vac.list} onChanged={vac.reload} mine />
       </div>
     </section>
   );

@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Apartment, ApartmentPublic, Api, AutoAssignResult, ClosedDay, Profile, Request, SlotStatus, TeamRow, TechRef, Vacation } from '../lib/types';
+import type { Apartment, ApartmentPublic, Api, AutoAssignResult, ClosedDay, Profile, Request, SlotStatus, TeamRow, TechRef, Vacation, WeeklyOff } from '../lib/types';
 import { authStorage } from '../lib/authStorage';
 
 export function createSupabaseApi(): Api {
@@ -167,6 +167,19 @@ export function createSupabaseApi(): Api {
     },
     async addVacation(v) { const { error } = await sb.from('tech_vacations').insert(v); fail(error); },
     async removeVacation(id) { const { error } = await sb.from('tech_vacations').delete().eq('id', id); fail(error); },
+    /* ---------- 기사별 요일 휴무 (v25, 47차) ---------- */
+    async listWeeklyOff() {
+      const { data, error } = await sb.from('tech_weekly_off').select('*').order('dow').order('slot');
+      if (error && /42P01/.test(error.code ?? '')) return [];   // v25 SQL 실행 전
+      fail(error); return (data ?? []) as WeeklyOff[];
+    },
+    async addWeeklyOff(w) {
+      const { error } = await sb.from('tech_weekly_off').insert(w);
+      if (error && /42P01/.test(error.code ?? '')) throw new Error('요일 휴무는 Supabase 에서 migration-v25 SQL 을 먼저 실행해야 합니다');
+      if (error && /23505/.test(error.code ?? '')) throw new Error('이미 등록된 요일 휴무입니다');
+      fail(error);
+    },
+    async removeWeeklyOff(id) { const { error } = await sb.from('tech_weekly_off').delete().eq('id', id); fail(error); },
     async adminListApartments() {
       const { data, error } = await sb.from('apartments').select('*').order('sort').order('name'); fail(error); return (data ?? []) as Apartment[];
     },

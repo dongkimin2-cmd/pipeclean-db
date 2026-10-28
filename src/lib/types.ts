@@ -72,13 +72,25 @@ export interface ClosedDay { day: string; reason: string; kind: 'holiday' | 'clo
 export interface Vacation { id: string; tech_id: string; start_day: string; end_day: string; note: string; created_at: string }
 /** 그 날 휴가인지 */
 export const onVacation = (vs: Vacation[], techId: string, day: string) => vs.some(v => v.tech_id === techId && v.start_day <= day && day <= v.end_day);
+/** 기사별 요일 휴무 (v25, 47차) — 휴가(기간)와 별개로 매주 같은 요일(dow 1 월 … 5 금)의 하루 전체(slot '') 또는 시간대 하나를 상시 휴무로.
+ *  휴가와 똑같이 취급: 출동 가능 기사 계산(crewShort)·팀 자동 배정(그 팀은 건너뜀)·기사 지정 목록에서 숨김 */
+export interface WeeklyOff { id: string; tech_id: string; dow: number; slot: string; note: string; created_at: string }
+export const DOW_LABELS: Record<number, string> = { 1: '월', 2: '화', 3: '수', 4: '목', 5: '금', 6: '토', 7: '일' };
+/** YYYY-MM-DD → ISO 요일(1 월 … 7 일, 로컬) */
+export const isoDow = (ymd: string) => { const d = new Date(ymd + 'T00:00:00').getDay(); return d === 0 ? 7 : d; };
+/** "매주 금 15~17시" / "매주 수 하루 전체" */
+export const fmtWeeklyOff = (w: { dow: number; slot: string }) => `매주 ${DOW_LABELS[w.dow]}${w.slot ? ' ' + w.slot.replace(/^(\d{1,2}):00~(\d{1,2}):00$/, '$1~$2시') : ' 하루 전체'}`;
+/** 그 날(그 시간대) 요일 휴무인지 — slot 을 주지 않으면 하루 전체 휴무만 봄(서버 tech_off 와 같음) */
+export const weeklyOffOn = (ws: WeeklyOff[], techId: string, day: string, slot?: string) => { const dw = isoDow(day); return ws.some(w => w.tech_id === techId && w.dow === dw && (w.slot === '' || (!!slot && w.slot === slot))); };
+/** 휴가 또는 요일 휴무로 출동할 수 없는지 */
+export const techOff = (vs: Vacation[], ws: WeeklyOff[], techId: string, day: string, slot?: string) => onVacation(vs, techId, day) || weeklyOffOn(ws, techId, day, slot);
 /** 2인 1조 — 출동 가능한 기사가 이 수보다 적은 날은 신청 페이지에서 접수 불가 */
 export const MIN_CREW = 2;
 /** 그 날 출동 가능한 기사가 모자라는지 (41차, v21) — 서버 crew_short 와 같은 규칙. **단지 구분 없이 전체 기사 기준**(단지별 담당 기사 지정은 41차에 없앰).
  *  crewIds = 승인된 계정 전부(기사 + 관리자 — 관리자도 출동함, list_techs 와 같은 범위). 휴가가 아닌 사람이 2명 미만이면 그 날은 모든 단지 접수 불가.
  *  승인된 계정이 1명뿐이면 그 1명이 휴가인 날 */
-export function crewShort(crewIds: string[], day: string, vs: Vacation[]) {
-  const ok = crewIds.filter(id => !onVacation(vs, id, day)).length;
+export function crewShort(crewIds: string[], day: string, vs: Vacation[], ws: WeeklyOff[] = [], slot?: string) {   // 47차: 요일 휴무(하루 전체 + slot 을 주면 그 시간대)도 셈 — 서버 crew_short / crew_short_slot
+  const ok = crewIds.filter(id => !techOff(vs, ws, id, day, slot)).length;
   return crewIds.length >= 1 && ok < Math.min(MIN_CREW, crewIds.length);
 }
 
@@ -214,6 +226,10 @@ export interface Api {
   listVacations(): Promise<Vacation[]>;                  // 지난달 1일 이후에 끝나는 휴가 전부(시작일순)
   addVacation(v: { tech_id: string; start_day: string; end_day: string; note: string }): Promise<void>;
   removeVacation(id: string): Promise<void>;
+  // 기사별 요일 휴무 (v25, 47차) — 읽기 승인 사용자 전체, 쓰기 본인 또는 관리자
+  listWeeklyOff(): Promise<WeeklyOff[]>;
+  addWeeklyOff(w: { tech_id: string; dow: number; slot: string; note: string }): Promise<void>;
+  removeWeeklyOff(id: string): Promise<void>;
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
   setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[]; team_priority?: string[] }): Promise<void>;

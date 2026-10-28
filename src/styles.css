@@ -709,3 +709,8 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 .qrside{flex:1 1 220px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .qrurl{width:100%;font-size:12.5px;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);overflow-wrap:anywhere}
 .qrbtns{flex-wrap:wrap;gap:6px}
+
+/* ---- 47차: 기사별 요일 휴무 · 완료 기록 주소 수정 ---- */
+.tvac.woff { color: #2d4f9e; }
+.woffform select { padding: 10px 10px; font-size: 15px; min-width: 0; }
+.woffedit .vacrow b { color: #2d4f9e; }
