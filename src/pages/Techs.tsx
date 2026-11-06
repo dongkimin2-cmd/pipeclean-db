@@ -10,6 +10,7 @@ import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { fmtTs, fmtWish, telHref, today } from '../lib/format';
 import { fmtWeeklyOff, priceOfRequest, type Profile, type Request } from '../lib/types';
+import { anchorPos, useKeepPos } from '../lib/keepPos';
 import { useUi } from '../lib/ui';
 import { workDay, workTime } from './Done';
 
@@ -33,6 +34,7 @@ export default function Techs() {
   const tms = useTeams();
   const [doneId, setDoneId] = useState<string | null>(null);
   const [settleId, setSettleId] = useState<string | null>(null);   // 48차: 지난 정산 기간 목록을 펼친 기사
+  useKeepPos();   // 48차: 기사 카드의 펼치기/접기 버튼을 눌러도 화면이 튀지 않게
   /** 48차: 정산 기간 — 매달 29일에 정산 → 기간 = 전달 30일 ~ 이달 29일(2월 등 29일이 없는 달은 말일까지, 다음 기간은 그 다음 날부터). k = 0 이번 기간, 1 직전 … */
   const settlePeriods = (() => {
     const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -118,7 +120,7 @@ export default function Techs() {
   </>);
 
   return (
-    <section className="techlist">
+    <section className="techlist" onClickCapture={e => { const b = (e.target as Element).closest?.('button'); if (b && (b as HTMLButtonElement).type !== 'submit') anchorPos(b); }}>
       {list === null && <div className="loading">불러오는 중…</div>}
       {list && <>
         {tms.error && <div className="warn">출동 팀 목록을 불러오지 못했습니다: {tms.error}</div>}

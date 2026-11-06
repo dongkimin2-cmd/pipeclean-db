@@ -3,7 +3,8 @@
  *  48차(v26): "중복"(같은 단지·같은 시간대 2건을 대표 칸 + 펼침 목록으로 보이던 것) 삭제 — 시간대 정원이 팀 수가 되어 같은 단지 2건이 정상.
  *  한 칸에 여러 건을 **팀 순(1팀 위, 2팀 아래, 팀 없으면 맨 아래·접수 순)** 으로 쌓고 칸 위에 팀 표시(.tm)
  *  48차: "지난 일정" 묶음은 접힌 채 시작(한 줄 버튼) — 누르면 펼침. 완료 안 된 지난 건이 쌓여도 이번 달 격자가 바로 보임 */
-import { useState, type ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
+import { anchorPos, useKeepPos } from '../lib/keepPos';
 import { dow, today } from '../lib/format';
 import { teamLabel, type Request } from '../lib/types';
 import { pillOf } from './JobList';
@@ -88,6 +89,8 @@ export function DayGrid({ items, open, onToggle, detail, teamOf, offset, setOffs
   const pastDays = offset === 0 ? Array.from(byDate.keys()).filter(d => d < t0).sort() : [];   // 오늘 이전의 미완료 건(격자에는 지난 날짜가 없으므로 묶음으로)
   const pastCount = pastDays.reduce((n, d) => n + byDate.get(d)!.length, 0);
   const [showPast, setShowPast] = useState(false);   // 48차: 지난 일정 접힘/펼침
+  useKeepPos();   // 48차: 격자 안 버튼(칸·지난 일정·세부 카드의 버튼)을 누른 뒤 그 버튼이 화면 같은 자리에 남게
+  const anchorClick = (e: MouseEvent<HTMLElement>) => { const b = (e.target as Element).closest?.('button'); if (b && (b as HTMLButtonElement).type !== 'submit') anchorPos(b); };
   const pastOpen = showPast || pastDays.some(d => byDate.get(d)!.some(r => r.id === open));   // 열린 세부 카드가 지난 건이면 펼친 채
   const openReq = (list: Request[]) => list.find(r => r.id === open);
   // 48차: 칸 안 정렬 — 팀 sort 순(1팀 → 2팀), 팀 없는 건은 맨 아래, 같은 팀이면 접수 순
@@ -139,7 +142,7 @@ export function DayGrid({ items, open, onToggle, detail, teamOf, offset, setOffs
   };
 
   return (
-    <div className="dgrid">
+    <div className="dgrid" onClickCapture={anchorClick}>
       {nav && <MonthNav offset={offset} setOffset={setOffset} />}
       {(before > 0 || after > 0) && <p className="dhint">{before > 0 && `이전 기간 ${before}건`}{before > 0 && after > 0 && ' · '}{after > 0 && `이후 기간 ${after}건`} — ‹ › 로 넘겨 보세요</p>}
       {pastDays.length > 0 && <>
