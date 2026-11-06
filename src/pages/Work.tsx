@@ -9,10 +9,10 @@ import { TIMES } from '../components/RequestFields';
 import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { today } from '../lib/format';
-import { useTechs } from '../components/TeamPicker';
+import { useTeams, useTechs } from '../components/TeamPicker';
 import { fmtRange, mdw, useVacations } from '../components/Vacations';
 import type { ChecklistKind } from '../lib/checklist';
-import { crewShort, type Request } from '../lib/types';
+import { crewShort, teamOfRequest, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 내 일정: 관리자가 나를 정 또는 부로 지정한 건(접수완료·출동중). 41차부터 기사는 스스로 접수하지 않음 — 관리자가 신청 목록에서 지정 */
@@ -29,6 +29,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   const admin = me.role === 'admin';
   const mine = useMyWork();
   const techs = useTechs();   // 휴가 판정(출동 가능 기사 수)용
+  const tms = useTeams();     // 48차: 칸 위 팀 표시·팀 순 정렬
   const { requests, reload, loading } = useRequests();
   const { toast, confirm } = useUi();
   const t = useListTools(mine, { withAssignee: true, defaultSort: 'wish_asc' });   // 검색 · 단지만 씀(정렬은 날짜 격자가 대신함)
@@ -118,8 +119,8 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
         dateAria={(d, label) => `${label} ${myVac(d) ? '내 휴가 취소 — 현재 휴가' : '내 휴가로 등록'}`} dateTitle="누르면 이 날을 내 휴가로 등록·취소"
         setOffset={o => { setOffset(o); setOpen(null); setEditing(null); }}
         onToggle={id => { setOpen(open === id ? null : id); setEditing(null); }}
-        detail={(r, info) => <>
-          {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 다른 일정이 있습니다: <b>{info.clashWith.addr}</b> — {admin ? '신청 목록에서 일정을 조정하세요' : '관리자에게 확인하세요'}</div>}
+        teamOf={r => { const t = teamOfRequest(r, tms.teams); return t ? { name: t.name, sort: t.sort } : null; }}
+        detail={r => <>
           <RequestCard r={r} showAssignee actions={<>
             {r.status === '접수완료' && <button className="btn sm full" onClick={() => setChk({ r, kind: 'pre' })}>출동 · 작업 전 체크</button>}
             {r.status === '출동중' && (r.checklist?.post

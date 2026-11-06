@@ -199,7 +199,7 @@ drop policy if exists "closed_days_read" on public.closed_days;
 create policy "closed_days_read" on public.closed_days for select using (public.is_approved());
 
 -- 시간대별 최대 접수 건수 (v12: 2건 → 1건)
-create or replace function public.slot_capacity() returns int language sql immutable as $$ select 1 $$;
+create or replace function public.slot_capacity() returns int language sql stable as $$ select 1 $$;   -- 자리만 — v26(48차)에서 팀 표 뒤에 "팀 수" 로 다시 정의
 
 -- 날짜가 접수 가능한지 (주말·공휴일·접수 중지일 아님). 불가면 사유 문자열, 가능하면 null
 --  v20: p_apt 를 주면 전체 단지 중지('') 또는 그 단지 중지가 있는 날이 불가. 안 주면 전체 단지 중지만 봄
@@ -273,10 +273,8 @@ $$;
 drop function if exists public.slot_count(date, text);
 create or replace function public.slot_count(d date, t text, apt text default null)
 returns int language sql stable security definer set search_path = public as $$
-  -- v18: apt 를 주면 그 단지(주소 앞 단지명) 건만 셈 → 다른 단지끼리는 같은 시간대에 겹쳐도 됨
   select count(*)::int from public.requests
    where deleted_at is null and wish = to_char(d, 'YYYY-MM-DD') || ' ' || t
-     and (nullif(btrim(coalesce(apt, '')), '') is null or public.apt_of_addr(addr) = btrim(apt))
 $$;
 
 drop function if exists public.day_other_apt(date, text);   -- v17 하루 한 단지 규칙은 v18 에서 해제
@@ -378,6 +376,15 @@ drop policy if exists "teams_admin" on public.teams;
 drop policy if exists "teams_read"  on public.teams;
 create policy "teams_admin" on public.teams for all using (public.is_admin()) with check (public.is_admin());
 create policy "teams_read"  on public.teams for select using (public.is_approved());
+
+-- 시간대 정원 = 출동 팀 수 (v26, 48차) — 같은 단지든 다른 단지든 한 시간대에 팀 수만큼. 팀이 없으면 1
+create or replace function public.slot_capacity()
+returns int language sql stable security definer set search_path = public as $$
+  select greatest(1, (select count(*) from public.teams))::int
+$$;
+revoke all on function public.slot_capacity() from public;
+grant execute on function public.slot_capacity() to anon, authenticated;
+
 
 -- 한 기사는 한 팀에만 · 정과 부는 다른 사람 · 팀 이름 중복 불가
 create or replace function public.teams_guard() returns trigger language plpgsql as $$
@@ -662,8 +669,8 @@ begin
    order by submitted_at desc limit 1;
   if rid is not null then return rid; end if;
 
-  perform pg_advisory_xact_lock(hashtext('slot:' || v_apt || '|' || v_wish));
-  if public.slot_count(v_day, v_time, v_apt) >= public.slot_capacity() then   -- v18: 같은 단지 건만 셈
+  perform pg_advisory_xact_lock(hashtext('slot:' || v_wish));   -- v26(48차): 시간대 단위(단지 무관)
+  if public.slot_count(v_day, v_time) >= public.slot_capacity() then   -- v26: 시간대 전체 건 수 ≥ 팀 수
     raise exception '% %는 접수가 마감되었습니다. 다른 시간대를 선택해 주세요', to_char(v_day, 'YYYY-MM-DD'), v_time using errcode = '22023';
   end if;
   if public.slot_no_team(v_day, v_time, v_apt) then   -- v24(45차): 배정할 팀이 없는 시간대는 받지 않음(팀이 하나도 없으면 예전처럼 받음)

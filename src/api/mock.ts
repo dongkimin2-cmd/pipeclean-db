@@ -174,14 +174,14 @@ export function createMockApi(): Api {
       const closed_slots: Record<string, string> = {};
       const no_team: string[] = []; let nShort = 0;
       for (const t of TIMES) {
-        slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t && (!apt || aptOfAddr(r.addr) === apt)).length;
+        slots[t] = requests.filter(r => !r.deleted_at && r.wish === day + ' ' + t).length;   // v26(48차): 단지 무관 전체 건 수
         const sc = slotClosedFor(day, t, apt); if (sc) closed_slots[t] = '이 시간대는 접수를 받지 않습니다' + (sc.reason ? ` (${sc.reason})` : '');   // v22
         if (!sc && !short && shortOn(day, t)) { closed_slots[t] = '이 시간대는 마감되었습니다 — 다른 시간대를 선택해 주세요'; nShort++; }   // v25(47차): 그 시간대 기사 부족(요일 휴무)
         if (!closed && !sameDay && !short && !closed_slots[t] && apt && slotNoTeam(day, t, apt)) no_team.push(t);   // v24: 배정할 팀이 없는 시간대
       }
       const shortDay = short || nShort === 3;   // 세 시간대 모두 기사 부족이면 하루 마감
       const noTeamDay = !closed && !sameDay && !shortDay && no_team.length === 3;
-      return delay({ closed: closed ?? (sameDay ? '접수는 2일 후 날짜부터 가능합니다 — 다른 날짜를 선택해 주세요' : shortDay || noTeamDay ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: 1, slots, short_staff: shortDay, same_day: sameDay, closed_slots, no_team, no_team_day: noTeamDay });
+      return delay({ closed: closed ?? (sameDay ? '접수는 2일 후 날짜부터 가능합니다 — 다른 날짜를 선택해 주세요' : shortDay || noTeamDay ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: Math.max(1, teams.length), slots, short_staff: shortDay, same_day: sameDay, closed_slots, no_team, no_team_day: noTeamDay });   // v26(48차): capacity = 팀 수
     },
     async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },

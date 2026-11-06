@@ -9,7 +9,7 @@ import { TeamPicker, useTechs, useTeams } from '../components/TeamPicker';
 import { useVacations } from '../components/Vacations';
 import { useMe } from '../lib/auth';
 import { useApts, useRequests } from '../lib/data';
-import { fmtTs, fmtWish, today } from '../lib/format';
+import { fmtWish, today } from '../lib/format';
 import { crewShort, isOffBooks, onVacation, teamLabel, teamOfRequest, techOff, weeklyOffOn, type ClosedDay, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
 import { useUi } from '../lib/ui';
 
@@ -143,10 +143,10 @@ export default function Requests() {
         rowExtra={d => editing && !('id' in editing) && editing.date === d
           ? <RequestForm key={'new|' + d + '|' + (editing.time ?? '')} target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
           : null}
-        detail={(r, info) => editing && 'id' in editing && editing.id === r.id
+        teamOf={r => { const t = teamOfRequest(r, tms.teams); return t ? { name: t.name, sort: t.sort } : null; }}
+        detail={r => editing && 'id' in editing && editing.id === r.id
           ? <RequestForm key={r.id} target={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />
           : <>
-          {info.clashWith && <div className="warn dclash">⚠ 같은 시간대에 먼저 접수된 건이 있습니다: <b>{info.clashWith.addr}</b> (신청 {fmtTs(info.clashWith.submitted_at)}) — 고객과 협의해 아래 "수정"에서 시공 일정을 조정하세요</div>}
           {isOffBooks(r, aptNames) && <div className="note offnote">미등록 단지 수동 추가 건 — 현황·통계·기사 실적에는 들어가지 않습니다</div>}
           <RequestCard r={r} showAssignee team={teamOfRequest(r, tms.teams)} actions={<>
             {r.status === '신규' && <>

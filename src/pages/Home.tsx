@@ -22,7 +22,7 @@ export default function Home() {
         <p>노후 배관의 녹물·이물질을 세정해<br />물 흐름과 난방 효율을 되살립니다.</p>
         <div className="badges"><span>국가에너지효율복원사업 선정</span><span>용인시장 표창</span><span>특허기술 보유</span><span>배상책임보험 1억</span></div>
       </div>
-      <div className="home-sec"><h3>지금 접수 중인 단지</h3><span className="sub">평일 9~11 · 12~14 · 15~17시 · 시간대당 1세대</span></div>
+      <div className="home-sec"><h3>지금 접수 중인 단지</h3><span className="sub">평일 9~11 · 12~14 · 15~17시 · 시간대당 출동 팀 수만큼</span></div>
       {!apts && <div className="loading">단지 목록 불러오는 중…</div>}
       {apts?.map(a => <AptCard key={a.name} a={a} onOpen={() => open(a)} />)}
       <p className="home-note">단지를 누르면 바로 신청으로 이동합니다 · 로그인 없이 1분</p>
