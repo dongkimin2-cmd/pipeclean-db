@@ -44,10 +44,12 @@ export function TeamsCard({ teams, profiles, onChanged }: { teams: TeamRow[]; pr
                   {t.sub_id ? <> · 부 <b>{nameOf(t.sub_id)}</b></> : ' · 부 없음(1인)'}
                 </div>
               </div>
+              <div className="acts">
               <button type="button" className="btn sm ghost" onClick={() => move(t, -1)} disabled={i === 0} aria-label={`${t.name} 위로`}>↑</button>
               <button type="button" className="btn sm ghost" onClick={() => move(t, 1)} disabled={i === sorted.length - 1} aria-label={`${t.name} 아래로`}>↓</button>
               <button type="button" className="btn sm ghost" onClick={() => { setEditId(t.id); setAdding(false); }}>수정</button>
               <button type="button" className="btn sm danger" onClick={() => remove(t)}>삭제</button>
+              </div>
             </div>
           ))}
       </div>
@@ -95,9 +97,8 @@ function TeamForm({ team, approved, inTeam, onCancel, onSaved }: { team: TeamRow
             <option value="">없음 (1인)</option>{approved.map(p => opt(p, lead))}
           </select></label>
       </div>
-      <div className="row" style={{ marginTop: 8 }}>
+      <div className="acts" style={{ marginTop: 8 }}>
         <button type="button" className="btn sm ghost" onClick={onCancel} disabled={busy}>취소</button>
-        <span style={{ flex: 1 }} />
         <button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : team.id ? '팀 저장' : '팀 추가'}</button>
       </div>
     </div>

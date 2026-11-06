@@ -105,6 +105,7 @@ export default function Techs() {
       </div>
       {p.approved && teamOf(p) && <span className="trole team">{teamOf(p)}</span>}
       <span className={'trole' + (p.role === 'admin' ? ' admin' : '')}>{p.role === 'admin' ? '관리자' : '기사'}</span>
+      <div className="acts">
       {p.approved && <button className="btn sm ghost donebtn" onClick={() => { setDoneId(doneId === p.id ? null : p.id); }} aria-expanded={doneId === p.id} disabled={!doneOf(p).length}>{doneId === p.id ? '닫기' : `완료 ${doneOf(p).length}건`}</button>}
       {!p.approved && <button className="btn sm" onClick={() => patch(p, { approved: true }, p.name + ' 승인됨')}>승인</button>}
       {!p.approved && p.id !== me.id && <button className="btn sm danger" onClick={() => remove(p)}>삭제</button>}
@@ -115,6 +116,7 @@ export default function Techs() {
         <button className="btn sm ghost" onClick={() => patch(p, { role: p.role === 'admin' ? 'tech' : 'admin' }, '역할을 변경했습니다')}>{p.role === 'admin' ? '기사로' : '관리자로'}</button>
         {p.role !== 'admin' && <button className="btn sm danger" onClick={() => remove(p)}>삭제</button>}
       </>}
+      </div>
     </div>
     {editId === p.id && <div className="sizes-editor acctedit"><div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{p.name} 계정 수정 — 이메일을 바꾸면 그 기사는 새 이메일로 로그인합니다. 비밀번호는 바꿀 때만 입력하세요.</div><AccountForm key={p.id} p={p} onSave={patch2 => saveOther(p, patch2)} onCancel={() => setEditId(null)} /></div>}
   </>);

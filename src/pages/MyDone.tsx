@@ -73,7 +73,7 @@ export default function MyDone() {
                     <dt>비고</dt><dd>{rec?.memo || '—'}</dd>
                     <dt>완료 처리</dt><dd>{fmtTs(stamp(r))}</dd>
                   </dl>
-                  <div className="racts">
+                  <div className="racts acts">
                     {r.report_url && <a className="btn sm ghost" style={{ textDecoration: 'none' }} href={r.report_url} target="_blank" rel="noreferrer">리포트 폴더</a>}
                     {rec?.pdf_url && <a className="btn sm ghost" style={{ textDecoration: 'none' }} href={rec.pdf_url} target="_blank" rel="noreferrer">PDF</a>}
                     <MapLink addr={r.addr} />

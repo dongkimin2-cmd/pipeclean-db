@@ -166,7 +166,7 @@ const base = process.argv[2];
   out.assignedCard = { pill: await page.textContent('.ddetail .req .pill'), btns: await page.locator('.ddetail .req .racts').locator('button, a').allTextContents(), panel: await page.locator('.acceptpanel').count() };
   // 기사 변경(접수완료 건): 패널에 현재 팀 → 부를 비워 저장 → 다시 부 민동기로
   await page.click('.ddetail .req >> text=기사 변경'); await page.waitForTimeout(300);
-  out.changePanel = { lead: await page.inputValue('.acceptpanel select[aria-label="정 기사"]'), sub: await page.inputValue('.acceptpanel select[aria-label="부 기사"]'), btn: await page.textContent('.acceptpanel .row .btn >> nth=0') };
+  out.changePanel = { lead: await page.inputValue('.acceptpanel select[aria-label="정 기사"]'), sub: await page.inputValue('.acceptpanel select[aria-label="부 기사"]'), btn: await page.textContent('.acceptpanel .acts .btn:not(.ghost)') };
   await page.selectOption('.acceptpanel select[aria-label="부 기사"]', ''); await page.click('.acceptpanel button:has-text("기사 변경 저장")'); await page.waitForTimeout(400);
   out.changeSaved = { toast: await toastNow(), pill: await page.textContent('.ddetail .req .pill') };
   await page.click('.ddetail .req >> text=기사 변경'); await page.waitForTimeout(300);

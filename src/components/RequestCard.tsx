@@ -31,7 +31,7 @@ export default function RequestCard({ r, showAssignee, team, actions }: { r: Req
       </div>
       <div className="rbot">
         {r.wish ? <span className="pill wish">{r.status === '신규' ? '희망' : '시공'} {fmtWish(r.wish)}</span> : <span />}   {/* 접수 뒤에는 확정된 시공 일시 */}
-        <div className="racts">{actions}</div>
+        <div className="racts acts">{actions}</div>
       </div>
     </div>
   );

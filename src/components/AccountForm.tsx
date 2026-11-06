@@ -68,9 +68,8 @@ export function AccountForm({ p, onSave, onCancel, saveLabel = '저장' }: {
       </div>
       <div className="field"><label>새 비밀번호 확인</label><input type={showPw ? 'text' : 'password'} value={pw2} onChange={e => setPw2(e.target.value)} autoComplete="new-password" aria-label="새 비밀번호 확인" /></div>
       {err && <div className="err">{err}</div>}
-      <div className="row" style={{ marginTop: 10 }}>
+      <div className="acts" style={{ marginTop: 10 }}>
         {onCancel && <button type="button" className="btn sm ghost" onClick={onCancel}>취소</button>}
-        <span style={{ flex: 1 }} />
         <button className="btn sm" type="submit" disabled={busy}>{busy ? '저장 중…' : saveLabel}</button>
       </div>
     </form>

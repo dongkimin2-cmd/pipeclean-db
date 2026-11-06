@@ -72,7 +72,7 @@ export function RequestForm({ target, onClose, onSaved }: { target: Request | Ne
         <div className="note" style={{ alignSelf: 'end', margin: 0 }}>{team.lead.id ? (status === '신규' ? '정 기사를 지정하면 저장 때 접수완료로 바뀝니다' : '') : '기사를 지정하지 않으면 신청 목록에 신규로 남습니다'}</div>
       </div>
       <TeamPicker techs={techs} team={team} onChange={setTeam} leadLabel="담당 기사 정 (선택)" subLabel="부 (동행, 선택)" offIds={offIds} />
-      <div className="row" style={{ marginTop: 12 }}><button className="btn sm" type="submit" disabled={busy}>저장</button><button className="btn sm ghost" type="button" onClick={onClose}>취소</button></div>
+      <div className="acts" style={{ marginTop: 12 }}><button className="btn sm ghost" type="button" onClick={onClose}>취소</button><button className="btn sm" type="submit" disabled={busy}>저장</button></div>
     </form>
   );
 }

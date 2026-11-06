@@ -167,7 +167,7 @@ export default function Requests() {
                 : '담당 기사를 바꾸면 새로 지정된 기사의 \'내 일정\' 으로 옮겨집니다.'}</div>
               <TeamPicker techs={techs} team={team} onChange={setTeam} offIds={offOn(r.wish.slice(0, 10), r.wish.slice(11).trim() || undefined)} />
               {otherAptOn(r, [team.lead.id, team.sub?.id]).length > 0 && <div className="warn teamother">⚠ 이 기사는 같은 날 다른 단지({Array.from(new Set(otherAptOn(r, [team.lead.id, team.sub?.id]))).join(', ')}) 일정이 있습니다 — 하루에 한 단지만 맡기려면 다른 기사를 고르세요 (그대로 저장할 수도 있습니다)</div>}
-              <div className="row" style={{ marginTop: 10 }}><button className="btn sm" onClick={() => accept(r)}>{r.status === '신규' ? '접수 확정' : '기사 변경 저장'}</button><button className="btn sm ghost" onClick={() => setAcceptOf(null)}>취소</button></div>
+              <div className="acts" style={{ marginTop: 10 }}><button className="btn sm ghost" onClick={() => setAcceptOf(null)}>취소</button><button className="btn sm" onClick={() => accept(r)}>{r.status === '신규' ? '접수 확정' : '기사 변경 저장'}</button></div>
             </div>
           )}
         </>} />

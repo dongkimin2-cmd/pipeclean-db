@@ -73,9 +73,8 @@ export default function Settings() {
           <AptInfoFields v={info} onChange={setInfo} />
           <div className="note" style={{ margin: '6px 0 6px' }}>평형·가격 — 숫자만 입력합니다. 수도+난방 통합 가격은 필수, "난방만" 은 난방배관만 따로 받을 때만 적습니다(비우면 신청 페이지에 통합 가격 하나만).</div>
           <SizeRows rows={newRows} setRows={setNewRows} />
-          <div className="row" style={{ marginTop: 10 }}>
+          <div className="acts" style={{ marginTop: 10 }}>
             <button type="button" className="btn sm ghost" onClick={() => setAddOpen(false)} disabled={busy}>취소</button>
-            <span style={{ flex: 1 }} />
             <button className="btn sm" type="submit" disabled={busy}>{busy ? '저장 중…' : '단지 저장'}</button>
           </div>
         </form>}
@@ -100,11 +99,13 @@ export default function Settings() {
                 <div className="note aptmeta">{aptMeta(a)}</div>
                 {tms.teams.length > 0 && <div className="note aptteams">팀 우선순위 {teamOrderFor(tms.teams, a.team_priority).map(t => t.name).join(' → ')}{!(a.team_priority ?? []).length && ' (기본 순서 — 단지 정보에서 바꿀 수 있음)'}</div>}
               </div>
+              <div className="acts">
               <button className={'btn sm ghost qrbtn' + (qrId === a.id ? ' on' : '')} onClick={() => { setQrId(qrId === a.id ? null : a.id); setInfoId(null); setOpenId(null); }} aria-expanded={qrId === a.id}>{qrId === a.id ? '닫기' : 'QR·링크'}</button>
               <button className="btn sm ghost" onClick={() => { setInfoId(infoId === a.id ? null : a.id); setOpenId(null); setQrId(null); }}>{infoId === a.id ? '닫기' : '단지 정보'}</button>
               <button className={'btn sm ' + (a.sizes.length ? 'ghost' : '')} onClick={() => { setOpenId(openId === a.id ? null : a.id); setInfoId(null); setQrId(null); }}>{openId === a.id ? '닫기' : a.sizes.length ? `평형·가격 (${a.sizes.length})` : '평형·가격 등록'}</button>
               <button className={'btn sm ' + (a.active ? 'ghost' : '')} onClick={() => toggle(a)}>{a.active ? '중지' : '다시 받기'}</button>
               {!a.active && <button className="btn sm danger" onClick={() => remove(a)} aria-label="삭제">삭제</button>}
+              </div>
             </div>
           )).flatMap((el, i) => pg.items[i].id === openId ? [el, <SizesEditor key={'s' + pg.items[i].id} a={pg.items[i]} onSaved={async () => { await load(); }} />]
             : pg.items[i].id === infoId ? [el, <AptInfoEditor key={'i' + pg.items[i].id} a={pg.items[i]} teams={tms.teams} onSaved={async () => { setInfoId(null); await load(); }} />]
@@ -257,7 +258,7 @@ function AptInfoEditor({ a, teams, onSaved }: { a: Apartment; teams: TeamRow[]; 
             <button type="button" className="btn sm ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${t.name} 우선순위 위로`}>↑</button>
             <button type="button" className="btn sm ghost" onClick={() => move(i, 1)} disabled={i === order.length - 1} aria-label={`${t.name} 우선순위 아래로`}>↓</button></div>) : null; })}
       </div>}
-      <div className="row" style={{ marginTop: 8 }}><span style={{ flex: 1 }} /><button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '단지 정보 저장'}</button></div>
+      <div className="acts" style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '단지 정보 저장'}</button></div>
     </div>
   );
 }
@@ -323,8 +324,7 @@ function SizesEditor({ a, onSaved }: { a: Apartment; onSaved: () => Promise<void
     <div className="sizes-editor">
       <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 평형·가격 모두 숫자만 입력합니다. "난방만" 을 비우면 신청 페이지에 "{rows[0]?.size ? sizeLabels({ size: rows[0].size + '평형', price: Number(rows[0].price) || 0 }).join(' / ') : '25평형(300,000원)'}" 하나만, 적으면 "25평형 난방배관만(200,000원)" · "25평형 수도+난방배관(300,000원)" 두 가지로 표시됩니다. 목록이 비어 있으면 이 단지는 접수할 수 없습니다.</div>
       <SizeRows rows={rows} setRows={setRows} />
-      <div className="row" style={{ marginTop: 8 }}>
-        <span style={{ flex: 1 }} />
+      <div className="acts" style={{ marginTop: 8 }}>
         <button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '평형·가격 저장'}</button>
       </div>
     </div>
@@ -351,7 +351,7 @@ function AptQr({ a }: { a: Apartment }) {
         {svg ? <div className="qrimg" dangerouslySetInnerHTML={{ __html: svg }} aria-label={`${a.name} 신청 페이지 QR`} /> : <div className="warn">QR 을 만들 수 없습니다</div>}
         <div className="qrside">
           <input className="qrurl" readOnly value={url} aria-label="신청 페이지 링크" onFocus={e => e.currentTarget.select()} />
-          <div className="row qrbtns">
+          <div className="acts qrbtns">
             <button type="button" className="btn sm" onClick={copy}>링크 복사</button>
             <button type="button" className="btn sm ghost" onClick={savePng}>QR 저장 (PNG)</button>
             <button type="button" className="btn sm ghost" onClick={saveSvg}>QR 저장 (SVG)</button>

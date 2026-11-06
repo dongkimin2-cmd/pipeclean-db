@@ -118,7 +118,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
               : <button className="btn sm full" onClick={() => setChk({ r, kind: 'post' })}>완료 · 작업 후 체크</button>)}
             <button className="btn sm ghost" onClick={() => setEditing(editing?.id === r.id ? null : r)}>{editing?.id === r.id ? '수정 취소' : '수정'}</button>
             <MapLink addr={r.addr} />
-            <button className="btn sm ghost" onClick={() => hold(r)}>{admin ? '배정 취소 · 신청 목록으로' : '보류 · 관리자에게 되돌리기'}</button>
+            <button className="btn sm ghost wide" onClick={() => hold(r)}>{admin ? '배정 취소 · 신청 목록으로' : '보류 · 관리자에게 되돌리기'}</button>
           </>} />
           {editing?.id === r.id && <RequestForm key={r.id} target={r} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}   {/* 48차: 신청 목록과 같은 전체 수정 폼(주소·연락처·평형·일정·메모·상태·정부 기사) */}
         </>} />
