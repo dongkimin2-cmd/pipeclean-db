@@ -32,6 +32,24 @@ export default function Techs() {
   // 45차: 출동 팀 · 기사별 완료 건 펼침
   const tms = useTeams();
   const [doneId, setDoneId] = useState<string | null>(null);
+  const [settleId, setSettleId] = useState<string | null>(null);   // 48차: 지난 정산 기간 목록을 펼친 기사
+  /** 48차: 정산 기간 — 매달 29일에 정산 → 기간 = 전달 30일 ~ 이달 29일(2월 등 29일이 없는 달은 말일까지, 다음 기간은 그 다음 날부터). k = 0 이번 기간, 1 직전 … */
+  const settlePeriods = (() => {
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const endOf = (y: number, m: number) => `${y}-${pad2(m)}-${pad2(Math.min(29, new Date(y, m, 0).getDate()))}`;   // m: 1~12
+    const nextDay = (ymd: string) => { const d = new Date(ymd + 'T00:00:00'); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+    const now = new Date(); let y = now.getFullYear(), m = now.getMonth() + 1;
+    if (t0 > endOf(y, m)) { m++; if (m > 12) { m = 1; y++; } }   // 30·31일이면 다음 달 29일에 끝나는 기간
+    const out: { start: string; end: string; label: string }[] = [];
+    for (let k = 0; k < 13; k++) {
+      const end = endOf(y, m); const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y; const start = nextDay(endOf(py, pm));
+      out.push({ start, end, label: `${Number(start.slice(5, 7))}/${Number(start.slice(8))}~${Number(end.slice(5, 7))}/${Number(end.slice(8))}` });
+      m = pm; y = py;
+    }
+    return out;
+  })();
+  const doneDay = (r: Request) => r.record?.work_date || (r.completed_at ? r.completed_at.slice(0, 10) : '');
+  const settleCount = (p: Profile, k: number) => { const { start, end } = settlePeriods[k]; return doneOf(p).filter(r => { const d = doneDay(r); return d >= start && d <= end; }).length; };
   const teamOf = (p: Profile) => { const t = tms.teams.find(x => x.lead_id === p.id || x.sub_id === p.id); return t ? `${t.name} ${t.lead_id === p.id ? '정' : '부'}` : ''; };
   /** 그 기사가 정 또는 부로 완료한 건(완료 기록과 같은 기준 — 이름만 남은 옛 건·삭제 계정 건도 이름으로 맞춤). 시공일 최신순 */
   const doneOf = (p: Profile) => requests.filter(r => r.status === '완료' && (r.assignee_id === p.id || r.assignee2_id === p.id || ((!r.assignee_id || !r.assignee2_id) && (r.assignee_name === p.name || r.assignee2_name === p.name)) || (!r.assignee_id && !r.assignee_name && r.record?.worker_name === p.name)))
@@ -78,6 +96,10 @@ export default function Techs() {
         <div className="temail">{p.email}{p.phone ? <> · <a href={telHref(p.phone)}>{p.phone}</a></> : <> · <span style={{ color: 'var(--rust)' }}>연락처 없음</span></>}<span className="tdate">가입 {fmtTs(p.created_at)}</span></div>
         {vacOf(p).length > 0 && <div className="tvac">휴가 {vacOf(p).slice(0, 3).map(fmtRange).join(' · ')}{vacOf(p).length > 3 ? ` 외 ${vacOf(p).length - 3}건` : ''}</div>}
         {woffOf(p).length > 0 && <div className="tvac woff">휴무 {woffOf(p).map(fmtWeeklyOff).join(' · ')}</div>}
+        {p.approved && <div className="tsettle" data-tech={p.name}>정산 {settlePeriods[0].label} · 완료 <b>{settleCount(p, 0)}</b>건
+          <button type="button" className="linkbtn" onClick={() => setSettleId(settleId === p.id ? null : p.id)} aria-expanded={settleId === p.id}>{settleId === p.id ? '닫기' : '지난 기간'}</button>
+          {settleId === p.id && <div className="tsettle-list">{settlePeriods.slice(1).map((pr, i) => <span key={pr.start}>{pr.label} · <b>{settleCount(p, i + 1)}</b>건</span>)}</div>}
+        </div>}
       </div>
       {p.approved && teamOf(p) && <span className="trole team">{teamOf(p)}</span>}
       <span className={'trole' + (p.role === 'admin' ? ' admin' : '')}>{p.role === 'admin' ? '관리자' : '기사'}</span>

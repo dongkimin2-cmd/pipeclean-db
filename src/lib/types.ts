@@ -52,11 +52,15 @@ export const teamLabel = (r: { assignee_name: string | null; assignee2_name?: st
 export interface TeamRow { id: string; name: string; lead_id: string | null; sub_id: string | null; sort: number; created_at: string }
 /** 신청 건의 팀 — 자동 배정은 team_id, 수동 지정은 정 기사(또는 부)가 들어 있는 팀. 없으면 null */
 export const teamOfRequest = (r: { team_id?: string | null; assignee_id: string | null; assignee2_id?: string | null }, teams: TeamRow[]) =>
-  // 48차: 지정된 기사가 있으면 **그 기사가 속한 팀**이 기준 — team_id(자동 배정 때 적힌 팀)는 기사가 없을 때만 봄.
-  //  기사를 팀 밖 사람으로 바꾸면 팀 표시가 없어짐(예전엔 team_id 가 남아 1팀으로 보였음)
-  (r.assignee_id && teams.find(t => t.lead_id === r.assignee_id || t.sub_id === r.assignee_id))
-  || (r.assignee2_id && teams.find(t => t.lead_id === r.assignee2_id || t.sub_id === r.assignee2_id))
+  // 48차: 지정된 정·부 기사 **두 사람이 팀 구성과 똑같을 때만** 그 팀(정·부 순서는 바뀌어도 됨, 부 없는 팀은 부가 없어야 함) — team_id(자동 배정 때 적힌 팀)는 기사가 없을 때만 봄.
+  //  한 사람만 팀 소속이거나 팀 밖 사람으로 바꾸면 팀 표시가 없어짐(예전엔 한 명만 맞아도 그 팀으로 보였음)
+  ((r.assignee_id || r.assignee2_id) && teams.find(t => sameCrew(t, r)))
   || (!r.assignee_id && !r.assignee2_id && r.team_id && teams.find(t => t.id === r.team_id)) || null;
+/** 팀의 정·부와 건의 정·부가 같은 두 사람인지(순서 무관) */
+export const sameCrew = (t: { lead_id: string | null; sub_id: string | null }, r: { assignee_id: string | null; assignee2_id?: string | null }) => {
+  const a = [t.lead_id, t.sub_id ?? null], b = [r.assignee_id ?? null, r.assignee2_id ?? null];
+  return !!t.lead_id && ((a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]));
+};
 /** 카드의 "· 자동" 표시 — 자동 배정된 그 팀이 아직 그대로일 때만(기사를 바꾸면 사라짐) */
 export const isAutoTeam = (r: { team_id?: string | null; auto_assigned_at?: string | null }, team: TeamRow | null | undefined) => !!team && !!r.auto_assigned_at && r.team_id === team.id;
 /** 기사 변경 patch 에 팀 정보 보정(48차): 새 정·부 기사가 속한 팀을 team_id 로, 팀이 바뀌었거나 없으면 auto_assigned_at 지움 */

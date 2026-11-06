@@ -6,6 +6,7 @@ import { fmtPhone } from './lib/format';
 import { PhoneInput } from './components/RequestFields';
 import { Logo, APP_NAME } from './components/Logo';
 import { go, useHash } from './lib/router';
+import { installKeepPos } from './lib/keepPos';
 import type { Request } from './lib/types';
 import { useUi } from './lib/ui';
 import Account from './pages/Account';
@@ -25,6 +26,7 @@ import Work, { useMyWork } from './pages/Work';
 export default function App() {
   const { me, loading } = useAuth();
   const { parts } = useHash();
+  useEffect(() => installKeepPos(), []);   // 48차: 펼치기/접기 버튼을 눌러도 화면이 튀지 않게
   const publicApply = parts[0] === 'apply';   // 공개 신청 페이지 — 로그인 여부와 무관하게 표시
   return (
     <>

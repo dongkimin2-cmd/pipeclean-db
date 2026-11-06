@@ -132,6 +132,8 @@ export function createMockApi(): Api {
         assignee2_name: on ? (team ? team.sub?.name ?? null : r.assignee2_name ?? null) : status === '신규' ? null : r.assignee2_name ?? null,
         updated_at: now(),
       });
+      const after = requests.find(r => r.id === id);
+      if (after && ((on && team) || status === '신규')) requests = requests.map(r => r.id !== id ? r : { ...r, ...teamPatchFor({ assignee_id: after.assignee_id, assignee2_id: after.assignee2_id ?? null }, cur?.team_id, teams) });   // 48차: 팀 보정
       emitReq();
     },
     async listTechs() { return delay(profiles.filter(p => p.approved).map(p => ({ id: p.id, name: p.name, phone: p.phone, email: p.email, role: p.role }))); },

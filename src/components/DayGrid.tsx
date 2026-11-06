@@ -1,8 +1,9 @@
 /** 신청 목록(관리자)·내 일정(41차, 기사·관리자) 공용 — 날짜 행(월/일·요일) + 시간대 격자(TIMES, 21차부터 3칸). 달 단위(평일만)로 넘기고, 시공이 있는 칸을 누르면 그 날 아래에 세부 카드가 펼쳐짐.
  *  오늘 이전의 미완료 건은 맨 위 "지난 일정" 묶음, 날짜 형식이 아닌 건은 맨 아래 "일정 미정" 묶음. 시간대가 격자 칸에 없는 건(시간 미정 등)은 그 날 행 아래 한 줄로
  *  48차(v26): "중복"(같은 단지·같은 시간대 2건을 대표 칸 + 펼침 목록으로 보이던 것) 삭제 — 시간대 정원이 팀 수가 되어 같은 단지 2건이 정상.
- *  한 칸에 여러 건을 **팀 순(1팀 위, 2팀 아래, 팀 없으면 맨 아래·접수 순)** 으로 쌓고 칸 위에 팀 표시(.tm) */
-import { type ReactNode } from 'react';
+ *  한 칸에 여러 건을 **팀 순(1팀 위, 2팀 아래, 팀 없으면 맨 아래·접수 순)** 으로 쌓고 칸 위에 팀 표시(.tm)
+ *  48차: "지난 일정" 묶음은 접힌 채 시작(한 줄 버튼) — 누르면 펼침. 완료 안 된 지난 건이 쌓여도 이번 달 격자가 바로 보임 */
+import { useState, type ReactNode } from 'react';
 import { dow, today } from '../lib/format';
 import { teamLabel, type Request } from '../lib/types';
 import { pillOf } from './JobList';
@@ -86,6 +87,8 @@ export function DayGrid({ items, open, onToggle, detail, teamOf, offset, setOffs
   // 지난 일정(오늘 이전, 첫 화면에서만) — 날짜 오름차순
   const pastDays = offset === 0 ? Array.from(byDate.keys()).filter(d => d < t0).sort() : [];   // 오늘 이전의 미완료 건(격자에는 지난 날짜가 없으므로 묶음으로)
   const pastCount = pastDays.reduce((n, d) => n + byDate.get(d)!.length, 0);
+  const [showPast, setShowPast] = useState(false);   // 48차: 지난 일정 접힘/펼침
+  const pastOpen = showPast || pastDays.some(d => byDate.get(d)!.some(r => r.id === open));   // 열린 세부 카드가 지난 건이면 펼친 채
   const openReq = (list: Request[]) => list.find(r => r.id === open);
   // 48차: 칸 안 정렬 — 팀 sort 순(1팀 → 2팀), 팀 없는 건은 맨 아래, 같은 팀이면 접수 순
   const tagOf = (r: Request) => teamOf?.(r) ?? null;
@@ -140,8 +143,9 @@ export function DayGrid({ items, open, onToggle, detail, teamOf, offset, setOffs
       {nav && <MonthNav offset={offset} setOffset={setOffset} />}
       {(before > 0 || after > 0) && <p className="dhint">{before > 0 && `이전 기간 ${before}건`}{before > 0 && after > 0 && ' · '}{after > 0 && `이후 기간 ${after}건`} — ‹ › 로 넘겨 보세요</p>}
       {pastDays.length > 0 && <>
-        <div className="dgroup past">지난 일정 <b>{pastCount}</b>건 — 아직 완료되지 않은 건</div>
-        {pastDays.map(d => row(d, ' past'))}
+        <button type="button" className={'dgroup past' + (pastOpen ? ' open' : '')} onClick={() => setShowPast(!pastOpen)} aria-expanded={pastOpen}>
+          지난 일정 <b>{pastCount}</b>건 — 아직 완료되지 않은 건<span className="chev">{pastOpen ? '접기 ▴' : '펼치기 ▾'}</span></button>
+        {pastOpen && pastDays.map(d => row(d, ' past'))}
       </>}
       {days.map(d => row(d))}
       {offList.length > 0 && <>

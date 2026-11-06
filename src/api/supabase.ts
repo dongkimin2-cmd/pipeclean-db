@@ -9,6 +9,14 @@ export function createSupabaseApi(): Api {
     { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: authStorage } },   // 28차: 로그인 유지 on → localStorage, off → sessionStorage
   );
 
+  /** 48차: 정·부 기사가 바뀌는 patch 에 팀 정보 보정 — 두 사람이 팀 구성과 똑같으면 그 팀을 team_id 로, 아니면 null · 팀이 바뀌거나 없어지면 auto_assigned_at 지움(카드 "n팀 · 자동" 정리) */
+  async function withTeamFix<T extends Partial<Request>>(id: string, input: T): Promise<T> {
+    if (!('assignee_id' in input || 'assignee2_id' in input)) return input;
+    const [{ data: cur }, { data: tl }] = await Promise.all([sb.from('requests').select('team_id').eq('id', id).maybeSingle(), sb.from('teams').select('*')]);
+    if (!tl) return input;
+    return { ...input, ...teamPatchFor(input, (cur as { team_id?: string | null } | null)?.team_id, tl as TeamRow[]) };
+  }
+
   async function loadProfile(): Promise<Profile | null> {
     const { data: { user } } = await sb.auth.getUser();
     if (!user) return null;
@@ -86,7 +94,7 @@ export function createSupabaseApi(): Api {
         patch.assignee2_id = team.sub?.id ?? null; patch.assignee2_name = team.sub?.name ?? null;
       }
       if (status === '신규') { patch.assignee_id = null; patch.assignee_name = null; patch.assignee2_id = null; patch.assignee2_name = null; }
-      const { error } = await sb.from('requests').update(patch).eq('id', id); fail(error);
+      const { error } = await sb.from('requests').update(await withTeamFix(id, patch)).eq('id', id); fail(error);
     },
     async saveChecklist(id, kind, done) {
       const { data, error: e1 } = await sb.from('requests').select('checklist').eq('id', id).single(); fail(e1);
@@ -118,12 +126,7 @@ export function createSupabaseApi(): Api {
       const { data, error } = await sb.rpc('public_slot_status', { day, apt: apt?.trim() || null }); fail(error); return data as SlotStatus;
     },
     async updateRequest(id, input) {
-      let fix = {};
-      if ('assignee_id' in input || 'assignee2_id' in input) {   // 48차: 기사 변경 → 새 기사가 속한 팀을 team_id 로, 팀이 바뀌면 auto_assigned_at 지움(카드 "n팀 · 자동" 표시 정리)
-        const [{ data: cur }, { data: tl }] = await Promise.all([sb.from('requests').select('team_id').eq('id', id).maybeSingle(), sb.from('teams').select('*')]);
-        if (tl) fix = teamPatchFor(input, (cur as { team_id?: string | null } | null)?.team_id, tl as TeamRow[]);
-      }
-      const { error } = await sb.from('requests').update({ ...input, ...fix }).eq('id', id); fail(error);
+      const { error } = await sb.from('requests').update(await withTeamFix(id, input)).eq('id', id); fail(error);
     },
     async listTechs() {
       const { data, error } = await sb.rpc('list_techs'); fail(error); return (data ?? []) as TechRef[];

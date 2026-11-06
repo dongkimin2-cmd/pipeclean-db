@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { Team, TeamRow, TechRef } from '../lib/types';
+import { sameCrew, type Team, type TeamRow, type TechRef } from '../lib/types';
 
 /** 승인된 기사·관리자 목록 (동행 기사 선택용, v18 list_techs). 못 받으면 빈 목록 */
 export function useTechs() {
@@ -25,6 +25,14 @@ export function TeamPicker({ techs, team, onChange, leadLabel = '정 (대표 기
   techs: TechRef[]; team: Team; onChange: (t: Team) => void; leadLabel?: string; subLabel?: string;
   offIds?: Set<string>;   // 그 일정 날짜에 휴가인 기사 — 41차: 목록에서 뺌(이미 지정된 사람만 "· 휴가" 로 남김)
 }) {
+  // 48차: 맨 위 "팀으로 채우기" — 팀을 고르면 정·부가 그 팀 구성으로 채워짐(등록된 팀이 있을 때만). 지금 정·부가 어떤 팀과 똑같으면 그 팀이 선택돼 보임
+  const tms = useTeams();
+  const pickedTeam = tms.teams.find(t => sameCrew(t, { assignee_id: team.lead.id, assignee2_id: team.sub?.id ?? null }))?.id ?? '';
+  const fillTeam = (id: string) => {
+    const t = tms.teams.find(x => x.id === id); if (!t) return;
+    const lead = techs.find(x => x.id === t.lead_id), sub = t.sub_id ? techs.find(x => x.id === t.sub_id) : undefined;
+    onChange({ lead: lead ? { id: lead.id, name: lead.name } : { id: null, name: null }, sub: sub ? { id: sub.id, name: sub.name } : null });
+  };
   const off = (t: TechRef) => offIds?.has(t.id) ? ' · 휴가' : '';
   const isOff = (id: string) => !!offIds?.has(id);
   const picked = [team.lead.id, team.sub?.id].filter((id): id is string => !!id && !!offIds?.has(id)).map(id => techs.find(t => t.id === id)?.name ?? '');
@@ -34,6 +42,11 @@ export function TeamPicker({ techs, team, onChange, leadLabel = '정 (대표 기
   const extra = (id: string | null | undefined, name: string | null | undefined) => id && name && !techs.some(t => t.id === id) ? <option value={id}>{name}</option> : null;
   return (
     <div className="teampick">
+      {tms.teams.length > 0 && <label className="teamfill"><span>팀으로 채우기</span>
+        <select value={pickedTeam} onChange={e => fillTeam(e.target.value)} aria-label="팀 선택">
+          <option value="">직접 선택</option>
+          {tms.teams.map(t => <option key={t.id} value={t.id}>{t.name} — {techs.find(x => x.id === t.lead_id)?.name ?? '정 없음'}{t.sub_id ? ' · ' + (techs.find(x => x.id === t.sub_id)?.name ?? '') : ''}{[t.lead_id, t.sub_id].some(id => id && offIds?.has(id)) ? ' (휴가·휴무)' : ''}</option>)}
+        </select></label>}
       <label><span>{leadLabel}</span>
         <select value={leadId} onChange={e => { const l = pick(e.target.value); onChange({ lead: l, sub: team.sub && team.sub.id === l.id ? null : team.sub }); }} aria-label="정 기사">
           <option value="">선택</option>

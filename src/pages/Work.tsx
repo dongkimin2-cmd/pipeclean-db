@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import Checklist from '../components/Checklist';
 import { DayGrid, MonthNav, addDays } from '../components/DayGrid';
-import { splitMemo, withMemo } from '../components/JobList';
 import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
-import { TIMES } from '../components/RequestFields';
+import { RequestForm } from '../components/RequestForm';
 import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { today } from '../lib/format';
@@ -91,15 +90,6 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
     } catch (e) { toast('실패: ' + (e as Error).message); }
     finally { setBusy(false); }
   }
-  /** 시공 일정·메모 변경 → DB (45차: 캘린더 연동 없음) */
-  async function saveSchedule(r: Request, wish: string, extras: string) {
-    setBusy(true);
-    try {
-      await api.updateRequest(r.id, { wish, extras }); await reload();
-      toast(wish !== r.wish ? '시공 일정을 바꿨습니다' : '메모를 저장했습니다'); setEditing(null);
-    } catch (e) { toast('실패: ' + (e as Error).message); }
-    finally { setBusy(false); }
-  }
 
   return (
     <section className="mywork">
@@ -126,44 +116,13 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
             {r.status === '출동중' && (r.checklist?.post
               ? <button className="btn sm full" onClick={() => onStart(r)}>작업 리포트 작성</button>
               : <button className="btn sm full" onClick={() => setChk({ r, kind: 'post' })}>완료 · 작업 후 체크</button>)}
-            <button className="btn sm ghost" onClick={() => setEditing(editing?.id === r.id ? null : r)}>{editing?.id === r.id ? '수정 취소' : '일정 · 메모 수정'}</button>
+            <button className="btn sm ghost" onClick={() => setEditing(editing?.id === r.id ? null : r)}>{editing?.id === r.id ? '수정 취소' : '수정'}</button>
             <MapLink addr={r.addr} />
             <button className="btn sm ghost" onClick={() => hold(r)}>{admin ? '배정 취소 · 신청 목록으로' : '보류 · 관리자에게 되돌리기'}</button>
           </>} />
-          {editing?.id === r.id && <ScheduleEditor r={r} busy={busy} onSave={(w, x) => saveSchedule(r, w, x)} onCancel={() => setEditing(null)} />}
+          {editing?.id === r.id && <RequestForm key={r.id} target={r} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}   {/* 48차: 신청 목록과 같은 전체 수정 폼(주소·연락처·평형·일정·메모·상태·정부 기사) */}
         </>} />
       {chk && <Checklist kind={chk.kind} addr={chk.r.addr} busy={busy} onDone={done} onCancel={() => !busy && setChk(null)} />}
     </section>
-  );
-}
-
-/** 시공 일정·메모 수정 — 고객과 통화 후 날짜·시간대를 바꾸고, 통화 내용·현장 메모를 남김(항목의 "메모: …" 로 저장돼 카드·시트에 보임) */
-function ScheduleEditor({ r, busy, onSave, onCancel }: { r: Request; busy: boolean; onSave: (wish: string, extras: string) => void; onCancel: () => void }) {
-  const m = /^(\d{4}-\d{2}-\d{2})(?:\s+(.+))?$/.exec(r.wish.trim());
-  const cur = splitMemo(r.extras);
-  const [date, setDate] = useState(m?.[1] ?? today());
-  const [time, setTime] = useState(m?.[2] ?? '');
-  const [memo, setMemo] = useState(cur.memo);
-  const wish = date ? (time ? `${date} ${time}` : date) : '';
-  const extras = withMemo(r.extras, memo);
-  const changed = wish !== r.wish || extras !== r.extras;
-  return (
-    <div className="sizes-editor schedit">
-      <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>고객과 협의한 시공 일정으로 바꾸고, 통화 내용이나 현장 메모를 남깁니다.</div>
-      <div className="two">
-        <div><label>시공 날짜</label><input type="date" value={date} onChange={e => setDate(e.target.value)} aria-label="시공 날짜" /></div>
-        <div><label>시간대</label>
-          <select value={time} onChange={e => setTime(e.target.value)} aria-label="시공 시간대">
-            <option value="">시간 미정</option>{TIMES.map(x => <option key={x} value={x}>{x}</option>)}{time && !TIMES.includes(time) && <option value={time}>{time}</option>}
-          </select></div>
-      </div>
-      <div style={{ marginTop: 8 }}><label>메모 <span style={{ fontWeight: 400 }}>(고객 요청·통화 내용·현장 특이사항, 300자)</span></label>
-        <textarea value={memo} onChange={e => setMemo(e.target.value)} rows={3} maxLength={300} placeholder="예: 고객 요청으로 오후로 변경, 방문 전 전화" aria-label="메모" /></div>
-      <div className="row" style={{ marginTop: 10 }}>
-        <button type="button" className="btn sm ghost" onClick={onCancel} disabled={busy}>취소</button>
-        <span style={{ flex: 1 }} />
-        <button type="button" className="btn sm" onClick={() => wish ? onSave(wish, extras) : undefined} disabled={busy || !date || !changed}>{busy ? '저장 중…' : '저장'}</button>
-      </div>
-    </div>
   );
 }

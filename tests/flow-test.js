@@ -103,11 +103,13 @@ const base = process.argv[2];
   // 월 단위 격자: 찾는 칸·날짜가 이번 달에 없으면 다음 달로 넘겨 찾음(최대 3달), 끝나면 이번 달로 복귀
   const gotoSlot = async () => { for (let i = 0; i < 3 && !(await page.locator('.dslot.has').count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); } };
   const gotoDay = async d => { for (let i = 0; i < 3 && !(await page.locator(`.dday[data-date="${d}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); } };
-  const backToThisWeek = async () => { if (await page.locator('.dnav .linkbtn').count()) { await page.click('.dnav .linkbtn'); await page.waitForTimeout(200); } else if (await page.locator('.dnav .dtag:has-text("다음 달")').count()) { await page.click('.dnav button[aria-label="이전 달"]'); await page.waitForTimeout(200); } };
+  // 48차: "지난 일정" 묶음은 접힌 채 시작 — 검사들은 지난 건 칸도 보므로 격자가 뜰 때마다 펼침
+  const expandPast = async () => { const b = page.locator('button.dgroup.past:not(.open)'); if (await b.count()) { await b.first().click(); await page.waitForTimeout(150); } };
+  const backToThisWeek = async () => { if (await page.locator('.dnav .linkbtn').count()) { await page.click('.dnav .linkbtn'); await page.waitForTimeout(200); } else if (await page.locator('.dnav .dtag:has-text("다음 달")').count()) { await page.click('.dnav button[aria-label="이전 달"]'); await page.waitForTimeout(200); await expandPast(); } await expandPast(); };
   /** 그 날짜의 칸을 열어 세부 카드가 보이게 (달을 넘기면 열린 카드가 닫히므로 다시 엶) */
   const openAt = async d => { await gotoDay(d); if (!(await page.locator('.ddetail .req').count())) { await page.click(`.dday[data-date="${d}"] .dslot.has >> nth=0`); await page.waitForTimeout(250); } };
   const login = async email => { await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(300); await page.click('.home-login'); await page.waitForTimeout(300);
-    await page.fill('input[type=email]', email); await page.fill('input[type=password]', 'secret1'); await page.click('button[type=submit]'); await page.waitForTimeout(500); };
+    await page.fill('input[type=email]', email); await page.fill('input[type=password]', 'secret1'); await page.click('button[type=submit]'); await page.waitForTimeout(500); await expandPast(); };
   const tabs = () => page.locator('nav.tabbar button > span:last-child').allTextContents();
   const toastNow = () => page.textContent('.toast').then(x => x || null);
   const modalText = async () => await page.locator('.modal .sheet p').count() ? (await page.textContent('.modal .sheet p')).replace(/\s+/g, ' ') : null;
@@ -118,7 +120,7 @@ const base = process.argv[2];
   // 1-1. 41차: 기사 화면 = 내 일정 · 완료 목록 (신청 목록 탭 없음 — #/requests 로 가도 내 일정). 관리자가 지정하기 전의 신규 건은 기사에게 보이지 않음(목업: 김성동에게 지정된 출동중 1건 + 완료 1건만)
   out.techTabs = await tabs();
   out.techWorkBefore = { slots: await slotInfo(), note: await page.textContent('.reqsum .note'), api: await page.evaluate(() => window.__mockApi.listRequests().then(L => L.map(r => r.status + ' ' + r.addr.slice(-9)).sort())) };
-  await page.goto(base + '/#/requests'); await page.waitForTimeout(300);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(300); await expandPast();
   out.techNoRequests = { reqstat: await page.locator('.reqstat').count(), mywork: await page.locator('section.mywork').count(), addBtn: await page.locator('button:has-text("신청 추가")').count(), adminActs: await page.locator('.dslot.empty.addable').count(), dateBtn: (await page.locator('button.ddate.act').first().getAttribute('aria-label')).replace(/^\S+ /, '') };   // 42차: 기사 화면의 날짜 박스 = 내 휴가 등록(접수 중지·빈 칸 추가는 관리자만)
   out.techSelfAccept = await page.evaluate(() => window.__mockApi.setRequestStatus('q1', '접수완료', { lead: { id: 'u-kim', name: '김성동' } }).then(() => 'accepted').catch(e => e.message));   // 기사는 신규 건을 스스로 접수할 수 없음(서버 RLS 와 같은 규칙)
 
@@ -139,6 +141,14 @@ const base = process.argv[2];
   out.gridPastHidden = (await page.locator('.dday[data-date]:not(.past)').evaluateAll(ds => ds.map(d => d.dataset.date))).every(d => d >= todayYmd);   // 오늘 이전 날짜 행은 "지난 일정" 묶음(.past, 미완료 건 있는 날만) 안에만
   out.gridHolidayHidden = { holidays: Object.keys(hol).filter(h => h >= todayYmd && h.slice(0, 7) === todayYmd.slice(0, 7)), shownHoliday: out.gridDays.filter(d => hol[d]).length };
   out.gridPast = await page.locator('.dgroup.past').textContent().catch(() => null); out.gridFreeDays = await page.locator('.dday.free').count();
+  // 48차: 지난 일정 묶음은 접힌 채 시작(버튼 "펼치기 ▾", 지난 행 0) → 누르면 펼침(행 > 0, "접기 ▴") → 다시 누르면 접힘 → 검사 계속을 위해 펼쳐 둠
+  await page.goto(base + '/#/settings'); await page.waitForTimeout(300); await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
+  out.pastFold = { btn: await page.textContent('button.dgroup.past'), rows: await page.locator('.dday.past').count(), open: await page.locator('button.dgroup.past.open').count() };
+  await page.click('button.dgroup.past'); await page.waitForTimeout(150);
+  out.pastUnfold = { btn: await page.textContent('button.dgroup.past'), rows: await page.locator('.dday.past').count(), open: await page.locator('button.dgroup.past.open').count() };
+  await page.click('button.dgroup.past'); await page.waitForTimeout(150);
+  out.pastRefold = await page.locator('.dday.past').count();
+  await expandPast();
   await page.click('.dslot.has.st-신규 >> nth=0'); await page.waitForTimeout(250);   // 첫 신규 칸 열기 → 세부 카드
   out.webCard = await page.locator('.req.st-신규').first().evaluate(c => ({ title: c.querySelector('.rname').textContent, hasNameEl: !!c.querySelector('.raddr'), meta: [...c.querySelectorAll('.rmeta')].map(m => m.textContent.replace(/\s+/g, ' ')), wish: c.querySelector('.pill.wish')?.textContent ?? '' }));
   out.cardWishHasDow = /^희망 \d{4}-\d{2}-\d{2}\([일월화수목금토]\) \d{1,2}:\d{2}~\d{1,2}:\d{2}$/.test(out.webCard.wish);   // 카드 희망 일시에 요일 표시
@@ -170,7 +180,7 @@ const base = process.argv[2];
   await page.click('.acceptpanel button:has-text("접수 확정")'); await page.waitForTimeout(400);
   out.selfToast = await toastNow();
   await backToThisWeek();
-  await page.click('nav.tabbar button:has-text("내 일정")'); await page.waitForTimeout(400);
+  await page.click('nav.tabbar button:has-text("내 일정")'); await page.waitForTimeout(400); await expandPast();
   out.adminWork = { hash: page.url().split('#')[1], note: await page.textContent('.reqsum .note'), badge: await page.locator('nav.tabbar button:has-text("내 일정") .badge').textContent().catch(() => null) };
   await openAt(ymd);
   out.adminWork.slots = await page.locator(`.dday[data-date="${ymd}"] .dslot.has`).evaluateAll(bs => bs.map(b => b.querySelector('.t').textContent + ' | ' + b.querySelector('.s').textContent));
@@ -181,7 +191,7 @@ const base = process.argv[2];
   await page.click('.modal .sheet button:has-text("되돌리기")'); await page.waitForTimeout(400);
   out.adminRelease.toast = await toastNow(); out.adminRelease.left = await page.locator('.dslot.has').count(); out.adminRelease.note = await page.textContent('.reqsum .note');
   await backToThisWeek();
-  await page.click('nav.tabbar button:has-text("신청 목록")'); await page.waitForTimeout(300);
+  await page.click('nav.tabbar button:has-text("신청 목록")'); await page.waitForTimeout(300); await expandPast();
   out.newCardsAfterRelease = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.status === '신규').length));
 
   // 3. 기사(김성동) 로그인 → 내 일정(41차: 신청 목록과 같은 날짜 격자, 내게 지정된 접수완료·출동중 건만) → [출동 · 작업 전 체크] 13개 → 출동중 → [완료 · 작업 후 체크] 15개 → 작업 리포트
@@ -204,16 +214,18 @@ const base = process.argv[2];
   out.workCards = await page.locator('.req').count(); out.workPill = await page.textContent('.req >> nth=0 >> .pill'); out.workWishLabel = await page.textContent('.req >> nth=0 >> .pill.wish');
   out.workBtns = await page.locator('.ddetail .req .racts').locator('button, a').allTextContents(); await shot('08-tech-work');
   // 시공 일정 수정 → 격자의 날짜 행·카드 알약 갱신
-  await page.click('.req >> nth=0 >> text=일정 · 메모 수정'); await page.waitForTimeout(200);
+  //  48차: 기사도 신청 목록과 같은 전체 수정 폼(form.narrow — 주소·연락처·평형·일정·메모·상태·정부 기사)
+  await page.click('.req >> nth=0 >> button:has-text("수정")'); await page.waitForTimeout(300);
+  out.workEditForm = { title: await page.textContent('.ddetail form.narrow h3'), fields: await page.locator('.ddetail form.narrow input.dong, .ddetail form.narrow .phonewrap input, .ddetail form.narrow input[type=date], .ddetail form.narrow textarea, .ddetail form.narrow select[aria-label="상태"], .ddetail form.narrow select[aria-label="정 기사"]').count() };   // 제목 "신청 수정" · 입력칸 6
   const editDate = weekday(10);   // 오늘+10일 이후 첫 평일(주말이면 격자 칸이 아니라 묶음에 들어감)
-  await page.fill('.schedit input[aria-label="시공 날짜"]', editDate); await page.fill('.schedit textarea[aria-label="메모"]', '고객 요청으로 오후 변경'); await page.selectOption('.schedit select[aria-label="시공 시간대"]', '15:00~17:00');
-  await page.click('.schedit button:has-text("저장")'); await page.waitForTimeout(400); await openAt(editDate);
+  await page.fill('.ddetail form.narrow input[type=date]', editDate); await page.fill('.ddetail form.narrow textarea', '고객 요청으로 오후 변경'); await page.click('.ddetail form.narrow label.opt:has(input[name=time][value="15:00~17:00"])');
+  await page.click('.ddetail form.narrow button:has-text("저장")'); await page.waitForTimeout(400); await openAt(editDate);
   out.workWishAfterEdit = (await page.textContent('.req >> nth=0 >> .pill.wish')).replace(editDate, 'EDIT-DATE').replace(/\([일월화수목금토]\)/, '(요)'); out.workMovedTo = await page.locator(`.dday[data-date="${editDate}"] .dslot.has`).evaluateAll(bs => bs.map(b => b.querySelector('.t').textContent + ' | ' + b.querySelector('.s').textContent));
   out.workMemoAfterEdit = await page.locator('.req >> nth=0 >> .rmeta').textContent().then(x => x.replace(/\s+/g, ' '));
   // 오늘 건 강조: 일정을 오늘로 바꾸면 오늘 행(.dday.today)의 칸으로 옮겨짐
-  await page.click('.req >> nth=0 >> text=일정 · 메모 수정'); await page.waitForTimeout(200);
+  await page.click('.req >> nth=0 >> button:has-text("수정")'); await page.waitForTimeout(300);
   const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  await page.fill('.schedit input[aria-label="시공 날짜"]', todayStr); await page.click('.schedit button:has-text("저장")'); await page.waitForTimeout(400); await backToThisWeek();
+  await page.fill('.ddetail form.narrow input[type=date]', todayStr); await page.click('.ddetail form.narrow button:has-text("저장")'); await page.waitForTimeout(400); await backToThisWeek();
   if (new Date().getDay() % 6 && !hol[todayStr]) await openAt(todayStr); else if (!(await page.locator('.ddetail .req').count())) { await page.click('.dnoslot.dated >> nth=0'); await page.waitForTimeout(250); }   // 주말·공휴일에 실행하면 오늘 건은 격자 대신 "주말·공휴일 접수" 묶음에 들어감
   out.workTodayRows = await page.locator('.dday.today .dslot.has').count(); out.workTodayBox = await page.textContent('.dday.today .ddate em').catch(() => null); await shot('08-3-work-today');
   out.workToolbar = await page.locator('.toolbar').count(); out.workPlaceholder = await page.getAttribute('.toolbar input.search', 'placeholder');
@@ -264,6 +276,7 @@ const base = process.argv[2];
   out.toastSaved = await page.textContent('.toast').catch(() => null);
   out.hash = page.url().split('#')[1];
   out.recordPrice = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.status === '완료').map(r => [r.addr.slice(-9), r.record?.price ?? null, r.record?.memo ?? ''])));   // 메모 끝에 "할인: 후기 작성 -20,000원" 
+  await expandPast();
   out.workCardsAfter = await page.locator('.dslot.has').count();   // 남은 건 = 목업 출동중 1건
   // 3-0. 41차: 완료 목록 탭 — 내가 정·부로 완료한 건만(방금 완료한 건 + 목업 완료 건). 행을 누르면 세부, 검색(함께 간 기사)·시공 월
   await page.click('nav.tabbar button:has-text("완료 목록")'); await page.waitForTimeout(400);
@@ -283,7 +296,7 @@ const base = process.argv[2];
   await page.evaluate(id => window.__mockApi.deleteRequest(id), otherDone);
   // 3-0-1. 보류 — 내게(부로) 지정된 건을 관리자에게 되돌림 → 내 일정에서 빠짐
   const holdId = await page.evaluate(async d => { const A = window.__mockApi; const r = await A.createRequest({ name: '', phone: '010-6666-0000', addr: '인덕원센트럴자이아파트 808동 808호', wish: d + ' 9:00~11:00', extras: '' }); await A.updateRequest(r.id, { status: '접수완료', assignee_id: 'u-min', assignee_name: '민동기', assignee2_id: 'u-kim', assignee2_name: '김성동' }); return r.id; }, sortDay);
-  await page.click('nav.tabbar button:has-text("내 일정")'); await page.waitForTimeout(400); await openAt(sortDay);
+  await page.click('nav.tabbar button:has-text("내 일정")'); await page.waitForTimeout(400); await expandPast(); await openAt(sortDay);
   out.holdCard = { pill: await page.textContent('.ddetail .req .pill'), btn: await page.locator('.ddetail .req .racts button').last().textContent() };
   await page.locator('.ddetail .req .racts button').last().click(); await page.waitForTimeout(200);
   out.holdConfirm = await modalText();
@@ -311,14 +324,14 @@ const base = process.argv[2];
   out.vacTap.cancelled = { toast: dmask(await toastNow()), left: await myVacs(), myvac: await page.locator('.dday.myvac').count() };
   // 기간 휴가(A~C, 내 정보에서 넣은 것과 같은 모양)의 가운데 날(B)만 취소 → A 와 C 로 나뉨
   await page.evaluate(([a, c]) => window.__mockApi.addVacation({ tech_id: 'u-kim', start_day: a, end_day: c, note: '여행' }), [tvA, tvC]);
-  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await gotoDay(tvB);
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await expandPast(); await gotoDay(tvB);
   out.vacTapRange = { marked: await page.locator('.dday.myvac').count() };
   await page.waitForTimeout(1800);
   await page.click(tvBtn(tvB)); await page.waitForTimeout(200);
   out.vacTapRange.confirm = dmask(await modalText()); await page.click('.modal .sheet .btn.danger'); await page.waitForTimeout(500);
   out.vacTapRange.split = JSON.stringify(await myVacs()) === JSON.stringify([tvA + '~' + tvA, tvC + '~' + tvC]); out.vacTapRange.markedAfter = await page.locator('.dday.myvac').count();
   await page.evaluate(id => Promise.all([window.__mockApi.deleteRequest(id), window.__mockApi.listVacations().then(l => Promise.all(l.map(v => window.__mockApi.removeVacation(v.id))))]), tvJob);
-  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); out.vacTapRange.cleaned = (await myVacs()).length + await page.locator('.dday.myvac').count(); await backToThisWeek();
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await expandPast(); out.vacTapRange.cleaned = (await myVacs()).length + await page.locator('.dday.myvac').count(); await backToThisWeek();
   // 3-1. 기사 내 정보: 출동 중인 건이 남아 있으면 수정 불가 안내
   await page.click('.userchip button:has-text("내 정보")'); await page.waitForTimeout(300);
   out.techMeBusy = await page.textContent('.acct-busy .bk').catch(() => null); out.techMeForm = await page.locator('.acctform').count();
@@ -351,8 +364,22 @@ const base = process.argv[2];
   // 행 목록(상태) + 첫 행을 열어 세부 카드 버튼 확인
   // 칸 목록(상태) + 첫 칸을 열어 세부 카드 버튼 확인 (열린 칸 .on → 그 날 .ddetail 의 버튼)
   const cardInfo = async () => page.locator('.dslot.has').evaluateAll(cs => cs.map(c => { const d = c.classList.contains('on') ? c.closest('.dday').querySelector('.ddetail') : null; return { st: [...c.classList].find(k => k.startsWith('st-')), edit: !!d && [...d.querySelectorAll('.req button,.req a')].map(b => b.textContent.trim()) }; }));
+  await expandPast();
   if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.adminProgressCards = await cardInfo(); await shot('10-admin-requests');
+  // 48차: 펼치기/접기 때 화면이 튀지 않음 — 지난 건 세부 카드가 위에 열린 채 아래 칸을 누르면(위 카드가 접혀 내용이 올라옴) 누른 칸이 화면에서 같은 자리에 남음
+  {
+    const anchor = page.locator('.dday:not(.past) .dslot.has').first();
+    if (await anchor.count() && await page.locator('.dday.past .ddetail').count()) {
+      await anchor.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+      const before = await anchor.evaluate(b => Math.round(b.getBoundingClientRect().top));
+      const detailH = await page.locator('.dday.past .ddetail').evaluate(d => Math.round(d.getBoundingClientRect().height));
+      await anchor.click(); await page.waitForTimeout(400);
+      const after = await anchor.evaluate(b => Math.round(b.getBoundingClientRect().top));
+      out.keepPos = { before, after, moved: Math.abs(after - before) <= 2, closedAboveH: detailH, pastDetailLeft: await page.locator('.dday.past .ddetail').count(), opened: await anchor.evaluate(b => b.classList.contains('on')) };
+      await anchor.click(); await page.waitForTimeout(200);   // 원복(닫기)
+    } else out.keepPos = 'skip';
+  }
   if (await page.locator('.dslot.has.on').count()) { await page.click('.dslot.has.on'); await page.waitForTimeout(150); }
   // 검색 · 단지 · 정렬
   await page.fill('.toolbar input.search', '103동'); await page.waitForTimeout(200); await gotoSlot();
@@ -380,7 +407,7 @@ const base = process.argv[2];
     out.addFormTitle = await page.textContent('h3').catch(() => null);
     await page.click('button:has-text("취소")').catch(() => null); await page.waitForTimeout(200);
   } else {
-    await page.click('.req >> nth=0 >> text=수정'); await page.waitForTimeout(500);
+    await page.click('.req >> nth=0 >> button:has-text("수정")'); await page.waitForTimeout(500);
     out.editTitle = await page.textContent('h3').catch(() => null);
     out.editMemo = await page.inputValue('form.narrow textarea');
   out.editFields = { dong: await page.inputValue('form.narrow input.dong'), ho: await page.inputValue('form.narrow input.ho'), phone: await page.inputValue('form.narrow .phonewrap input'),
@@ -396,15 +423,15 @@ const base = process.argv[2];
   const oddD = new Date(Date.now() + 86400000 * 30); while (oddD.getDay() === 0 || oddD.getDay() === 6 || hol[fmt(oddD)]) oddD.setDate(oddD.getDate() + 1);   // 평일(공휴일 제외) — 주말이면 격자 칸이 아니라 묶음에 들어감
   const oddDate = fmt(oddD);
   await page.evaluate(async w => { await window.__mockApi.createRequest({ name: '', phone: '010-7777-1234', addr: '인덕원센트럴자이 106동 707', wish: w + ' 9:00~11:00', extras: '평형·가격: 25평형(300,000원)' }); }, oddDate);
-  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500);
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await expandPast();
   await page.fill('.toolbar input.search', '106동'); await page.waitForTimeout(200); await gotoSlot();
   await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250);
-  await page.click('.req >> nth=0 >> text=수정'); await page.waitForTimeout(500);
+  await page.click('.req >> nth=0 >> button:has-text("수정")'); await page.waitForTimeout(500);
   out.oddEdit = { apt: await page.locator('form.narrow .aptsel').count() ? await page.inputValue('form.narrow .aptsel') : await page.textContent('form.narrow .prefix-line'), dong: await page.inputValue('form.narrow input.dong'), ho: await page.inputValue('form.narrow input.ho'),
     size: await page.inputValue('form.narrow input[name=size]:checked').catch(() => null), legacy: await page.locator('form.narrow .warn').count() };
   await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(500);
   out.oddEditToast = await page.textContent('.toast').catch(() => null);
-  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await gotoSlot();
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await expandPast(); await gotoSlot();
   out.oddEditSaved = (await page.locator('.dslot.has[aria-label*="106동"]').first().getAttribute('aria-label').catch(() => null));
   await page.fill('.toolbar input.search', ''); await page.waitForTimeout(200); await backToThisWeek();
   // 28차: 관리자 수동 추가 — "직접 입력"(미등록 주택) + 담당 기사 정 지정 → 저장 때 접수완료로 배정
@@ -883,7 +910,7 @@ const base = process.argv[2];
   out.slotCardAllDay = { toast: cmask(await toastNow()), rows: await page.evaluate(d => window.__mockApi.listClosedDays().then(l => l.filter(c => c.day === d).map(c => (c.apt || '전체') + '|' + c.slot)), slotYmd) };
   await page.click(`.closedlist .tech.closed[data-day="${slotYmd}"][data-slot=""] button:has-text("다시 받기")`); await page.waitForTimeout(200); await page.click('.modal .sheet button:has-text("다시 받기")'); await page.waitForTimeout(400);
   out.slotCleanup = await page.evaluate(d => window.__mockApi.listClosedDays().then(l => l.filter(c => c.day === d).length), slotYmd);
-  await page.goto(base + '/#/requests'); await page.waitForTimeout(500);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(500); await expandPast();
   out.techDateBtn = null;   // 기사 화면은 아래 10단계 뒤에 별도 확인 없음(관리자 전용 prop) — 코드에서 admin 조건
   await backToThisWeek();
   out.closedStatus = await page.evaluate(d => window.__mockApi.getSlotStatus(d).then(s => s.closed), closedYmd);
@@ -910,7 +937,7 @@ const base = process.argv[2];
   await page.click('.apply-head .linkbtn'); await page.waitForTimeout(300);   // ‹ → 1단계로 (같은 해시로 goto 하면 SPA 가 안 움직임)
   await page.selectOption('select.aptsel', '인덕원센트럴자이아파트'); await page.waitForTimeout(200);
   out.applySizesMainApt = await page.locator('fieldset.opts').nth(0).locator('.opt').count();
-  await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(400); await expandPast();
   out.gridNav = { count: await page.locator('.dnav').count(), prevDisabled: await page.locator('.dnav button[aria-label="이전 달"]').isDisabled(), pager: await page.locator('.pager').count() };   // 20차: 페이지 대신 달 단위 넘기기
   await page.fill('.toolbar input.search', '없는검색어zzz'); await page.waitForTimeout(200);
   out.gridEmpty = { note: await page.textContent('.reqsum .note'), slots: await page.locator('.dslot.has').count(), days: await page.locator('.dday.free').count() }; await page.fill('.toolbar input.search', '');
@@ -922,7 +949,7 @@ const base = process.argv[2];
   const stackNew = await page.evaluate(async w => { const r = await window.__mockApi.createRequest({ name: '', phone: '010-3333-4444', addr: '인덕원센트럴자이아파트 501동 902호', wish: w, extras: '평형·가격: 25평형(300,000원)' });
     await window.__mockApi.updateRequest(r.id, { status: '접수완료', assignee_id: 'u-kim', assignee_name: '김성동', assignee2_id: 'u-min', assignee2_name: '민동기' }); return r.id; }, firstReq.wish);
   await page.evaluate(id => window.__mockApi.updateRequest(id, { status: '접수완료', assignee_id: 'u-admin', assignee_name: '관리자', assignee2_id: null, assignee2_name: null }), firstReq.id);
-  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500);
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await expandPast();
   out.stackCell = { legacy: await page.locator('.dslot.has.group, .dslot.has.clash, .dclash, .dhint.clash').count(), capacity: await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => s.capacity), [firstReq.wish.slice(0, 10), '인덕원센트럴자이아파트']),
     cell: await page.locator(`.dslot.has[data-id="${stackNew}"]`).locator('xpath=..').locator('.dslot.has').evaluateAll(bs => bs.map(b => (b.dataset.team ?? '-') + '|' + (b.querySelector('.tm')?.textContent ?? '') + '|' + b.getAttribute('aria-label'))) };   // ["1팀|1팀|… 501동 902호 접수완료 1팀", "2팀|2팀|…"]
   await page.click(`.dslot.has[data-id="${stackNew}"]`); await page.waitForTimeout(250);
@@ -934,13 +961,22 @@ const base = process.argv[2];
   // 48차 ②: 팀 표시는 "지정된 기사가 속한 팀" 기준 — 자동 배정(2팀 · 자동)된 건의 기사를 1팀 사람으로 바꾸면 "1팀"(자동 아님), 어느 팀에도 없는 기사로 바꾸면 팀 표시 없음. 카드에 "수정 시각"
   const team2 = await page.evaluate(() => window.__mockApi.listTeams().then(l => l.find(t => t.name === '2팀').id));
   await page.evaluate(([id, t2]) => window.__mockApi.updateRequest(id, { assignee_id: 'u-admin', assignee_name: '관리자', assignee2_id: null, assignee2_name: null }).then(() => window.__mockApi.updateRequest(id, { team_id: t2, auto_assigned_at: new Date().toISOString(), submitted_at: new Date(Date.now() - 7200000).toISOString() })), [stackNew, team2]);   // 자동 배정처럼(2팀·자동), 신청은 2시간 전으로
-  const openStack = async () => { await page.click('button:has-text("새로고침")'); await page.waitForTimeout(400); if (!(await page.locator(`.dslot.has[data-id="${stackNew}"].on`).count())) { await page.click(`.dslot.has[data-id="${stackNew}"]`); await page.waitForTimeout(250); } };
+  const openStack = async () => { await page.click('button:has-text("새로고침")'); await page.waitForTimeout(400); await expandPast(); if (!(await page.locator(`.dslot.has[data-id="${stackNew}"].on`).count())) { await page.click(`.dslot.has[data-id="${stackNew}"]`); await page.waitForTimeout(250); } };
   await openStack();
   out.teamFollow0 = { pill: await page.locator('.ddetail .pill.team').textContent().catch(() => null), slot: await page.getAttribute(`.dslot.has[data-id="${stackNew}"]`, 'data-team'), when: await page.textContent('.ddetail .rwhen') };   // "2팀 · 자동" · 신청 + 수정
-  await page.evaluate(id => window.__mockApi.updateRequest(id, { assignee_id: 'u-min', assignee_name: '민동기', assignee2_id: null, assignee2_name: null }), stackNew);   // 기사 변경 → 민동기(1팀 부)
-  await openStack();
-  out.teamFollow1 = { pill: await page.locator('.ddetail .pill.team').textContent().catch(() => null), slot: await page.getAttribute(`.dslot.has[data-id="${stackNew}"]`, 'data-team'), mock: await page.evaluate(id => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.id === id); return { team: r.team_id ? 'set' : null, auto: r.auto_assigned_at }; }), stackNew) };   // "1팀"(자동 없음) · team_id 1팀 · auto null
+  // 48차 ③: 기사 변경 패널 맨 위 "팀으로 채우기" — 1팀 고르면 정·부가 김성동·민동기로 채워짐. 저장 → "1팀"(자동 없음). 한 명만 팀 소속(민동기만)이면 팀 표시 없음
+  await page.click('.ddetail .racts button:has-text("기사 변경")'); await page.waitForTimeout(250);
+  out.teamFillOpts = await page.locator('.acceptpanel select[aria-label="팀 선택"] option').allTextContents();   // ["직접 선택", "1팀 — 김성동 · 민동기", "2팀 — 관리자B"]
+  out.teamFillBefore = await page.locator('.acceptpanel select[aria-label="팀 선택"]').inputValue() === team2;   // 지금 정=관리자 → 2팀 선택돼 보임
   const team1 = await page.evaluate(() => window.__mockApi.listTeams().then(l => l.find(t => t.name === '1팀').id));
+  await page.selectOption('.acceptpanel select[aria-label="팀 선택"]', team1); await page.waitForTimeout(150);
+  out.teamFillPicked = { lead: await page.locator('.acceptpanel select[aria-label="정 기사"]').inputValue(), sub: await page.locator('.acceptpanel select[aria-label="부 기사"]').inputValue() };   // u-kim · u-min
+  await page.click('.acceptpanel button:has-text("기사 변경 저장")'); await page.waitForTimeout(500);
+  await openStack();
+  out.teamFollow1 = { pill: await page.locator('.ddetail .pill.team').textContent().catch(() => null), slot: await page.getAttribute(`.dslot.has[data-id="${stackNew}"]`, 'data-team'), mock: await page.evaluate(id => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.id === id); return { lead: r.assignee_name, sub: r.assignee2_name, team: r.team_id ? 'set' : null, auto: r.auto_assigned_at }; }), stackNew) };   // "1팀"(자동 없음) · 김성동·민동기 · team_id 1팀 · auto null
+  await page.evaluate(id => window.__mockApi.updateRequest(id, { assignee_id: 'u-min', assignee_name: '민동기', assignee2_id: null, assignee2_name: null }), stackNew);   // 민동기 혼자 → 1팀 구성과 다름
+  await openStack();
+  out.teamFollow1b = { pill: await page.locator('.ddetail .pill.team').count(), slot: await page.getAttribute(`.dslot.has[data-id="${stackNew}"]`, 'data-team'), mockTeam: await page.evaluate(id => window.__mockApi.listRequests().then(L => L.find(x => x.id === id).team_id), stackNew) };   // 팀 표시 없음 · team_id null
   await page.evaluate(t1 => window.__mockApi.setTeam(t1, { sub_id: null }), team1);   // 민동기를 1팀에서 뺌 → 어느 팀에도 없음
   await openStack();
   out.teamFollow2 = { pill: await page.locator('.ddetail .pill.team').count(), slot: await page.getAttribute(`.dslot.has[data-id="${stackNew}"]`, 'data-team'), hasteam: await page.locator(`.dslot.has[data-id="${stackNew}"].hasteam`).count() };   // 팀 표시 없음
@@ -948,7 +984,7 @@ const base = process.argv[2];
   await page.evaluate(([id, r]) => window.__mockApi.updateRequest(id, { status: r.status, assignee_id: r.assignee_id, assignee_name: r.assignee_name, assignee2_id: r.assignee2_id ?? null, assignee2_name: r.assignee2_name ?? null }), [firstReq.id, firstReq]);
   await page.evaluate(id => window.__mockApi.deleteRequest(id), stackNew);
   await page.evaluate(() => window.__mockApi.listTeams().then(async l => { for (const t of l) await window.__mockApi.deleteTeam(t.id); }));
-  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(400);
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(400); await expandPast();
   out.stackAfter = { cells2: await page.locator('.dcell:has(.dslot.has:nth-child(2))').count(), teams: await page.evaluate(() => window.__mockApi.listTeams().then(l => l.length)) };
   // 9-2. 홍보물 QR 꼬리표: #/apply?src=elevator 로 접수하면 항목에 "홍보: elevator"
   await page.goto(base + '/#/apply?src=elevator!'); await page.waitForTimeout(600);
@@ -963,7 +999,7 @@ const base = process.argv[2];
   await page.click(`.datestrip .day[aria-label="${ymd}"]`); await page.waitForTimeout(400);
   await page.click('.opt:has-text("9:00~11:00")'); await page.click('button[type=submit]'); await page.waitForTimeout(300); await page.click('button[type=submit]'); await page.waitForTimeout(400);   // 12~14·15~17 은 앞에서 접수됨
   out.promoDone = await page.textContent('.apply-done h2').catch(() => null);
-  await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(400); await expandPast();
   await page.fill('.toolbar input.search', '홍보: elevator'); await page.waitForTimeout(200); await gotoSlot();
   if (await page.locator('.dslot.has').count()) { await page.click('.dslot.has >> nth=0'); await page.waitForTimeout(250); }
   out.promoCard = { cards: await page.locator('.dslot.has').count(), extras: await page.locator('.req .rmeta:has-text("홍보")').first().textContent().catch(() => null) };
@@ -1041,10 +1077,10 @@ const base = process.argv[2];
   await page.fill('.unitwrap input.dong', '501'); await page.fill('.unitwrap input.ho', '108'); await page.type('.phonewrap input', '45450008'); await page.click('.opt:has-text("30평형")'); await page.click('button[type=submit]'); await page.waitForTimeout(400);
   await page.fill('input[type=date]', D); await page.waitForTimeout(500);   // D 는 4주 칩 밖 — 달력 입력으로
   out.noTeamApply = { msg: await page.textContent('.slot-closed').catch(() => null), disabled: await page.locator('input[name=time]:disabled').count() };   // 하루 마감 문구 + 시간대 3개 비활성
-  await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(400); await expandPast();
   const held = await page.evaluate(([d]) => window.__mockApi.createRequest({ name: '', phone: '010-4545-0006', addr: '테스트아파트 501동 106호', wish: d + ' 15:00~17:00', extras: '평형·가격: 30평형 수도+난방배관(350,000원)' }).then(r => r.id), [D]);
   out.manualStaysNew = await row(held);   // 관리자 수동 추가는 자동 배정하지 않음 → 신규
-  await page.goto(base + '/#/requests'); await page.waitForTimeout(500); await gotoDay(D);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(500); await expandPast(); await gotoDay(D);
   out.teamPills = await page.locator(`.dday[data-date="${D}"] .dslot.has`).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));
   await page.click(`.dday[data-date="${D}"] .dslot.has[aria-label*="106호"]`); await page.waitForTimeout(250);
   out.autoBtn = await page.locator('.ddetail .racts button.auto').count();
@@ -1075,6 +1111,17 @@ const base = process.argv[2];
   await page.goto(base + '/#/techs'); await page.waitForTimeout(500);
   const kimRow47 = page.locator('.techlist .tech:has-text("김성동")');
   out.woffBtn = await kimRow47.locator('button.vacbtn').textContent();   // "휴가·휴무"
+  // 48차: 기사 카드 정산 기간(전달 30일~이달 29일) 완료 건수 + "지난 기간" 12개 목록(숫자만)
+  {
+    const mockDone = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.status === '완료' && (r.assignee_id === 'u-kim' || r.assignee2_id === 'u-kim')).map(r => r.record?.work_date || (r.completed_at || '').slice(0, 10))));
+    const line = await kimRow47.locator('.tsettle').textContent();
+    const m = /정산 (\d+)\/(\d+)~(\d+)\/(\d+) · 완료 (\d+)건/.exec(line);
+    const inPeriod = (d, y) => { const s = `${y}-${String(m[1]).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`, e = `${y}-${String(m[3]).padStart(2, '0')}-${String(m[4]).padStart(2, '0')}`; return d >= (s > e ? s.replace(String(y), String(y - 1)) : s) && d <= e; };
+    const y = new Date().getFullYear(), expect = mockDone.filter(d => inPeriod(d, y)).length;
+    await kimRow47.locator('.tsettle .linkbtn').click(); await page.waitForTimeout(200);
+    out.settle = { endDay: m && m[4], startDay: m && m[2], count: m && Number(m[5]), expect, match: !!m && Number(m[5]) === expect, pastRows: await kimRow47.locator('.tsettle-list span').count(), pastFirst: await kimRow47.locator('.tsettle-list span').first().textContent(), btn: await kimRow47.locator('.tsettle .linkbtn').textContent() };   // 29일 끝 · 30일 시작 · 12개
+    await kimRow47.locator('.tsettle .linkbtn').click(); await page.waitForTimeout(150);
+  }
   await kimRow47.locator('button.vacbtn').click(); await page.waitForTimeout(300);
   out.woffEditor = { box: await page.locator('.vacbox .woffedit').count(), dows: await page.locator('.woffform select[aria-label="휴무 요일"] option').allTextContents(), slots: await page.locator('.woffform select[aria-label="휴무 시간대"] option').allTextContents(), empty: await page.locator('.woffedit .note').last().textContent() };
   await page.selectOption('.woffform select[aria-label="휴무 요일"]', '5'); await page.selectOption('.woffform select[aria-label="휴무 시간대"]', '15:00~17:00'); await page.fill('.woffform input[aria-label="휴무 메모"]', '학원');
@@ -1109,7 +1156,7 @@ const base = process.argv[2];
   out.woffApplyMsg = await page.textContent('.slot-closed').catch(() => null);
   await shot('16-apply-weekly-off-slot');
   // 신청 목록 격자: 수요일 행 한 줄 "요일 휴무 관리자, 민동기 · 전체 단지 접수 불가" · 금요일 행 "15~17시 휴무 관리자, 김성동 · 15~17시 접수 불가(기사 부족)"
-  await page.evaluate(() => window.__mockLogin('admin')); await page.goto(base + '/#/requests'); await page.waitForTimeout(600);
+  await page.evaluate(() => window.__mockLogin('admin')); await page.goto(base + '/#/requests'); await page.waitForTimeout(600); await expandPast();
   for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${WED}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
   out.woffGrid = { wed: await page.locator(`.dday[data-date="${WED}"] .dvac`).last().evaluate(e => e.className + '|' + e.textContent).catch(() => null), fri: await page.locator(`.dday[data-date="${FRI}"] .dvac`).last().evaluate(e => e.className + '|' + e.textContent).catch(() => null) };
   await shot('17-requests-weekly-off');
@@ -1121,7 +1168,7 @@ const base = process.argv[2];
   out.woffAuto = typeof w47b === 'string' && w47b.startsWith('ERR') ? w47b : { ...(await row(w47b)), teamName: await page.evaluate(id => window.__mockApi.listRequests().then(l => l.find(r => r.id === id)).then(r => window.__mockApi.listTeams().then(t => t.find(x => x.id === r.team_id)?.name ?? null)), w47b) };   // 2팀 · 관리자
   await page.evaluate(() => window.__mockApi.addTeam({ name: '3팀', lead_id: 'u-min', sub_id: null }).catch(() => null));   // 민동기는 1팀 → 거절(무시)
   out.woffWhy = await page.evaluate(([f]) => window.__mockApi.autoAssign(f).then(r => r.reason ?? r), [w47]);   // 이미 접수된 건(금 9~11, 팀 없을 때 신규) → 1팀 배정
-  await page.goto(base + '/#/requests'); await page.waitForTimeout(600);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(600); await expandPast();
   for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${FRI}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
   await page.click(`.dday[data-date="${FRI}"] .dslot.has:has-text("15~17")`).catch(() => page.click(`.dday[data-date="${FRI}"] .dslot.has >> nth=-1`)); await page.waitForTimeout(300);
   await page.click('.ddetail .racts button:has-text("기사 변경")'); await page.waitForTimeout(250);
@@ -1156,7 +1203,7 @@ const base = process.argv[2];
   out.addrEditSaved = { toast: await toastNow(), closed: await page.locator('.recedit').count() === 0, rowHasNew: await page.locator(`table.donetbl tbody tr:has-text("${fixedAddr}")`).count(),
     mock: await page.evaluate(id => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.id === id); return { addr: r.addr, status: r.status, price: r.record.price }; }), addrEditId.id) };
   await page.evaluate(([id, a]) => window.__mockApi.updateRequest(id, { addr: a }), [addrEditId.id, addrEditId.addr]);   // 원복
-  await page.goto(base + '/#/requests'); await page.waitForTimeout(400);
+  await page.goto(base + '/#/requests'); await page.waitForTimeout(400); await expandPast();
   // 10. 로그아웃 → 홈 단지 카드(평형 등록된 단지만 활성) → 기사 가입 화면: Gmail 고정
   await page.click('.userchip button:has-text("로그아웃")'); await page.waitForTimeout(400);
   out.homeCards = await page.locator('.apt-card').evaluateAll(cs => cs.map(c => ({ name: c.querySelector('.an').textContent, sub: c.querySelector('.as').textContent, off: c.disabled })));
