@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Apartment, ApartmentPublic, Api, AutoAssignResult, ClosedDay, Profile, Request, SlotStatus, TeamRow, TechRef, Vacation, WeeklyOff } from '../lib/types';
+import { teamPatchFor, type Apartment, type ApartmentPublic, type Api, type AutoAssignResult, type ClosedDay, type Profile, type Request, type SlotStatus, type TeamRow, type TechRef, type Vacation, type WeeklyOff } from '../lib/types';
 import { authStorage } from '../lib/authStorage';
 
 export function createSupabaseApi(): Api {
@@ -118,7 +118,12 @@ export function createSupabaseApi(): Api {
       const { data, error } = await sb.rpc('public_slot_status', { day, apt: apt?.trim() || null }); fail(error); return data as SlotStatus;
     },
     async updateRequest(id, input) {
-      const { error } = await sb.from('requests').update(input).eq('id', id); fail(error);
+      let fix = {};
+      if ('assignee_id' in input || 'assignee2_id' in input) {   // 48차: 기사 변경 → 새 기사가 속한 팀을 team_id 로, 팀이 바뀌면 auto_assigned_at 지움(카드 "n팀 · 자동" 표시 정리)
+        const [{ data: cur }, { data: tl }] = await Promise.all([sb.from('requests').select('team_id').eq('id', id).maybeSingle(), sb.from('teams').select('*')]);
+        if (tl) fix = teamPatchFor(input, (cur as { team_id?: string | null } | null)?.team_id, tl as TeamRow[]);
+      }
+      const { error } = await sb.from('requests').update({ ...input, ...fix }).eq('id', id); fail(error);
     },
     async listTechs() {
       const { data, error } = await sb.rpc('list_techs'); fail(error); return (data ?? []) as TechRef[];

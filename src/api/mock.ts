@@ -3,7 +3,7 @@
  *  - 이메일에 'admin' 이 들어가면 관리자, 'pending' 이 들어가면 승인 대기 상태로 로그인됨. Google 버튼은 기사(김성동)
  *  - 데이터는 메모리에만 있으며 새로고침하면 초기화됨
  */
-import { EMPTY_APT_INFO, crewShort, onVacation, teamOrderFor, weeklyOffOn, type Apartment, type Api, type AutoAssignResult, type Profile, type Request, type SizeOption, type TeamRow, type Vacation, type WeeklyOff } from '../lib/types';
+import { EMPTY_APT_INFO, crewShort, onVacation, teamOrderFor, teamPatchFor, weeklyOffOn, type Apartment, type Api, type AutoAssignResult, type Profile, type Request, type SizeOption, type TeamRow, type Vacation, type WeeklyOff } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 // 목업 접수 중지일(v15) — 처음엔 없음, 설정 탭에서 추가
@@ -183,7 +183,10 @@ export function createMockApi(): Api {
       const noTeamDay = !closed && !sameDay && !shortDay && no_team.length === 3;
       return delay({ closed: closed ?? (sameDay ? '접수는 2일 후 날짜부터 가능합니다 — 다른 날짜를 선택해 주세요' : shortDay || noTeamDay ? '이 날은 마감되었습니다 — 다른 날짜를 선택해 주세요' : null), capacity: Math.max(1, teams.length), slots, short_staff: shortDay, same_day: sameDay, closed_slots, no_team, no_team_day: noTeamDay });   // v26(48차): capacity = 팀 수
     },
-    async updateRequest(id, input) { requests = requests.map(r => r.id === id ? { ...r, ...input, updated_at: now() } : r); emitReq(); },
+    async updateRequest(id, input) {
+      const fix = ('assignee_id' in input || 'assignee2_id' in input) ? teamPatchFor(input, requests.find(r => r.id === id)?.team_id, teams) : {};   // 48차: 기사 변경 → 팀 표시 보정
+      requests = requests.map(r => r.id === id ? { ...r, ...input, ...fix, updated_at: now() } : r); emitReq();
+    },
     async deleteRequest(id) { requests = requests.map(r => r.id === id ? { ...r, deleted_at: now() } : r); emitReq(); },
 
     async listApartments() { return delay(apartments.filter(a => a.active).map(a => ({ name: a.name, sizes: a.sizes }))); },

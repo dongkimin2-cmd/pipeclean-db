@@ -931,6 +931,20 @@ const base = process.argv[2];
   out.stackOpen2 = { details: await page.locator('.ddetail').count(), onIds: await page.locator('.dslot.has.on').evaluateAll(bs => bs.map(b => b.dataset.id)), secondIsFirst: (await page.locator('.dslot.has.on').first().getAttribute('data-id')) === firstReq.id };
   await page.click(`.dslot.has[data-id="${firstReq.id}"]`); await page.waitForTimeout(200);
   out.stackClosed = await page.locator('.ddetail').count();
+  // 48차 ②: 팀 표시는 "지정된 기사가 속한 팀" 기준 — 자동 배정(2팀 · 자동)된 건의 기사를 1팀 사람으로 바꾸면 "1팀"(자동 아님), 어느 팀에도 없는 기사로 바꾸면 팀 표시 없음. 카드에 "수정 시각"
+  const team2 = await page.evaluate(() => window.__mockApi.listTeams().then(l => l.find(t => t.name === '2팀').id));
+  await page.evaluate(([id, t2]) => window.__mockApi.updateRequest(id, { assignee_id: 'u-admin', assignee_name: '관리자', assignee2_id: null, assignee2_name: null }).then(() => window.__mockApi.updateRequest(id, { team_id: t2, auto_assigned_at: new Date().toISOString(), submitted_at: new Date(Date.now() - 7200000).toISOString() })), [stackNew, team2]);   // 자동 배정처럼(2팀·자동), 신청은 2시간 전으로
+  const openStack = async () => { await page.click('button:has-text("새로고침")'); await page.waitForTimeout(400); if (!(await page.locator(`.dslot.has[data-id="${stackNew}"].on`).count())) { await page.click(`.dslot.has[data-id="${stackNew}"]`); await page.waitForTimeout(250); } };
+  await openStack();
+  out.teamFollow0 = { pill: await page.locator('.ddetail .pill.team').textContent().catch(() => null), slot: await page.getAttribute(`.dslot.has[data-id="${stackNew}"]`, 'data-team'), when: await page.textContent('.ddetail .rwhen') };   // "2팀 · 자동" · 신청 + 수정
+  await page.evaluate(id => window.__mockApi.updateRequest(id, { assignee_id: 'u-min', assignee_name: '민동기', assignee2_id: null, assignee2_name: null }), stackNew);   // 기사 변경 → 민동기(1팀 부)
+  await openStack();
+  out.teamFollow1 = { pill: await page.locator('.ddetail .pill.team').textContent().catch(() => null), slot: await page.getAttribute(`.dslot.has[data-id="${stackNew}"]`, 'data-team'), mock: await page.evaluate(id => window.__mockApi.listRequests().then(L => { const r = L.find(x => x.id === id); return { team: r.team_id ? 'set' : null, auto: r.auto_assigned_at }; }), stackNew) };   // "1팀"(자동 없음) · team_id 1팀 · auto null
+  const team1 = await page.evaluate(() => window.__mockApi.listTeams().then(l => l.find(t => t.name === '1팀').id));
+  await page.evaluate(t1 => window.__mockApi.setTeam(t1, { sub_id: null }), team1);   // 민동기를 1팀에서 뺌 → 어느 팀에도 없음
+  await openStack();
+  out.teamFollow2 = { pill: await page.locator('.ddetail .pill.team').count(), slot: await page.getAttribute(`.dslot.has[data-id="${stackNew}"]`, 'data-team'), hasteam: await page.locator(`.dslot.has[data-id="${stackNew}"].hasteam`).count() };   // 팀 표시 없음
+  await page.click(`.dslot.has[data-id="${stackNew}"]`); await page.waitForTimeout(200);
   await page.evaluate(([id, r]) => window.__mockApi.updateRequest(id, { status: r.status, assignee_id: r.assignee_id, assignee_name: r.assignee_name, assignee2_id: r.assignee2_id ?? null, assignee2_name: r.assignee2_name ?? null }), [firstReq.id, firstReq]);
   await page.evaluate(id => window.__mockApi.deleteRequest(id), stackNew);
   await page.evaluate(() => window.__mockApi.listTeams().then(async l => { for (const t of l) await window.__mockApi.deleteTeam(t.id); }));

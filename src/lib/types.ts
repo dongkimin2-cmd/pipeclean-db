@@ -52,9 +52,18 @@ export const teamLabel = (r: { assignee_name: string | null; assignee2_name?: st
 export interface TeamRow { id: string; name: string; lead_id: string | null; sub_id: string | null; sort: number; created_at: string }
 /** 신청 건의 팀 — 자동 배정은 team_id, 수동 지정은 정 기사(또는 부)가 들어 있는 팀. 없으면 null */
 export const teamOfRequest = (r: { team_id?: string | null; assignee_id: string | null; assignee2_id?: string | null }, teams: TeamRow[]) =>
-  (r.team_id && teams.find(t => t.id === r.team_id))
-  || (r.assignee_id && teams.find(t => t.lead_id === r.assignee_id || t.sub_id === r.assignee_id))
-  || (r.assignee2_id && teams.find(t => t.lead_id === r.assignee2_id || t.sub_id === r.assignee2_id)) || null;
+  // 48차: 지정된 기사가 있으면 **그 기사가 속한 팀**이 기준 — team_id(자동 배정 때 적힌 팀)는 기사가 없을 때만 봄.
+  //  기사를 팀 밖 사람으로 바꾸면 팀 표시가 없어짐(예전엔 team_id 가 남아 1팀으로 보였음)
+  (r.assignee_id && teams.find(t => t.lead_id === r.assignee_id || t.sub_id === r.assignee_id))
+  || (r.assignee2_id && teams.find(t => t.lead_id === r.assignee2_id || t.sub_id === r.assignee2_id))
+  || (!r.assignee_id && !r.assignee2_id && r.team_id && teams.find(t => t.id === r.team_id)) || null;
+/** 카드의 "· 자동" 표시 — 자동 배정된 그 팀이 아직 그대로일 때만(기사를 바꾸면 사라짐) */
+export const isAutoTeam = (r: { team_id?: string | null; auto_assigned_at?: string | null }, team: TeamRow | null | undefined) => !!team && !!r.auto_assigned_at && r.team_id === team.id;
+/** 기사 변경 patch 에 팀 정보 보정(48차): 새 정·부 기사가 속한 팀을 team_id 로, 팀이 바뀌었거나 없으면 auto_assigned_at 지움 */
+export const teamPatchFor = (patch: { assignee_id?: string | null; assignee2_id?: string | null }, prevTeamId: string | null | undefined, teams: TeamRow[]) => {
+  const t = teamOfRequest({ team_id: null, assignee_id: patch.assignee_id ?? null, assignee2_id: patch.assignee2_id ?? null }, teams);
+  return { team_id: t?.id ?? null, ...(t && t.id === (prevTeamId ?? null) ? {} : { auto_assigned_at: null }) };
+};
 /** 단지의 팀 순서 — team_priority 에 있는 팀 먼저(그 순서), 나머지는 sort 순 (서버 auto_assign_request 와 같은 순서) */
 export const teamOrderFor = (teams: TeamRow[], priority: string[] | null | undefined) => {
   const p = priority ?? [];
