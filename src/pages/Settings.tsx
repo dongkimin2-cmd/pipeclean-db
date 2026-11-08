@@ -8,7 +8,7 @@ import { fmtWish, today } from '../lib/format';
 import { useTechs, useTeams } from '../components/TeamPicker';
 import { blockedDays, fmtDays, useVacations } from '../components/Vacations';
 import { qrPngDataUrl, qrSvg } from '../lib/qr';
-import { EMPTY_APT_INFO, HEATINGS, sizeLabels, teamOrderFor, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption, type TeamRow } from '../lib/types';
+import { EMPTY_APT_INFO, HEATINGS, sizeLabels, teamExcludedFor, teamOrderFor, type Apartment, type ApartmentInfo, type ClosedDay, type SizeOption, type TeamRow } from '../lib/types';
 import { useUi } from '../lib/ui';
 
 /** 관리자: 단지(아파트) 목록·단지별 평형·가격 관리 + 접수 중지일 (41차: 단지별 담당 기사 지정은 없앰 — 기사 지정은 신청 목록에서 건마다)
@@ -97,7 +97,7 @@ export default function Settings() {
                 <div className="tname">{a.name}</div>
                 <div className="note" style={{ marginTop: 2 }}>{a.active ? '접수 중' : '접수 중지'}{!a.sizes.length && ' · 평형·가격 미등록(접수 불가)'}</div>
                 <div className="note aptmeta">{aptMeta(a)}</div>
-                {tms.teams.length > 0 && <div className="note aptteams">팀 우선순위 {teamOrderFor(tms.teams, a.team_priority).map(t => t.name).join(' → ')}{!(a.team_priority ?? []).length && ' (기본 순서 — 단지 정보에서 바꿀 수 있음)'}</div>}
+                {tms.teams.length > 0 && <div className="note aptteams">{teamsLine(a, tms.teams)}</div>}
               </div>
               <div className="acts">
               <button className={'btn sm ghost qrbtn' + (qrId === a.id ? ' on' : '')} onClick={() => { setQrId(qrId === a.id ? null : a.id); setInfoId(null); setOpenId(null); }} aria-expanded={qrId === a.id}>{qrId === a.id ? '닫기' : 'QR·링크'}</button>
@@ -233,17 +233,28 @@ function AptInfoFields({ v, onChange }: { v: ApartmentInfo; onChange: (v: Apartm
   );
 }
 
-/** 기존 단지의 정보 수정 (+ 45차: 팀 우선순위 — 자동 배정이 이 순서로 팀을 고름) */
+/** 단지 행의 팀 한 줄(45차 우선순위 + 50차 배정 제외) */
+function teamsLine(a: Apartment, teams: TeamRow[]) {
+  const on = teamOrderFor(teams, a.team_priority).filter(t => !teamExcludedFor(a, t.id)), off = teams.filter(t => teamExcludedFor(a, t.id));
+  if (!on.length) return `모든 팀 배정 제외 (${off.map(t => t.name).join(', ')}) — 신청 페이지 마감, 수동 지정만`;
+  return `팀 우선순위 ${on.map(t => t.name).join(' → ')}${!(a.team_priority ?? []).length && !off.length ? ' (기본 순서 — 단지 정보에서 바꿀 수 있음)' : ''}${off.length ? ` · 배정 제외 ${off.map(t => t.name).join(', ')}` : ''}`;
+}
+
+/** 기존 단지의 정보 수정 (+ 45차: 팀 우선순위 — 자동 배정이 이 순서로 팀을 고름 · 50차: 배정 제외 팀) */
 function AptInfoEditor({ a, teams, onSaved }: { a: Apartment; teams: TeamRow[]; onSaved: () => Promise<void> }) {
   const { toast } = useUi();
   const [v, setV] = useState<ApartmentInfo>({ address: a.address ?? '', households: a.households ?? null, built_year: a.built_year ?? null, heating: a.heating ?? '', ad_cost: a.ad_cost ?? 0 });
   const [order, setOrder] = useState<string[]>(() => teamOrderFor(teams, a.team_priority).map(t => t.id));
+  const [excl, setExcl] = useState<string[]>(() => (a.team_exclude ?? []).filter(id => teams.some(t => t.id === id)));   // 50차(v27): 이 단지에 자동 배정하지 않을 팀
   const [busy, setBusy] = useState(false);
+  const toggleExcl = (id: string) => setExcl(e => e.includes(id) ? e.filter(x => x !== id) : [...e, id]);
+  const allExcluded = teams.length > 0 && excl.length >= teams.length;
   const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= order.length) return; const c = [...order]; [c[i], c[j]] = [c[j], c[i]]; setOrder(c); };
   async function save() {
     if (v.built_year && (v.built_year < 1950 || v.built_year > 2100)) return toast('준공연도를 확인하세요 (예: 2004)');
     setBusy(true);
-    try { await api.setApartment(a.id, { ...v, ...(teams.length ? { team_priority: order } : {}) }); toast(`${a.name} 단지 정보 저장`); await onSaved(); }
+    if (allExcluded && !confirm(`${a.name} 은(는) 모든 팀을 배정 제외했습니다.\n이 단지는 신청 페이지에서 "마감" 으로 보여 새 신청을 받지 못합니다(관리자 수동 추가·기사 지정은 가능).\n그대로 저장할까요?`)) return;
+    try { await api.setApartment(a.id, { ...v, ...(teams.length ? { team_priority: order, team_exclude: excl } : {}) }); toast(`${a.name} 단지 정보 저장`); await onSaved(); }
     catch (ex) { toast('저장 실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -252,11 +263,13 @@ function AptInfoEditor({ a, teams, onSaved }: { a: Apartment; teams: TeamRow[]; 
       <div className="note" style={{ marginTop: 0, marginBottom: 8 }}>{a.name} — 현황 탭의 단지 카드에 표시됩니다. 광고비는 이 단지에 쓴 누적 금액을 적습니다.</div>
       <AptInfoFields v={v} onChange={setV} />
       {teams.length > 0 && <div className="teamprio" aria-label="팀 우선순위">
-        <div className="note" style={{ margin: '8px 0 4px' }}><b>팀 우선순위</b> — 이 단지 신청이 들어오면 위에서부터 차례로 배정합니다(팀원 휴가 · 같은 날 다른 단지 일정 · 같은 시간대 일정이 있는 팀은 건너뜀). 예: 송파삼성래미안은 1팀 → 2팀, 인덕원은 2팀 → 1팀.</div>
-        {order.map((id, i) => { const t = teams.find(x => x.id === id); return t ? (
-          <div key={id} className="priorow"><span className="pn">{i + 1}</span><span className="pt">{t.name}</span>
+        <div className="note" style={{ margin: '8px 0 4px' }}><b>팀 우선순위 · 배정 제외</b> — 이 단지 신청이 들어오면 위에서부터 차례로 배정합니다(팀원 휴가 · 같은 날 다른 단지 일정 · 같은 시간대 일정이 있는 팀은 건너뜀). 예: 송파삼성래미안은 1팀 → 2팀, 인덕원은 2팀 → 1팀. <b>"배정 제외"</b> 를 켠 팀은 이 단지에 자동 배정하지 않습니다(관리자가 직접 지정하는 것은 가능).</div>
+        {order.map((id, i) => { const t = teams.find(x => x.id === id); const off = excl.includes(id); return t ? (
+          <div key={id} className={'priorow' + (off ? ' off' : '')}><span className="pn">{off ? '–' : i + 1}</span><span className="pt">{t.name}</span>
+            <label className="pex"><input type="checkbox" checked={off} onChange={() => toggleExcl(id)} aria-label={`${t.name} 배정 제외`} /> 배정 제외</label>
             <button type="button" className="btn sm ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${t.name} 우선순위 위로`}>↑</button>
             <button type="button" className="btn sm ghost" onClick={() => move(i, 1)} disabled={i === order.length - 1} aria-label={`${t.name} 우선순위 아래로`}>↓</button></div>) : null; })}
+        {allExcluded && <div className="warn exclall">모든 팀을 배정 제외하면 이 단지는 신청 페이지에서 "마감" 으로 보입니다(새 신청을 받지 않음). 관리자 수동 추가·기사 지정은 그대로 됩니다.</div>}
       </div>}
       <div className="acts" style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={save} disabled={busy}>{busy ? '저장 중…' : '단지 정보 저장'}</button></div>
     </div>

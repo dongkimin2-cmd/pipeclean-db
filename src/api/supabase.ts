@@ -194,6 +194,7 @@ export function createSupabaseApi(): Api {
     async addApartment(name, info) { const { error } = await sb.from('apartments').insert({ name, ...(info ?? {}) }); fail(error); },
     async setApartment(id, patch) {
       const { error } = await sb.from('apartments').update(patch).eq('id', id);
+      if (error && patch.team_exclude && /team_exclude|42703|PGRST204/.test(error.code + ' ' + error.message)) throw new Error('배정 제외 팀 저장은 Supabase 에서 migration-v27 SQL 을 먼저 실행해야 합니다');
       if (error && patch.team_priority && /team_priority|42703|PGRST204/.test(error.code + ' ' + error.message)) throw new Error('팀 우선순위 저장은 Supabase 에서 migration-v24 SQL 을 먼저 실행해야 합니다');
       fail(error);
     },

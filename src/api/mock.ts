@@ -3,7 +3,7 @@
  *  - 이메일에 'admin' 이 들어가면 관리자, 'pending' 이 들어가면 승인 대기 상태로 로그인됨. Google 버튼은 기사(김성동)
  *  - 데이터는 메모리에만 있으며 새로고침하면 초기화됨
  */
-import { EMPTY_APT_INFO, crewShort, onVacation, teamOrderFor, teamPatchFor, weeklyOffOn, type Apartment, type Api, type AutoAssignResult, type Profile, type Request, type SizeOption, type TeamRow, type Vacation, type WeeklyOff } from '../lib/types';
+import { EMPTY_APT_INFO, crewShort, onVacation, teamExcludedFor, teamOrderFor, teamPatchFor, weeklyOffOn, type Apartment, type Api, type AutoAssignResult, type Profile, type Request, type SizeOption, type TeamRow, type Vacation, type WeeklyOff } from '../lib/types';
 
 // 목업용 공휴일(실제 모드는 DB 의 holidays 표를 씀)
 // 목업 접수 중지일(v15) — 처음엔 없음, 설정 탭에서 추가
@@ -33,7 +33,7 @@ export function createMockApi(): Api {
   const MOCK_SIZES: SizeOption[] = [{ size: '25평형', price: 300000 }, { size: '30평형', price: 320000 }];
   // 주소 앞의 단지명 (목업 단지 목록에서 가장 긴 접두어) — 없으면 ''. 하루 한 단지 규칙(v17) 판정용
   const aptOfAddr = (addr: string) => apartments.filter(a => addr === a.name || addr.startsWith(a.name + ' ')).sort((a, b) => b.name.length - a.name.length)[0]?.name ?? '';
-  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000, team_priority: [] }];
+  const apartments: Apartment[] = [{ id: 'a1', name: '인덕원센트럴자이아파트', active: true, sort: 0, sizes: MOCK_SIZES, created_at: '2026-09-01T00:00:00Z', address: '경기 안양시 동안구 관양동', households: 1300, built_year: 2004, heating: '지역난방', ad_cost: 150000, team_priority: [], team_exclude: [] }];
   // 출동 팀(45차, v24) — 처음엔 없음. 기사 관리 탭 "출동 팀" 카드에서 추가(테스트는 __mockApi.addTeam)
   let teams: TeamRow[] = [];
   /** 오늘(로컬)+n 일 YYYY-MM-DD */
@@ -43,12 +43,14 @@ export function createMockApi(): Api {
     if (!teams.length) return { reason: '등록된 출동 팀이 없습니다 — 기사 관리에서 팀을 만드세요' };
     const why: string[] = [];
     const busy = requests.filter(x => !x.deleted_at && x.id !== excludeId && (x.status === '접수완료' || x.status === '출동중' || x.status === '완료'));
-    for (const t of teamOrderFor(teams, apartments.find(a => a.name === apt)?.team_priority)) {
+    const aptRow = apartments.find(a => a.name === apt);
+    for (const t of teamOrderFor(teams, aptRow?.team_priority)) {
       const lead = profiles.find(p => p.id === t.lead_id && p.approved), sub = t.sub_id ? profiles.find(p => p.id === t.sub_id) : null;
       const members = [t.lead_id, t.sub_id].filter((x): x is string => !!x);
       const has = (x: Request) => members.includes(x.assignee_id ?? '') || members.includes(x.assignee2_id ?? '');
       let skip: string | null = null;
-      if (!lead) skip = '정 기사 없음';
+      if (teamExcludedFor(aptRow, t.id)) skip = '이 단지 배정 제외';   // 50차(v27)
+      else if (!lead) skip = '정 기사 없음';
       else if (t.sub_id && !(sub && sub.approved)) skip = '부 기사 승인 안 됨';
       if (!skip) { const off = members.filter(m => onVacation(vacations, m, day)).map(m => profiles.find(p => p.id === m)?.name ?? m); if (off.length) skip = `휴가(${off.join(', ')})`; }
       if (!skip) { const off = members.filter(m => weeklyOffOn(weeklyOffs, m, day, time || undefined)).map(m => profiles.find(p => p.id === m)?.name ?? m); if (off.length) skip = `요일 휴무(${off.join(', ')})`; }   // v25(47차)

@@ -1057,6 +1057,36 @@ const base = process.argv[2];
   const sub45 = (addr, w, ph) => page.evaluate(([a, w2, p2]) => window.__mockApi.submitPublicRequest({ name: '', phone: p2, addr: a, wish: w2, extras: a.startsWith('테스트') ? '평형·가격: 30평형 수도+난방배관(350,000원)' : '평형·가격: 25평형(300,000원)' }).then(id => id).catch(e => 'ERR ' + e.message), [addr, w, ph]);
   const row = id => page.evaluate(i => window.__mockApi.listRequests().then(l => { const r = l.find(x => x.id === i); return r && { status: r.status, lead: r.assignee_name, sub: r.assignee2_name, team: r.team_id, auto: !!r.auto_assigned_at }; }), id);
   const teamName = async id => page.evaluate(t => window.__mockApi.listTeams().then(l => l.find(x => x.id === t)?.name ?? null), id);
+  // 50차(v27): 단지별 "배정 제외" 팀 — 설정 단지 정보의 우선순위 행마다 체크박스. 인덕원은 지금 2팀 → 1팀 순서 → 2팀을 제외하면 1팀으로, 모두 제외하면 신청 페이지 마감
+  const D50 = weekday(60);
+  await page.goto(base + '/#/settings'); await page.waitForTimeout(500);
+  const inRow50 = page.locator(`.tech:has(.tname:text-is("${IN}"))`).first();
+  await inRow50.locator('button:has-text("단지 정보")').click(); await page.waitForTimeout(250);
+  out.exclBoxes = { boxes: await page.locator('.teamprio .priorow input[type=checkbox]').count(), off: await page.locator('.teamprio .priorow.off').count(), warn: await page.locator('.teamprio .warn.exclall').count() };   // 2 · 0 · 0
+  await page.check('.teamprio input[aria-label="2팀 배정 제외"]'); await page.waitForTimeout(100);
+  out.exclChecked = { off: await page.locator('.teamprio .priorow.off').count(), pn: await page.locator('.teamprio .priorow.off .pn').textContent(), warn: await page.locator('.teamprio .warn.exclall').count() };   // 1 · "–" · 0
+  await page.check('.teamprio input[aria-label="1팀 배정 제외"]'); await page.waitForTimeout(100);
+  out.exclAllWarn = await page.locator('.teamprio .warn.exclall').count();   // 모두 제외 경고 1
+  await page.uncheck('.teamprio input[aria-label="1팀 배정 제외"]'); await page.waitForTimeout(100);
+  await page.click('button:has-text("단지 정보 저장")'); await page.waitForTimeout(400);
+  const t1id50 = await page.evaluate(() => window.__mockApi.listTeams().then(l => l.find(t => t.name === '1팀').id));
+  const t2id50 = await page.evaluate(() => window.__mockApi.listTeams().then(l => l.find(t => t.name === '2팀').id));
+  out.exclSaved = { toast: await toastNow(), line: await page.locator(`.tech:has(.tname:text-is("${IN}"))`).first().locator('.aptteams').textContent().then(x => x.replace(/\s+/g, ' ')),
+    api: await page.evaluate(() => window.__mockApi.adminListApartments().then(l => l.find(a => a.name === '인덕원센트럴자이아파트').team_exclude)), expect: [t2id50] };   // "팀 우선순위 1팀 · 배정 제외 2팀"
+  const ex1 = await sub45(IN + ' 601동 101호', D50 + ' 9:00~11:00', '010-5050-0001'); const exr1 = await row(ex1);
+  out.exclAssign = { ...exr1, team: await teamName(exr1.team) };   // 2팀 제외 → 1팀(김성동)
+  await page.evaluate(([ids]) => window.__mockApi.adminListApartments().then(l => window.__mockApi.setApartment(l.find(a => a.name === '인덕원센트럴자이아파트').id, { team_exclude: ids })), [[t1id50, t2id50]]);   // 모두 제외
+  out.exclAll = { status: await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => ({ closed: !!s.closed, no_team: s.no_team, day: s.no_team_day })), [D50, IN]),
+    submit: await sub45(IN + ' 601동 102호', D50 + ' 12:00~14:00', '010-5050-0002'),   // ERR 마감
+    other: await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => ({ closed: !!s.closed, day: s.no_team_day })), [D50, TA]),   // 테스트아파트는 영향 없음
+    closedDays: await page.evaluate(([d, a]) => window.__mockApi.publicClosedDays(a).then(l => l.filter(c => c.day === d).map(c => c.kind)), [D50, IN]) };   // ['staff']
+  const exHeld = await page.evaluate(([d]) => window.__mockApi.createRequest({ name: '', phone: '010-5050-0003', addr: '인덕원센트럴자이아파트 601동 103호', wish: d + ' 15:00~17:00', extras: '평형·가격: 25평형(300,000원)' }).then(r => r.id), [D50]);
+  out.exclAutoBtn = await page.evaluate(i => window.__mockApi.autoAssign(i), exHeld);   // assigned false · reason "1팀: 이 단지 배정 제외 · 2팀: 이 단지 배정 제외"
+  await page.goto(base + '/#/settings'); await page.waitForTimeout(500);
+  out.exclAllLine = await page.locator(`.tech:has(.tname:text-is("${IN}"))`).first().locator('.aptteams').textContent().then(x => x.replace(/\s+/g, ' '));   // "모든 팀 배정 제외 (…) — 신청 페이지 마감, 수동 지정만"
+  await page.evaluate(() => window.__mockApi.adminListApartments().then(l => window.__mockApi.setApartment(l.find(a => a.name === '인덕원센트럴자이아파트').id, { team_exclude: [] })));   // 정리: 제외 해제
+  await page.evaluate(async ids => { const A = window.__mockApi; for (const i of ids) await A.deleteRequest(i); }, [ex1, exHeld]);
+  out.exclCleared = await page.evaluate(([d, a]) => window.__mockApi.getSlotStatus(d, a).then(s => s.no_team_day), [D50, IN]);   // false
   const a1 = await sub45(IN + ' 501동 101호', D + ' 9:00~11:00', '010-4545-0001'); const r1 = await row(a1);
   out.autoIn = { ...r1, team: await teamName(r1.team) };   // 2팀(관리자) — 우선순위 2팀 → 1팀
   const a2 = await sub45(TA + ' 501동 102호', D + ' 9:00~11:00', '010-4545-0002'); const r2 = await row(a2);
@@ -1101,7 +1131,7 @@ const base = process.argv[2];
   out.teamDeleted = { ...(await row(a1)), teams: await page.evaluate(() => window.__mockApi.listTeams().then(l => l.map(t => t.name))) };   // team null · 정 관리자 유지
   await page.evaluate(async ids => { const A = window.__mockApi; for (const i of ids) await A.deleteRequest(i); }, [a1, a2, a3, a4, held]);
   await page.evaluate(() => window.__mockApi.listTeams().then(async l => { for (const t of l) await window.__mockApi.deleteTeam(t.id); }));
-  await page.evaluate(() => window.__mockApi.adminListApartments().then(async l => { for (const a of l) await window.__mockApi.setApartment(a.id, { team_priority: [] }); }));
+  await page.evaluate(() => window.__mockApi.adminListApartments().then(async l => { for (const a of l) await window.__mockApi.setApartment(a.id, { team_priority: [], team_exclude: [] }); }));
   await backToThisWeek();
   // 12. 47차(v25): 기사별 요일 휴무 — 기사 관리 "휴가·휴무" 패널의 요일 휴무 편집기(김성동 매주 금 15~17) → 2명 남아 영향 없음 → 관리자도 금 15~17 휴무(목업) → 그 시간대만 마감(현황·접수 거절·불가일 목록엔 없음)
   //     → 민동기·관리자 수요일 하루 전체 휴무 → 수요일 하루 마감(불가일 staff) · 격자 한 줄 → 팀 자동 배정이 휴무 팀을 건너뜀 · 기사 지정 목록에서 숨김 · 내 정보 편집기 · 삭제

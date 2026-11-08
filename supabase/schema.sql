@@ -407,6 +407,7 @@ create trigger teams_guard before insert or update on public.teams for each row 
 
 -- ② 단지별 팀 우선순위 · ⑤ 신청의 팀
 alter table public.apartments add column if not exists team_priority uuid[] not null default '{}';
+alter table public.apartments add column if not exists team_exclude  uuid[] not null default '{}';   -- v27(50차): 이 단지에 자동 배정하지 않을 팀(teams.id). 관리자 수동 지정은 가능
 alter table public.requests   add column if not exists team_id uuid references public.teams(id) on delete set null;
 alter table public.requests   add column if not exists auto_assigned_at timestamptz;
 
@@ -422,13 +423,14 @@ begin
     return query select null::uuid, null::text, null::uuid, null::uuid, '등록된 출동 팀이 없습니다 — 기사 관리에서 팀을 만드세요'::text; return;
   end if;
   for tm in
-    select x.id, x.name, x.lead_id, x.sub_id
+    select x.id, x.name, x.lead_id, x.sub_id, (x.id = any(coalesce(a.team_exclude, '{}'))) as excluded
       from public.teams x
       left join public.apartments a on a.name = p_apt
      order by (array_position(coalesce(a.team_priority, '{}'), x.id) is null), array_position(coalesce(a.team_priority, '{}'), x.id), x.sort, x.name
   loop
     v_skip := null;
-    if tm.lead_id is null or not exists (select 1 from public.profiles p where p.id = tm.lead_id and p.approved) then v_skip := '정 기사 없음';
+    if tm.excluded then v_skip := '이 단지 배정 제외';   -- v27(50차): 설정 → 단지 정보에서 제외한 팀
+    elsif tm.lead_id is null or not exists (select 1 from public.profiles p where p.id = tm.lead_id and p.approved) then v_skip := '정 기사 없음';
     elsif tm.sub_id is not null and not exists (select 1 from public.profiles p where p.id = tm.sub_id and p.approved) then v_skip := '부 기사 승인 안 됨';
     end if;
     if v_skip is null then   -- 팀원 휴가

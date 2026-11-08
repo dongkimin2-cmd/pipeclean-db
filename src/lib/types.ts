@@ -73,6 +73,8 @@ export const teamOrderFor = (teams: TeamRow[], priority: string[] | null | undef
   const p = priority ?? [];
   return [...teams].sort((a, b) => { const ia = p.indexOf(a.id), ib = p.indexOf(b.id); const ka = ia < 0 ? 1e9 : ia, kb = ib < 0 ? 1e9 : ib; return ka - kb || a.sort - b.sort || a.name.localeCompare(b.name, 'ko'); });
 };
+/** 단지에서 자동 배정이 제외된 팀인지 (50차, v27) */
+export const teamExcludedFor = (apt: { team_exclude?: string[] | null } | null | undefined, teamId: string) => (apt?.team_exclude ?? []).includes(teamId);
 /** 자동 배정 결과 (서버 admin_auto_assign / mock) */
 export interface AutoAssignResult { assigned: boolean; team_id?: string; team_name?: string; lead?: string | null; sub?: string | null; reason?: string }
 
@@ -144,7 +146,7 @@ export const sizeLabels = (o: SizeOption) => hasHeat(o) ? [`${o.size} 난방배�
 export interface ApartmentInfo { address: string; households: number | null; built_year: number | null; heating: string; ad_cost: number }
 export const HEATINGS = ['개별난방', '지역난방', '중앙난방'];
 export const EMPTY_APT_INFO: ApartmentInfo = { address: '', households: null, built_year: null, heating: '', ad_cost: 0 };
-export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string; team_priority?: string[] | null }   // 41차: 단지별 담당 기사(tech_ids, v18)는 쓰지 않음 — DB 열은 남아 있지만 앱은 읽지도 쓰지도 않음. 45차(v24): team_priority = 자동 배정 팀 우선순위(teams.id, 앞이 우선)
+export interface Apartment extends ApartmentInfo { id: string; name: string; active: boolean; sort: number; sizes: SizeOption[]; created_at: string; team_priority?: string[] | null; team_exclude?: string[] | null }   // 50차(v27): team_exclude = 이 단지에 자동 배정하지 않을 팀(teams.id) — 관리자 수동 지정은 가능 · 41차: 단지별 담당 기사(tech_ids, v18)는 쓰지 않음 — DB 열은 남아 있지만 앱은 읽지도 쓰지도 않음. 45차(v24): team_priority = 자동 배정 팀 우선순위(teams.id, 앞이 우선)
 export interface ApartmentPublic { name: string; sizes: SizeOption[] }
 
 /** 사진 슬롯: 계통(s=수도, h=난방) × 녹물(dirty)/깨끗한 물(clean) */
@@ -245,7 +247,7 @@ export interface Api {
   removeWeeklyOff(id: string): Promise<void>;
   adminListApartments(): Promise<Apartment[]>;
   addApartment(name: string, info?: Partial<ApartmentInfo> & { sizes?: SizeOption[] }): Promise<void>;   // 단지 추가 시 정보·평형·가격을 한 번에
-  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[]; team_priority?: string[] }): Promise<void>;
+  setApartment(id: string, patch: Partial<ApartmentInfo> & { name?: string; active?: boolean; sort?: number; sizes?: SizeOption[]; team_priority?: string[]; team_exclude?: string[] }): Promise<void>;
   deleteApartment(id: string): Promise<void>;   // 접수 중지 상태에서만 (화면에서 막음)
 
   // 출동 팀 (45차, v24) — 읽기는 승인 사용자, 쓰기는 관리자

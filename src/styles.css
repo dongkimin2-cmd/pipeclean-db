@@ -729,3 +729,12 @@ label.keep{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:
 /* 버튼이 5·6개면 3+2 / 3+3 으로(4+1 처럼 마지막 하나가 통째로 늘어나지 않게) */
 .acts>.btn:first-child:nth-last-child(5),.acts>.btn:first-child:nth-last-child(5)~.btn,
 .acts>.btn:first-child:nth-last-child(6),.acts>.btn:first-child:nth-last-child(6)~.btn{flex-basis:calc(33.333% - 6px)}
+
+/* ---- 50차: 단지 정보 — 팀 "배정 제외" (우선순위 행 안 체크박스). 제외한 행은 번호 대신 –, 글자 회색 ---- */
+.priorow .pex{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap;margin-right:2px;cursor:pointer}
+.priorow .pex input{width:16px;height:16px;margin:0;accent-color:#B4322B}
+.priorow.off{background:#FAFAFA;border-style:dashed}
+.priorow.off .pn{background:#C8CDD6}
+.priorow.off .pt{color:var(--muted);text-decoration:line-through}
+.priorow.off .pex{color:#B4322B}
+.teamprio .warn.exclall{margin-top:6px}
