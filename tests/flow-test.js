@@ -258,7 +258,7 @@ const base = process.argv[2];
   out.pricePrefilled = await page.inputValue('.form-card input[aria-label="받은 금액"]');   // 29차: 선택 — 비어 있고 placeholder 가 신청 가격
   out.pricePlaceholder = await page.getAttribute('.form-card input[aria-label="받은 금액"]', 'placeholder');
   await page.click('.discbtns .opt:has-text("후기 작성")'); await page.click('.discbtns .opt:has-text("QR 신청")'); await page.waitForTimeout(150);
-  out.priceAuto = await page.inputValue('.form-card input[aria-label="받은 금액"]');   // 320,000 − 30,000 = 290,000
+  out.priceAuto = await page.inputValue('.form-card input[aria-label="받은 금액"]');   // 320,000 − 20,000 = 300,000 (51차: 후기 작성 −10,000 · QR −10,000)
   await page.click('.discbtns .opt:has-text("QR 신청")'); await page.waitForTimeout(100);   // QR 끔 → 300,000
   out.priceAuto2 = await page.inputValue('.form-card input[aria-label="받은 금액"]');
   await page.fill('.form-card input[aria-label="받은 금액"]', '250000'); await page.waitForTimeout(150);   // 직접 입력이 우선
@@ -275,7 +275,7 @@ const base = process.argv[2];
   await page.click('text=시공 완료 · 리포트 저장'); await page.waitForTimeout(800);
   out.toastSaved = await page.textContent('.toast').catch(() => null);
   out.hash = page.url().split('#')[1];
-  out.recordPrice = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.status === '완료').map(r => [r.addr.slice(-9), r.record?.price ?? null, r.record?.memo ?? ''])));   // 메모 끝에 "할인: 후기 작성 -20,000원" 
+  out.recordPrice = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.status === '완료').map(r => [r.addr.slice(-9), r.record?.price ?? null, r.record?.memo ?? ''])));   // 메모 끝에 "할인: 후기 작성 −10,000원"(51차) 
   await expandPast();
   out.workCardsAfter = await page.locator('.dslot.has').count();   // 남은 건 = 목업 출동중 1건
   // 3-0. 41차: 완료 목록 탭 — 내가 정·부로 완료한 건만(방금 완료한 건 + 목업 완료 건). 행을 누르면 세부, 검색(함께 간 기사)·시공 월
@@ -329,7 +329,7 @@ const base = process.argv[2];
   await page.waitForTimeout(1800);
   await page.click(tvBtn(tvB)); await page.waitForTimeout(200);
   out.vacTapRange.confirm = dmask(await modalText()); await page.click('.modal .sheet .btn.danger'); await page.waitForTimeout(500);
-  out.vacTapRange.split = JSON.stringify(await myVacs()) === JSON.stringify([tvA + '~' + tvA, tvC + '~' + tvC]); out.vacTapRange.markedAfter = await page.locator('.dday.myvac').count();
+  const tvBm = fmt(new Date(new Date(tvB + 'T00:00:00').getTime() - 86400000)), tvBp = fmt(new Date(new Date(tvB + 'T00:00:00').getTime() + 86400000)); out.vacTapRange.split = JSON.stringify(await myVacs()) === JSON.stringify([tvA + '~' + tvBm, tvBp + '~' + tvC].sort()); /* 51차: 앞 조각 = A~(B 전날), 뒤 조각 = (B 다음날)~C — A 가 금요일이면 주말이 앞 조각에 포함됨 */ out.vacTapRange.markedAfter = await page.locator('.dday.myvac').count();
   await page.evaluate(id => Promise.all([window.__mockApi.deleteRequest(id), window.__mockApi.listVacations().then(l => Promise.all(l.map(v => window.__mockApi.removeVacation(v.id))))]), tvJob);
   await page.click('button:has-text("새로고침")'); await page.waitForTimeout(500); await expandPast(); out.vacTapRange.cleaned = (await myVacs()).length + await page.locator('.dday.myvac').count(); await backToThisWeek();
   // 3-1. 기사 내 정보: 출동 중인 건이 남아 있으면 수정 불가 안내
@@ -568,7 +568,7 @@ const base = process.argv[2];
   out.recEditErr = await page.textContent('.recedit .err').catch(() => null);
   await page.check('.recedit [aria-label="수도 시공함"]');
   await page.fill('.recedit [aria-label="받은 금액"]', '240000'); await page.fill('.recedit [aria-label="수도 세정 후 탁도"]', '0.25');
-  await page.selectOption('.recedit [aria-label="부 기사"]', ''); await page.fill('.recedit [aria-label="비고"]', '할인: 후기 작성 −20,000원 · 현장 추가 할인');
+  await page.selectOption('.recedit [aria-label="부 기사"]', ''); await page.fill('.recedit [aria-label="비고"]', '할인: 후기 작성 −10,000원 · 현장 추가 할인');
   await page.click('.recedit button[type=submit]'); await page.waitForTimeout(1200);
   out.recEditSaved = { toast: await page.textContent('.toast').catch(() => null), closed: await page.locator('.recedit').count() === 0,
     row: (await page.locator('table.donetbl tbody tr').first().locator('td').allTextContents()).slice(4, 13), sum: await page.textContent('.done .reqsum'),
@@ -1136,7 +1136,7 @@ const base = process.argv[2];
   // 12. 47차(v25): 기사별 요일 휴무 — 기사 관리 "휴가·휴무" 패널의 요일 휴무 편집기(김성동 매주 금 15~17) → 2명 남아 영향 없음 → 관리자도 금 15~17 휴무(목업) → 그 시간대만 마감(현황·접수 거절·불가일 목록엔 없음)
   //     → 민동기·관리자 수요일 하루 전체 휴무 → 수요일 하루 마감(불가일 staff) · 격자 한 줄 → 팀 자동 배정이 휴무 팀을 건너뜀 · 기사 지정 목록에서 숨김 · 내 정보 편집기 · 삭제
   //     + 완료 기록 주소 수정(잘못 입력한 채 완료한 건)
-  const nextDow = (dw) => { const d = new Date(Date.now() + 86400000 * 3); while ((d.getDay() === 0 ? 7 : d.getDay()) !== dw || hol[fmt(d)]) d.setDate(d.getDate() + 1); return fmt(d); };
+  const nextDow = (dw) => { const d = new Date(Date.now() + 86400000 * 3); while ((d.getDay() === 0 ? 7 : d.getDay()) !== dw || hol[fmt(d)] || fmt(d) === closedYmd) d.setDate(d.getDate() + 1); return fmt(d); };   // 51차: 22차에서 막아 둔 접수 중지일(오늘+8)과 겹치지 않게(목요일 실행 때 금요일이 겹쳤음)
   const FRI = nextDow(5), WED = nextDow(3), THU = nextDow(4);
   await page.goto(base + '/#/techs'); await page.waitForTimeout(500);
   const kimRow47 = page.locator('.techlist .tech:has-text("김성동")');
@@ -1188,6 +1188,7 @@ const base = process.argv[2];
   // 신청 목록 격자: 수요일 행 한 줄 "요일 휴무 관리자, 민동기 · 전체 단지 접수 불가" · 금요일 행 "15~17시 휴무 관리자, 김성동 · 15~17시 접수 불가(기사 부족)"
   await page.evaluate(() => window.__mockLogin('admin')); await page.goto(base + '/#/requests'); await page.waitForTimeout(600); await expandPast();
   for (let i = 0; i < 2 && !(await page.locator(`.dday[data-date="${WED}"]`).count()); i++) { await page.click('.dnav button[aria-label="다음 달"]'); await page.waitForTimeout(200); }
+  // 51차: FRI 가 WED 와 다른 달이면 아래 fri 는 null(격자는 WED 의 달에 있음) — 기록용 값
   out.woffGrid = { wed: await page.locator(`.dday[data-date="${WED}"] .dvac`).last().evaluate(e => e.className + '|' + e.textContent).catch(() => null), fri: await page.locator(`.dday[data-date="${FRI}"] .dvac`).last().evaluate(e => e.className + '|' + e.textContent).catch(() => null) };
   await shot('17-requests-weekly-off');
   await backToThisWeek();

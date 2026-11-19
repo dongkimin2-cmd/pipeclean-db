@@ -30,7 +30,7 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const [sd, setSd] = useState(''); const [sc, setSc] = useState('');
   const [hd, setHd] = useState(''); const [hc, setHc] = useState('');
   const [memo, setMemo] = useState('');
-  // 29차: 받은 금액(선택) — 비우면 신청의 평형 가격으로 집계. 할인 버튼(후기 작성 −20,000 · QR 신청 −10,000)을 켜면 평형 가격에서 자동 차감, 직접 고치면 그 값 우선
+  // 29차: 받은 금액(선택) — 비우면 신청의 평형 가격으로 집계. 할인 버튼(후기 작성 −10,000(51차, 이전 −20,000) · QR 신청 −10,000)을 켜면 평형 가격에서 자동 차감, 직접 고치면 그 값 우선
   const [price, setPrice] = useState('');          // 직접 입력한 금액(숫자만). '' = 직접 입력 없음
   const [disc, setDisc] = useState({ review: false, qr: false });
 
@@ -38,9 +38,9 @@ export default function RecordForm({ task, taskSeq, onDone }: Props) {
   const [client, setClient] = useState({ name: '', phone: '' });
   const [linkReq, setLinkReq] = useState<Request | null>(null);
   const [busy, setBusy] = useState(false);
-  const DISCOUNTS: [keyof typeof disc, string, number][] = [['review', '후기 작성', 20000], ['qr', 'QR 신청', 10000]];
+  const DISCOUNTS: [keyof typeof disc, string, number][] = [['review', '후기 작성', 10000], ['qr', 'QR 신청', 10000]];
   const basePrice = linkReq ? extrasPrice(linkReq.extras) : 0;
-  const discTotal = (disc.review ? 20000 : 0) + (disc.qr ? 10000 : 0);
+  const discTotal = (disc.review ? 10000 : 0) + (disc.qr ? 10000 : 0);
   const autoPrice = basePrice ? Math.max(0, basePrice - discTotal) : 0;   // 할인 적용가(평형 가격이 있을 때만)
   const finalPrice = price ? Number(price) : (discTotal && basePrice ? autoPrice : null);   // 저장값: 직접 입력 > 할인 적용가 > null(평형 가격 그대로)
 
