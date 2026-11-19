@@ -150,8 +150,11 @@ export function createMockApi(): Api {
       requests.unshift(r); emitReq(); return r;
     },
     async updateRecord(id, record) { requests = requests.map(r => r.id === id ? { ...r, record, updated_at: now() } : r); emitReq(); },
-    async createRequest(input) {
-      const r: Request = { id: 'q' + uid(), source: 'manual', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, submitted_at: now(), created_by: me?.id ?? null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null };
+    async createRequest(input, assign) {
+      // 52차: 기사는 본인이 정 또는 부로 들어간 건만 추가할 수 있음(서버 RLS v28 과 같은 규칙)
+      if (me && me.role !== 'admin' && !(assign && (assign.assignee_id === me.id || assign.assignee2_id === me.id))) throw new Error('신청을 추가할 권한이 없습니다 — 기사는 본인을 정 또는 부로 지정해야 합니다');
+      const tp = assign ? teamPatchFor(assign, null, teams) : {};
+      const r: Request = { id: 'q' + uid(), source: 'manual', external_id: null, ...input, status: '신규', assignee_id: null, assignee_name: null, ...assign, ...tp, submitted_at: now(), created_by: me?.id ?? null, deleted_at: null, updated_at: now(), report_url: null, record: null, completed_at: null };
       requests.unshift(r); emitReq(); return r;
     },
     async submitPublicRequest(input) {

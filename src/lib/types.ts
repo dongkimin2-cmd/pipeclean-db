@@ -188,6 +188,8 @@ export interface SlotStatus {
   no_team_day?: boolean;           // v24(45차): 세 시간대 모두 팀이 없어 하루 마감(closed 문구는 "마감")
 }
 
+/** 수동 추가 때 같이 넣는 상태·담당 (52차) */
+export interface RequestAssign { status: ReqStatus; assignee_id: string | null; assignee_name: string | null; assignee2_id: string | null; assignee2_name: string | null }
 export interface RequestInput {
   name: string;
   phone: string;
@@ -221,7 +223,8 @@ export interface Api {
   updateRecord(id: string, record: RecordData): Promise<void>;
   /** 관리자: 완료 기록을 직접 추가(38차) — 신청·리포트 없이 바로 '완료' 로 저장(source 'manual'). 구글 시트·드라이브에는 아무것도 만들지 않음. 통계 반영 여부는 isOffBooks(주소가 등록 단지인지) */
   createDoneRecord(input: RequestInput, record: RecordData, team?: Team): Promise<Request>;
-  createRequest(input: RequestInput): Promise<Request>;
+  /** 신청 수동 추가. 52차: `assign` 을 주면 한 번의 insert 로 상태·정·부까지 — 기사가 추가할 때는 본인이 정 또는 부여야 함(서버 RLS v28 · 자기 건만 보이므로 insert 뒤 update 가 안 됨) */
+  createRequest(input: RequestInput, assign?: RequestAssign): Promise<Request>;
   /** 로그인 없는 신청 페이지(#/apply) — 서버 함수 submit_public_request 호출, 신청 id 반환 */
   submitPublicRequest(input: RequestInput): Promise<string>;
   /** 신청 페이지: 날짜별 접수 가능 여부·시간대별 건수 */

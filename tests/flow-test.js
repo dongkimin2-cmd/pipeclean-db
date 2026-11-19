@@ -124,6 +124,45 @@ const base = process.argv[2];
   out.techNoRequests = { reqstat: await page.locator('.reqstat').count(), mywork: await page.locator('section.mywork').count(), addBtn: await page.locator('button:has-text("신청 추가")').count(), adminActs: await page.locator('.dslot.empty.addable').count(), dateBtn: (await page.locator('button.ddate.act').first().getAttribute('aria-label')).replace(/^\S+ /, '') };   // 42차: 기사 화면의 날짜 박스 = 내 휴가 등록(접수 중지·빈 칸 추가는 관리자만)
   out.techSelfAccept = await page.evaluate(() => window.__mockApi.setRequestStatus('q1', '접수완료', { lead: { id: 'u-kim', name: '김성동' } }).then(() => 'accepted').catch(e => e.message));   // 기사는 신규 건을 스스로 접수할 수 없음(서버 RLS 와 같은 규칙)
 
+  // 1-2. 52차: 기사도 수동 신청 추가 — 내 일정 상단 "＋ 신청 추가"(정 = 나로 미리 채움, 상태 선택지에 신규 없음) / 빈 시간대 칸 → 그 날·시간대 폼. 본인이 정·부에 없으면 저장 거절(앱 + 목업 = 서버 RLS v28)
+  await page.goto(base + '/#/work'); await page.waitForTimeout(400); await expandPast();
+  out.techAddBtn = await page.locator('.reqsum button:has-text("신청 추가")').count();
+  await page.click('.reqsum button:has-text("신청 추가")'); await page.waitForTimeout(300);
+  out.techAddForm = { title: await page.textContent('form.narrow h3').then(x => x.replace(/\s+/g, ' ')), statusOpts: await page.locator('form.narrow select[aria-label="상태"] option').allTextContents(),
+    status: await page.inputValue('form.narrow select[aria-label="상태"]'), lead: await page.locator('form.narrow select[aria-label="정 기사"] option:checked').textContent(), note: await page.textContent('form.narrow .techself, form.narrow p.note:has-text("내 일정")').catch(() => null) };
+  // 정을 민동기로 바꾸고 나(김성동)를 빼면 경고 + 저장 거절
+  const minOpt = await page.locator('form.narrow select[aria-label="정 기사"] option:has-text("민동기")').getAttribute('value');
+  await page.selectOption('form.narrow select[aria-label="정 기사"]', minOpt); await page.waitForTimeout(150);
+  const tAdd = weekday(12);
+  await page.fill('form.narrow input[aria-label="주소 직접 입력"]', '평촌동 52-1 기사추가빌라 301호'); await page.type('form.narrow .phonewrap input', '52005201'); await page.fill('form.narrow input[aria-label="시공 날짜 직접 입력"]', tAdd); await page.click('form.narrow label.opt:has(input[name=dtime][value="12:00~14:00"])');
+  out.techAddGuard = { warn: await page.textContent('form.narrow .techself').catch(() => null) };
+  await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(300); out.techAddGuard.toast = await toastNow();
+  out.techAddGuard.stillOpen = await page.locator('form.narrow').count();
+  // 부에 나를 넣으면 저장됨(정 민동기 · 부 김성동) → 내 일정에 바로 보임
+  const kimOpt = await page.locator('form.narrow select[aria-label="부 기사"] option:has-text("김성동")').getAttribute('value');
+  await page.selectOption('form.narrow select[aria-label="부 기사"]', kimOpt); await page.waitForTimeout(150);
+  out.techAddSaved = { noteAfter: await page.textContent('form.narrow p.note:has-text("내 일정")').catch(() => null) };
+  await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(600); out.techAddSaved.toast = await toastNow();
+  await expandPast(); await gotoDay(tAdd);
+  out.techAddSaved.cell = await page.locator(`.dday[data-date="${tAdd}"] .dslot.has`).allTextContents().then(a => a.map(x => x.replace(/\s+/g, ' ')));
+  out.techAddSaved.api = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.phone === '010-5200-5201').map(r => [r.status, r.source, r.assignee_name, r.assignee2_name, r.created_by])));
+  // 빈 시간대 칸 → 그 날·시간대로 미리 채워진 폼(정 = 나) → 저장
+  const tAdd2 = weekday(13);
+  await gotoDay(tAdd2); const addCell52 = page.locator(`.dday[data-date="${tAdd2}"] .dslot.empty.addable`).first();
+  out.techAddCell = { label: await addCell52.getAttribute('aria-label'), title: await addCell52.getAttribute('title') };
+  await addCell52.click(); await page.waitForTimeout(300);
+  out.techAddCell.form = { title: await page.textContent(`.dday[data-date="${tAdd2}"] form.narrow h3`).then(x => x.replace(/\s+/g, ' ')), date: await page.inputValue('form.narrow input[type=date]'), time: await page.inputValue('form.narrow input[name=dtime]:checked'), lead: await page.locator('form.narrow select[aria-label="정 기사"] option:checked').textContent() };
+  await page.fill('form.narrow input[aria-label="주소 직접 입력"]', '평촌동 52-2 기사추가빌라 302호'); await page.type('form.narrow .phonewrap input', '52005202');
+  await page.click('form.narrow button:has-text("저장")'); await page.waitForTimeout(600); out.techAddCell.toast = await toastNow();
+  out.techAddCell.cell = await page.locator(`.dday[data-date="${tAdd2}"] .dslot.has`).allTextContents().then(a => a.map(x => x.replace(/\s+/g, ' ')));
+  out.techAddCell.api = await page.evaluate(() => window.__mockApi.listRequests().then(L => L.filter(r => r.phone === '010-5200-5202').map(r => [r.status, r.assignee_name, r.assignee2_name, r.wish.slice(11)])));
+  // 목업 API 직접: 본인 없이 추가 → 거절(서버 RLS v28 과 같은 규칙)
+  out.techAddDenied = await page.evaluate(() => window.__mockApi.createRequest({ name: '', phone: '010-5200-5203', addr: 'x', wish: '2026-12-30 9:00~11:00', extras: '' }).then(() => 'created').catch(e => e.message));
+  out.techAddDenied2 = await page.evaluate(() => window.__mockApi.createRequest({ name: '', phone: '010-5200-5204', addr: 'x', wish: '2026-12-30 9:00~11:00', extras: '' }, { status: '접수완료', assignee_id: 'u-min', assignee_name: '민동기', assignee2_id: null, assignee2_name: null }).then(() => 'created').catch(e => e.message));
+  // 정리(뒤 검사의 건수·격자에 영향 없게)
+  await page.evaluate(() => window.__mockApi.listRequests().then(L => Promise.all(L.filter(r => r.phone.startsWith('010-5200-')).map(r => window.__mockApi.deleteRequest(r.id)))));
+  await page.click('button:has-text("새로고침")'); await page.waitForTimeout(400);
+
   // 2. 관리자 로그인 → 신청 목록(41차: 관리자 전용) → 신규 건에 기사 지정(정 김성동 · 부 민동기) → 접수완료
   await login('admin@example.com');
   out.adminTabs = await tabs();
@@ -203,7 +242,7 @@ const base = process.argv[2];
   // 24차: 같은 날 여러 건은 시간대 순(9 → 12 → 15시) — 격자에서는 시간대 칸 순서. 15·9·12 순으로 넣고 그 날 행의 칸 순서 확인 후 정리
   const sortDay = weekday(20); const sortIds = [];
   for (const [t, ho] of [['15:00~17:00', '901'], ['9:00~11:00', '902'], ['12:00~14:00', '903']]) {
-    const id = await page.evaluate(async ([w, h]) => { const r = await window.__mockApi.createRequest({ name: '', phone: '010-1111-2222', addr: `인덕원센트럴자이아파트 909동 ${h}호`, wish: w, extras: '' }); await window.__mockApi.updateRequest(r.id, { status: '접수완료', assignee_id: 'u-kim', assignee_name: '김성동' }); return r.id; }, [sortDay + ' ' + t, ho]);
+    const id = await page.evaluate(async ([w, h]) => { const r = await window.__mockApi.createRequest({ name: '', phone: '010-1111-2222', addr: `인덕원센트럴자이아파트 909동 ${h}호`, wish: w, extras: '' }, { status: '접수완료', assignee_id: 'u-kim', assignee_name: '김성동', assignee2_id: null, assignee2_name: null }); return r.id; }   /* 52차: 기사 로그인 상태라 정 = 본인을 insert 때 같이(서버 RLS v28 과 같은 규칙) */, [sortDay + ' ' + t, ho]);
     sortIds.push(id);
   }
   await page.waitForTimeout(400); await gotoDay(sortDay);
@@ -291,11 +330,11 @@ const base = process.argv[2];
   await page.fill('.mydone input[aria-label="완료 검색"]', '없는검색어'); await page.waitForTimeout(250); out.myDoneSearchNone = await page.textContent('.mydone .empty b').catch(() => null);
   await page.fill('.mydone input[aria-label="완료 검색"]', ''); await page.waitForTimeout(200);
   // 다른 기사가 완료한 건은 보이지 않음
-  const otherDone = await page.evaluate(async () => { const A = window.__mockApi; const r = await A.createRequest({ name: '', phone: '010-2323-0000', addr: '인덕원센트럴자이아파트 606동 606호', wish: '2026-09-01 9:00~11:00', extras: '' }); await A.updateRequest(r.id, { status: '완료', assignee_id: 'u-min', assignee_name: '민동기' }); return r.id; });
+  const otherDone = await page.evaluate(async () => { const A = window.__mockApi; window.__mockLogin('admin'); /* 52차: 다른 기사의 건은 기사 계정으로 못 넣으므로(RLS v28) 관리자로 잠깐 */ const r = await A.createRequest({ name: '', phone: '010-2323-0000', addr: '인덕원센트럴자이아파트 606동 606호', wish: '2026-09-01 9:00~11:00', extras: '' }); await A.updateRequest(r.id, { status: '완료', assignee_id: 'u-min', assignee_name: '민동기' }); window.__mockLogin('kim'); return r.id; });
   await page.waitForTimeout(400); out.myDoneOnlyMine = await page.locator('.mydone .wjob').count();
   await page.evaluate(id => window.__mockApi.deleteRequest(id), otherDone);
   // 3-0-1. 보류 — 내게(부로) 지정된 건을 관리자에게 되돌림 → 내 일정에서 빠짐
-  const holdId = await page.evaluate(async d => { const A = window.__mockApi; const r = await A.createRequest({ name: '', phone: '010-6666-0000', addr: '인덕원센트럴자이아파트 808동 808호', wish: d + ' 9:00~11:00', extras: '' }); await A.updateRequest(r.id, { status: '접수완료', assignee_id: 'u-min', assignee_name: '민동기', assignee2_id: 'u-kim', assignee2_name: '김성동' }); return r.id; }, sortDay);
+  const holdId = await page.evaluate(async d => { const A = window.__mockApi; const r = await A.createRequest({ name: '', phone: '010-6666-0000', addr: '인덕원센트럴자이아파트 808동 808호', wish: d + ' 9:00~11:00', extras: '' }, { status: '접수완료', assignee_id: 'u-min', assignee_name: '민동기', assignee2_id: 'u-kim', assignee2_name: '김성동' }) /* 52차: 부 = 본인을 insert 때 같이 */; return r.id; }, sortDay);
   await page.click('nav.tabbar button:has-text("내 일정")'); await page.waitForTimeout(400); await expandPast(); await openAt(sortDay);
   out.holdCard = { pill: await page.textContent('.ddetail .req .pill'), btn: await page.locator('.ddetail .req .racts button').last().textContent() };
   await page.locator('.ddetail .req .racts button').last().click(); await page.waitForTimeout(200);
@@ -306,7 +345,7 @@ const base = process.argv[2];
   // 3-0-2. 42차: 내 일정의 날짜 박스를 누르면 그 날을 내 휴가로 등록·취소(하루 단위). 그 날 지정된 일정이 있으면 확인창에 안내. 기간 휴가의 하루만 취소하면 앞·뒤로 나뉨
   const tvA = weekday(15), tvB = (() => { const d = new Date(tvA + 'T00:00:00'); do { d.setDate(d.getDate() + 1); } while (d.getDay() % 6 === 0 || hol[fmt(d)]); return fmt(d); })(), tvC = (() => { const d = new Date(tvB + 'T00:00:00'); do { d.setDate(d.getDate() + 1); } while (d.getDay() % 6 === 0 || hol[fmt(d)]); return fmt(d); })();
   const myVacs = () => page.evaluate(() => window.__mockApi.listVacations().then(l => l.filter(v => v.tech_id === 'u-kim').map(v => v.start_day + '~' + v.end_day).sort()));
-  const tvJob = await page.evaluate(async d => { const A = window.__mockApi; const r = await A.createRequest({ name: '', phone: '010-7878-0000', addr: '인덕원센트럴자이아파트 707동 707호', wish: d + ' 12:00~14:00', extras: '' }); await A.updateRequest(r.id, { status: '접수완료', assignee_id: 'u-kim', assignee_name: '김성동' }); return r.id; }, tvA);
+  const tvJob = await page.evaluate(async d => { const A = window.__mockApi; const r = await A.createRequest({ name: '', phone: '010-7878-0000', addr: '인덕원센트럴자이아파트 707동 707호', wish: d + ' 12:00~14:00', extras: '' }, { status: '접수완료', assignee_id: 'u-kim', assignee_name: '김성동', assignee2_id: null, assignee2_name: null }); return r.id; }, tvA);   // 52차: 정 = 본인을 insert 때 같이
   await page.waitForTimeout(400); await gotoDay(tvA);
   const tvBtn = d => `.dday[data-date="${d}"] button.ddate.act`;
   out.vacTap = { hint: (await page.textContent('.mywork .vachint')).slice(0, 34), label: (await page.getAttribute(tvBtn(tvA), 'aria-label')).replace(/^\S+ /, ''), title: await page.getAttribute(tvBtn(tvA), 'title') };

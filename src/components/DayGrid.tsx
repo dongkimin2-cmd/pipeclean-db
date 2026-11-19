@@ -46,7 +46,8 @@ export interface DayGridProps {
   dateMark?: (d: string) => string | null;   // 42차: 날짜 박스에 붙일 표시(내 일정의 "휴가") — 있으면 행에 .myvac
   dateAria?: (d: string, md: string) => string;   // 42차: 날짜 버튼의 aria-label(안 주면 접수 중지 설정 문구)
   dateTitle?: string;                   // 42차: 날짜 버튼의 title(안 주면 접수 중지 안내)
-  onEmptyClick?: (d: string, time: string) => void;   // 23차(관리자): 빈 시간대 칸을 누르면 그 날·시간대로 신청 추가 폼
+  onEmptyClick?: (d: string, time: string) => void;   // 23차(관리자): 빈 시간대 칸을 누르면 그 날·시간대로 신청 추가 폼 · 52차: 내 일정(기사)도 신청 추가
+  emptyLabel?: string;   // 52차: 빈 칸 aria/title 의 동작 이름(기본 "신청 추가·접수 중지" — 내 일정은 "신청 추가")
   rowExtra?: (d: string) => ReactNode;   // 29차: 행 아래에 끼워 넣을 내용(빈 칸에서 연 추가 폼 — 누른 자리 근처에 뜨게)
   dayNote?: (d: string) => { text: string; block: boolean } | null;   // 32차: 그 날 휴가인 기사·기사 부족으로 접수가 막힌 단지 — 행 아래 한 줄(오늘 이후 행만)
   nav?: boolean;                        // 33차: false 면 달 넘기기를 격자 안에 그리지 않음(화면 맨 위에 MonthNav 를 따로 둘 때)
@@ -65,7 +66,7 @@ export function MonthNav({ offset, setOffset, className = '' }: { offset: number
   );
 }
 
-export function DayGrid({ items, open, onToggle, detail, teamOf, offset, setOffset, holidays = {}, closed = {}, partClosed = {}, slotClosed = {}, onDateClick, dateMark, dateAria, dateTitle, onEmptyClick, rowExtra, dayNote, nav = true }: DayGridProps) {
+export function DayGrid({ items, open, onToggle, detail, teamOf, offset, setOffset, holidays = {}, closed = {}, partClosed = {}, slotClosed = {}, onDateClick, dateMark, dateAria, dateTitle, emptyLabel, onEmptyClick, rowExtra, dayNote, nav = true }: DayGridProps) {
   const t0 = today();
   const mStart = monthStart(t0, offset), end = monthEnd(mStart);   // 달의 1일 ~ 말일
   const start = offset === 0 ? t0 : mStart;                          // 이번 달은 오늘부터(지난 날짜 숨김)
@@ -125,7 +126,7 @@ export function DayGrid({ items, open, onToggle, detail, teamOf, offset, setOffs
             ) : (
               onEmptyClick && act
                 ? <button key={T} type="button" className={'dslot empty addable' + (sc(T) ? (sc(T)!.all ? ' slotclosed' : ' slotpart') : '')} onClick={() => onEmptyClick(d, T)}
-                    aria-label={`${md(d)} ${shortTime(T)} ${sc(T) ? (sc(T)!.all ? '접수 중지 — ' : '일부 단지 중지 — ') : ''}신청 추가·접수 중지`} title={sc(T) ? '접수 중지 시간대 — 누르면 설정 변경' : '누르면 이 시간대로 신청 추가 또는 접수 중지'}>
+                    aria-label={`${md(d)} ${shortTime(T)} ${sc(T) ? (sc(T)!.all ? '접수 중지 — ' : '일부 단지 중지 — ') : ''}${emptyLabel ?? '신청 추가·접수 중지'}`} title={emptyLabel ? `누르면 이 시간대로 ${emptyLabel}` : sc(T) ? '접수 중지 시간대 — 누르면 설정 변경' : '누르면 이 시간대로 신청 추가 또는 접수 중지'}>
                     <span className="t">{shortTime(T)}</span><span className="u plus">{sc(T) ? (sc(T)!.all ? '중지' : '일부 중지') : '＋'}</span></button>
                 : <div key={T} className={'dslot empty' + (sc(T) ? (sc(T)!.all ? ' slotclosed' : ' slotpart') : '')}><span className="t">{shortTime(T)}</span>{sc(T) ? <span className="u plus">{sc(T)!.all ? '중지' : '일부 중지'}</span> : !free && <span className="u">—</span>}</div>
             ))}

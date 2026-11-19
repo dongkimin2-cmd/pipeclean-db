@@ -114,9 +114,16 @@ export function createSupabaseApi(): Api {
     async updateRecord(id, record) {
       const { error } = await sb.from('requests').update({ record }).eq('id', id); fail(error);
     },
-    async createRequest(input) {
+    async createRequest(input, assign) {
       const { data: { user } } = await sb.auth.getUser();
-      const { data, error } = await sb.from('requests').insert({ ...input, source: 'manual', created_by: user?.id }).select().single();
+      // 52차: 상태·정·부를 한 번의 insert 로(기사가 추가하는 건은 본인이 정·부여야 RLS v28 통과 + 바로 자기 일정에 보임). 팀 정보(team_id)는 48차 규칙대로 같이 계산
+      let extra: Record<string, unknown> = {};
+      if (assign) {
+        const { data: tl } = await sb.from('teams').select('*');
+        extra = { ...assign, ...(tl ? teamPatchFor(assign, null, tl as TeamRow[]) : {}) };
+      }
+      const { data, error } = await sb.from('requests').insert({ ...input, source: 'manual', created_by: user?.id, ...extra }).select().single();
+      if (error && /42501|row-level security/i.test(error.code + ' ' + error.message)) throw new Error(assign && (assign.assignee_id || assign.assignee2_id) ? '신청을 추가할 권한이 없습니다 — 기사는 본인이 정 또는 부로 들어간 신청만 추가할 수 있습니다 (Supabase 에서 migration-v28 SQL 을 먼저 실행해야 합니다)' : '신청을 추가할 권한이 없습니다 — 기사는 본인을 정 또는 부로 지정해야 합니다');
       fail(error); return data as Request;
     },
     async submitPublicRequest(input) {

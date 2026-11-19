@@ -165,6 +165,7 @@ supabase/
   migration-v25-tech-weekly-off.sql  기사별 요일 휴무(tech_weekly_off: 기사 × 요일 × 시간대/하루 전체) — tech_off·crew_short_slot, crew_short·team_for_slot·public_slot_status·submit_public_request·public_closed_days 가 휴무를 휴가처럼 봄 — v24 다음에 한 번 실행
   migration-v26-team-capacity.sql    시간대 정원 = 팀 수(slot_capacity) · slot_count 는 단지 무관 전체 건 수 · submit_public_request 잠금 키 시간대 단위 — v25 다음에 한 번 실행
   migration-v27-team-exclude.sql     단지별 배정 제외 팀(apartments.team_exclude) · team_for_slot 이 제외 팀을 건너뜀 — v26 다음에 한 번 실행
+  migration-v28-tech-insert.sql      기사도 수동 신청 추가(requests_insert: 본인이 정·부인 manual 건) — v27 다음에 한 번 실행
   apps-script.gs               구글 응답 시트용 스크립트 (폼 → 앱 신청 목록 + 신규 알림 메일)
   calendar-script.gs           구글 워크스페이스 웹 앱 (드라이브/시트 리포트 · [캘린더 초대는 45차부터 앱이 부르지 않음] · 완료 메일 · v17 신규 신청 메일 · v18 탁도·사진 없는 리포트 · v19 정·부 기사 초대 · v20 시공 금액 열 · v21 신청 목록 시트 저장 안 함)
 ```

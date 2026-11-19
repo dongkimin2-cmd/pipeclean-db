@@ -1,5 +1,6 @@
 /** 신청 추가/수정 폼 — 고객 신청 페이지와 같은 입력 칸(RequestFields) + 상태·담당·메모. 신청 목록(관리자)과 내 일정(48차: 기사·관리자)이 같이 씀.
- *  48차: Requests.tsx 에서 분리. 기사도 자기 일정의 세부(주소·연락처·평형·일정·메모·상태·정부 기사)를 전부 고칠 수 있음(서버 RLS: 자기 건만) */
+ *  48차: Requests.tsx 에서 분리. 기사도 자기 일정의 세부(주소·연락처·평형·일정·메모·상태·정부 기사)를 전부 고칠 수 있음(서버 RLS: 자기 건만)
+ *  52차: 기사도 수동 추가 가능 — 기사가 추가할 때는 정이 본인으로 미리 채워지고, 본인이 정 또는 부에 들어가야 저장됨(서버 RLS v28 · 자기 건만 보이므로). 상태는 접수완료로 고정(신규로 두면 관리자 목록으로만 가고 본인에게 안 보임) */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import RequestFields, { DateStrip, EMPTY_FIELDS, MEMO_MAX, PhoneInput, TIMES, parseRequest, toInput, useSlotStatus, validateFields, type ReqFields } from './RequestFields';
@@ -8,6 +9,7 @@ import { useVacations } from './Vacations';
 import { fmtWish } from '../lib/format';
 import { techOff, type ReqStatus, type Request, type RequestInput, type SlotStatus, type Team } from '../lib/types';
 import { useUi } from '../lib/ui';
+import { useMe } from '../lib/auth';
 
 /** 추가 폼 미리 채움 — 격자 빈 칸에서 열면 그 날짜·시간대 */
 export interface NewPreset { date?: string; time?: string }
@@ -16,6 +18,8 @@ export function RequestForm({ target, onClose, onSaved }: { target: Request | Ne
   const r = isNew ? null : target as Request;
   const preset = isNew ? target as NewPreset : {};
   const { toast } = useUi();
+  const me = useMe();
+  const techMode = me.role !== 'admin';   // 52차: 기사 화면의 추가/수정
   const techs = useTechs();
   const [f, setF] = useState<ReqFields>(r ? parseRequest(r) : { ...EMPTY_FIELDS, date: preset.date ?? '', time: preset.time ?? '' });
   // 옛 형식(단지명+동·호수로 안 읽히는 주소)이거나 등록 단지가 아닌 주소 → "직접 입력" 모드로 연다 (28차)
@@ -26,9 +30,12 @@ export function RequestForm({ target, onClose, onSaved }: { target: Request | Ne
   const formRef = useRef<HTMLFormElement>(null);
   // 격자 칸에서 열린 폼은 화면 위쪽에 있으므로 폼으로 스크롤
   useEffect(() => { formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, []);   // 29차: 폼이 누른 자리 근처에 열리므로 화면 밖이면 살짝만 끌어옴
-  const [status, setStatus] = useState<ReqStatus>(r?.status ?? '신규');
-  // 28차: 담당 기사 정·부 — 둘 다 선택(혼자 출동도 있음). 정을 고르면 신규 → 접수완료
-  const [team, setTeam] = useState<Team>({ lead: { id: r?.assignee_id ?? null, name: r?.assignee_name ?? null }, sub: r?.assignee2_id ? { id: r.assignee2_id, name: r.assignee2_name ?? null } : null });
+  const [status, setStatus] = useState<ReqStatus>(r?.status ?? (techMode ? '접수완료' : '신규'));
+  // 28차: 담당 기사 정·부 — 둘 다 선택(혼자 출동도 있음). 정을 고르면 신규 → 접수완료. 52차: 기사가 새로 추가하면 정 = 본인
+  const [team, setTeam] = useState<Team>(isNew && techMode
+    ? { lead: { id: me.id, name: me.name }, sub: null }
+    : { lead: { id: r?.assignee_id ?? null, name: r?.assignee_name ?? null }, sub: r?.assignee2_id ? { id: r.assignee2_id, name: r.assignee2_name ?? null } : null });
+  const meIn = team.lead.id === me.id || team.sub?.id === me.id;
   const [busy, setBusy] = useState(false);
   const slot = useSlotStatus(mode === 'list' ? f.date : d.date, mode === 'list' ? f.apt : '');
   const vac = useVacations();   // 32차: 고른 날짜에 휴가인 기사는 팀 선택에 "휴가" 표시
@@ -42,6 +49,8 @@ export function RequestForm({ target, onClose, onSaved }: { target: Request | Ne
     if (mode === 'list') { const v = validateFields(f); if (v) return toast(v); input = toInput(f, { keepExtras: r?.extras }); }
     else { const v = validateDirect(d); if (v) return toast(v); input = toDirectInput(d, r?.extras); }
     const lead = team.lead.id ? team.lead : null;
+    if (techMode && !lead) return toast('담당 기사 정을 지정하세요 — 기사가 추가하는 신청은 본인이 정 또는 부로 들어가야 합니다');
+    if (techMode && !meIn) return toast('기사는 본인이 정 또는 부로 들어간 신청만 추가·수정할 수 있습니다');
     const st: ReqStatus = status === '신규' && lead ? '접수완료' : status;
     const assign = st === '신규' || !lead
       ? { assignee_id: null, assignee_name: null, assignee2_id: null, assignee2_name: null }
@@ -49,9 +58,9 @@ export function RequestForm({ target, onClose, onSaved }: { target: Request | Ne
     setBusy(true);
     try {
       let id = r?.id ?? '';
-      if (isNew) { id = (await api.createRequest(input)).id; if (st !== '신규') await api.updateRequest(id, { status: st, ...assign }); }
+      if (isNew) id = (await api.createRequest(input, st === '신규' ? undefined : { status: st, ...assign })).id;   // 52차: 한 번의 insert 로(기사는 자기 건만 보여 insert 뒤 update 가 안 됨)
       else await api.updateRequest(r!.id, { ...input, status: st, ...assign });
-      toast(isNew ? (st === '접수완료' ? `신청이 추가되고 ${lead!.name} 기사에게 배정되었습니다` : '신청이 추가되었습니다') : '수정되었습니다'); onSaved(id);
+      toast(isNew ? (st === '접수완료' ? (techMode ? '신청이 추가되어 내 일정에 들어갔습니다' : `신청이 추가되고 ${lead!.name} 기사에게 배정되었습니다`) : '신청이 추가되었습니다') : '수정되었습니다'); onSaved(id);
     } catch (ex) { toast('실패: ' + (ex as Error).message); }
     finally { setBusy(false); }
   }
@@ -68,10 +77,11 @@ export function RequestForm({ target, onClose, onSaved }: { target: Request | Ne
         ? <RequestFields f={f} setF={setF} status={slot.status} statusBusy={slot.busy} enforce={false} autoFocus={isNew} />
         : <><DirectInput d={d} setD={setD} status={slot.status} /><p className="note offnote" style={{ margin: '-4px 0 10px' }}>등록되지 않은 단지·주택으로 추가한 건은 현황·통계·기사 실적에 들어가지 않습니다(등록 단지명으로 시작하는 주소는 반영).</p></>}
       <div className="two" style={{ marginBottom: 10 }}>
-        <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)} aria-label="상태"><option>신규</option><option>접수완료</option><option>출동중</option></select></div>
-        <div className="note" style={{ alignSelf: 'end', margin: 0 }}>{team.lead.id ? (status === '신규' ? '정 기사를 지정하면 저장 때 접수완료로 바뀝니다' : '') : '기사를 지정하지 않으면 신청 목록에 신규로 남습니다'}</div>
+        <div><label>상태</label><select value={status} onChange={e => setStatus(e.target.value as ReqStatus)} aria-label="상태">{!techMode && <option>신규</option>}<option>접수완료</option><option>출동중</option></select></div>
+        <div className="note" style={{ alignSelf: 'end', margin: 0 }}>{techMode ? '' : team.lead.id ? (status === '신규' ? '정 기사를 지정하면 저장 때 접수완료로 바뀝니다' : '') : '기사를 지정하지 않으면 신청 목록에 신규로 남습니다'}</div>
       </div>
-      <TeamPicker techs={techs} team={team} onChange={setTeam} leadLabel="담당 기사 정 (선택)" subLabel="부 (동행, 선택)" offIds={offIds} />
+      <TeamPicker techs={techs} team={team} onChange={setTeam} leadLabel={techMode ? '담당 기사 정' : '담당 기사 정 (선택)'} subLabel="부 (동행, 선택)" offIds={offIds} />
+      {techMode && <p className={'note' + (meIn ? '' : ' warn techself')} style={{ margin: '6px 0 0' }}>{meIn ? `${isNew ? '추가한' : '이'} 신청은 내 일정에 들어갑니다 (정 또는 부에 내가 있어야 함)` : '기사는 본인이 정 또는 부로 들어간 신청만 저장할 수 있습니다 — 정 또는 부에 나를 넣어 주세요'}</p>}
       <div className="acts" style={{ marginTop: 12 }}><button className="btn sm ghost" type="button" onClick={onClose}>취소</button><button className="btn sm" type="submit" disabled={busy}>저장</button></div>
     </form>
   );

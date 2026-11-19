@@ -4,7 +4,7 @@ import Checklist from '../components/Checklist';
 import { DayGrid, MonthNav, addDays } from '../components/DayGrid';
 import { ListToolbar, useListTools } from '../components/ListTools';
 import RequestCard, { MapLink } from '../components/RequestCard';
-import { RequestForm } from '../components/RequestForm';
+import { RequestForm, type NewPreset } from '../components/RequestForm';
 import { useMe } from '../lib/auth';
 import { useRequests } from '../lib/data';
 import { today } from '../lib/format';
@@ -14,7 +14,7 @@ import type { ChecklistKind } from '../lib/checklist';
 import { crewShort, teamOfRequest, type Request } from '../lib/types';
 import { useUi } from '../lib/ui';
 
-/** 내 일정: 관리자가 나를 정 또는 부로 지정한 건(접수완료·출동중). 41차부터 기사는 스스로 접수하지 않음 — 관리자가 신청 목록에서 지정 */
+/** 내 일정: 나를 정 또는 부로 지정한 건(접수완료·출동중). 41차부터 기사는 신청 페이지 건을 스스로 접수하지 않음(관리자가 지정) — 52차: 기사가 직접 받은 건은 "＋ 신청 추가" 로 넣을 수 있음(본인이 정·부) */
 export function useMyWork() {
   const me = useMe();
   const { requests } = useRequests();
@@ -38,6 +38,7 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
   useEffect(() => { api.listHolidays().then(setHolidays).catch(() => setHolidays({})); }, []);
   const [chk, setChk] = useState<{ r: Request; kind: ChecklistKind } | null>(null);
   const [editing, setEditing] = useState<Request | null>(null);   // 시공 일정 수정 중인 건
+  const [adding, setAdding] = useState<NewPreset | null>(null);   // 52차: 수동 추가 폼(상단 버튼 = 날짜 없음 · 빈 칸 = 그 날·시간대)
   const [busy, setBusy] = useState(false);
   const todayCount = mine.filter(r => r.wish.startsWith(today())).length;
   // 42차: 날짜 박스를 누르면 그 날을 내 휴가로 등록·취소(하루 단위). 여러 날은 "내 정보 → 내 휴가" 에서 기간으로
@@ -101,14 +102,21 @@ export default function Work({ onStart }: { onStart: (r: Request) => void }) {
           : <>내 일정 <b>{mine.length}</b>건 · 오늘 {todayCount}건</>}</span>
         <span style={{ flex: 1 }} />
         <button className="btn sm ghost" onClick={async () => { await reload(); toast('일정을 새로 불러왔습니다'); }}>새로고침</button>
+        <button className="btn sm" onClick={() => { setAdding(adding && !adding.date ? null : {}); setOpen(null); setEditing(null); }}>＋ 신청 추가</button>
       </div>
-      <p className="note vachint">날짜 박스를 누르면 그 날을 <b>내 휴가</b>로 등록하거나 취소합니다. 여러 날은 "내 정보 → 내 휴가" 에서 기간으로 넣을 수 있습니다.</p>
+      {/* 52차: 기사도 직접 받은 건을 수동 추가 — 정 = 나로 미리 채워져 저장하면 바로 내 일정에 들어감(서버 RLS v28). 빈 시간대 칸을 누르면 그 날·시간대로 */}
+      {adding && !adding.date && <RequestForm key="new-top" target={adding} onClose={() => setAdding(null)} onSaved={async () => { setAdding(null); await reload(); }} />}
+      <p className="note vachint">날짜 박스를 누르면 그 날을 <b>내 휴가</b>로 등록하거나 취소합니다. 여러 날은 "내 정보 → 내 휴가" 에서 기간으로 넣을 수 있습니다. 빈 시간대 칸을 누르면 그 시간대로 <b>신청을 추가</b>합니다.</p>
       {/* 신청 목록과 같은 격자 — 내게 지정된 건이 있는 칸을 누르면 그 날 아래 세부 카드. 빈 평일도 표시(주말·공휴일 제외) */}
       <DayGrid items={t.all} open={open} offset={offset} holidays={holidays} nav={false}
         onDateClick={toggleVacation} dateMark={d => myVac(d) ? '휴가' : null}
         dateAria={(d, label) => `${label} ${myVac(d) ? '내 휴가 취소 — 현재 휴가' : '내 휴가로 등록'}`} dateTitle="누르면 이 날을 내 휴가로 등록·취소"
-        setOffset={o => { setOffset(o); setOpen(null); setEditing(null); }}
-        onToggle={id => { setOpen(open === id ? null : id); setEditing(null); }}
+        setOffset={o => { setOffset(o); setOpen(null); setEditing(null); setAdding(null); }}
+        onToggle={id => { setOpen(open === id ? null : id); setEditing(null); setAdding(null); }}
+        emptyLabel="신청 추가" onEmptyClick={(d, time) => { setAdding(adding?.date === d && adding.time === time ? null : { date: d, time }); setOpen(null); setEditing(null); }}
+        rowExtra={d => adding?.date === d
+          ? <RequestForm key={'new|' + d + '|' + (adding.time ?? '')} target={adding} onClose={() => setAdding(null)} onSaved={async () => { setAdding(null); await reload(); }} />
+          : null}
         teamOf={r => { const t = teamOfRequest(r, tms.teams); return t ? { name: t.name, sort: t.sort } : null; }}
         detail={r => <>
           <RequestCard r={r} showAssignee actions={<>

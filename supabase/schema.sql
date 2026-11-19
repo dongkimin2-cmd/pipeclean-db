@@ -769,7 +769,7 @@ create policy "profiles_update_own"   on public.profiles for update using (id = 
               and approved = (select approved from public.profiles where id = auth.uid()));
 create policy "profiles_update_admin" on public.profiles for update using (public.is_admin());
 
--- requests: 승인된 사용자 읽기·상태 변경, 관리자 추가·삭제
+-- requests: 승인된 사용자 읽기·상태 변경, 관리자 추가·삭제(v28: 기사는 본인이 정·부인 수동 추가 가능)
 drop policy if exists "requests_select" on public.requests;
 drop policy if exists "requests_update" on public.requests;
 drop policy if exists "requests_insert" on public.requests;
@@ -806,7 +806,10 @@ returns table (id uuid, name text, phone text, email text, role text) language s
 $$;
 revoke all on function public.list_techs() from public;
 grant execute on function public.list_techs() to authenticated;
-create policy "requests_insert" on public.requests for insert with check (public.is_admin());
+-- v28(52차): 기사도 수동 추가 — 승인된 사용자가 source 'manual' 로 본인을 정 또는 부로 넣어 insert 하면 허용(자기 건만 보이므로 정·부를 insert 때 같이 넣어야 함)
+create policy "requests_insert" on public.requests for insert
+  with check (public.is_admin()
+           or (public.is_approved() and source = 'manual' and (assignee_id = auth.uid() or assignee2_id = auth.uid())));
 create policy "requests_delete" on public.requests for delete using (public.is_admin());
 
 -- app_settings: 관리자만
